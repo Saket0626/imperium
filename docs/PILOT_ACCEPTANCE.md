@@ -2,6 +2,15 @@
 
 ## Active acceptance gates
 
+Exact natural task date follow-up now passed actual authenticated Chrome
+and native local model (3.813s, Send→draft3.984s, separate cold canary25.907s).
+One reviewed disposable insert, five GET/one POST, exact host date, no
+model authority. Stale date correction cannot cancel unrelated work; actual
+Store reproduced and repaired prior defect. Visible question may hand off
+only to exact current answer; manual microphone lifecycle source-tested,
+no physical mic/phone/human hearing or live Google grant. Polite speech
+pause no longer holds Calendar work. See [contract](google-tasks-model-draft.md).
+
 Closed polite slower-speech voice command now changes saved speed rather
 than pausing a pending Calendar action (actual disposable reproduction/fix).
 54 focused tests, no model/provider/work revision; mixed/material corrections
@@ -13,6 +22,8 @@ suggestion, independently fixed date, explicit owner Edit/list/correction,
 standard approval, one model call and one POST/five GETs/one exact effect.
 Browser model4.922s, two direct holdouts2.812/2.610s, no live account/audio.
 Earlier model contract failed; title-only v2 corrected and actual rerun passed.
+Exact `ac51684` archive: 327 runtime byte matches, 151 tests35.816s,
+remote main independently verified.
 Exact prior erasure `a6db778` archive325 runtime paths/29 tests, remote matched.
 
 Exact gratitude checkpoint `42a87bd` archived31 tests7.333s and324

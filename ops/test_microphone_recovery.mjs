@@ -16,7 +16,7 @@ function fixture(source,initial={}){
       finishing=false,submittedRequest=null,awaitingTranscript=null,captureId=null,extraSilence=0,
       preroll=[],voicedMs=0,silenceMs=0,hadSpeech=false,pending=false,connected=true,closed=false,
       companyMuted=false,browserMute=false,priorityPending=null,recognitionAvailable=true,crewContact=true,
-      generation=1;
+      generation=1,presentedReply=null;
     const events=[],tracks=[],contexts=[],nodes=[],timers=new Map(),els={};
     const el=id=>els[id]??={disabled:false,textContent:id==='mic'?'Start microphone':'',checked:false};
     const status=text=>el('status').textContent=text;

@@ -141,17 +141,35 @@ def control_name(text):
     return text.strip().casefold().replace("’", "'").rstrip(".! ")
 
 
+_VOICE_PAUSE_REQUEST = re.compile(
+    r"(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))?"
+    r"(?:give me (?:a second|a moment)|hold on)(?:,? please)?|one second,? please"
+)
+
+
+def _voice_presentation_control(wording):
+    from .profiles import voice_slow_request
+
+    if voice_slow_request(wording):
+        return "talk slower"
+    phrase = wording.strip().casefold().rstrip(".!?。！？ ")
+    # Retain the existing canonical direct/repair controls. Only admit
+    # explicit whole-turn polite variants of a reversible speech pause.
+    if len(phrase) <= 96 and control_name(wording) not in CONTROLS and _VOICE_PAUSE_REQUEST.fullmatch(phrase):
+        return "give me a second"
+    return None
+
+
 def control_text(text, *, channel="sms"):
     wording = text.strip()
     if channel == "voice":
-        from .profiles import voice_slow_request
-
         wording = _VOICE_ACKNOWLEDGMENT.sub("", wording, count=1)
-        if voice_slow_request(wording):
-            return "talk slower"
+        if control := _voice_presentation_control(wording):
+            return control
     repair = REPAIR.fullmatch(wording)
-    if channel == "voice" and repair and voice_slow_request(repair[1]):
-        return "talk slower"
+    if channel == "voice" and repair:
+        if control := _voice_presentation_control(repair[1]):
+            return control
     return repair[1].strip() if repair and control_name(repair[1]) in CONTROLS else text
 
 

@@ -10,6 +10,16 @@
   literal title/date and requests existing genuine owner review. No shortcut
   from model to provider. Retire on scope/hidden/Stop/new turn/end/revoke.
 
+- The exact directly succeeding date-only answer to a fully presented Tasks
+  date question may consume a two-minute RAM binding (owner/session/source/
+  request/generation/scope/grant/zone) to produce title-only inert draft.
+  Current browser presentation marker merely avoids redundant idle cancel;
+  host independently proves full durable presentation and intake. Retired,
+  unpresented, expired or invalid direct date-only answer after the prior
+  draft question must not revise unrelated work or enter generic planning.
+  Hidden after intake may retire the pending data, not the no-authority
+  turn disposition. No provider access or list/action authority from model.
+
 - An uncertain Tasks create with exact durable accepted ID may be checked
   only from current normal owner Activity with explicit short-lived one-use
   detail nonce/review bound action/digest/scope/generation/token, no write

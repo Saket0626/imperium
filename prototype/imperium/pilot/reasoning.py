@@ -544,7 +544,8 @@ class ChatReasoner:
         local = urlsplit(self.endpoint).scheme == "http"
         local_context = local and (self.owns_session or cancellation is not None)
         acknowledgment = conversation_mode == "acknowledgment"
-        drafting = conversation_mode == "tasks-draft"
+        draft_followup = conversation_mode == "tasks-draft-followup"
+        drafting = conversation_mode == "tasks-draft" or draft_followup
         draft_intent = None
         timeout = min(10, self.timeout) if acknowledgment else self.timeout
         context_reduced = False
@@ -560,7 +561,13 @@ class ChatReasoner:
                 raise ValueError()
             if channel not in {"sms", "voice"}:
                 raise ValueError()
-            if conversation_mode not in {"assistant", "company", "acknowledgment", "tasks-draft"}:
+            if conversation_mode not in {
+                "assistant",
+                "company",
+                "acknowledgment",
+                "tasks-draft",
+                "tasks-draft-followup",
+            }:
                 raise ValueError()
             if acknowledgment and (
                 not local
@@ -579,14 +586,19 @@ class ChatReasoner:
                     or channel != "voice"
                     or capabilities
                     or memories
-                    or len(history) != 1
+                    or len(history) != (2 if draft_followup else 1)
                     or catalog_capabilities is not None
                     or calendar_reference is not None
-                    or type(history[0]) is not dict
-                    or history[0].get("role") != "user"
+                    or any(type(row) is not dict or row.get("role") != "user" for row in history)
                 ):
                     raise ValueError()
                 draft_intent = tasks_draft.select(history[0].get("content"), now=now, timezone=timezone)
+                if draft_followup:
+                    from .tasks_draft_followup import parse_answer
+
+                    if draft_intent != tasks_draft.Intent("clarify", None):
+                        raise ValueError()
+                    draft_intent = parse_answer(history[1].get("content"), now=now, timezone=timezone)
                 if draft_intent is None:
                     raise ValueError()
             if metrics is not None and type(metrics) is not dict:
@@ -642,7 +654,14 @@ class ChatReasoner:
                 # and parser admit no action from this opening.
                 capabilities, scope = {}, None
             prompt = (
-                tasks_draft.instruction(draft_intent) + "\nInstruction version: " + tasks_draft.VERSION
+                tasks_draft.instruction(draft_intent)
+                + "\nInstruction version: "
+                + tasks_draft.VERSION
+                + (
+                    "\nThe first owner message describes the task purpose. The final owner answer only clarifies its date. Produce the title from the first request using the final host-resolved date separately; do not replace the task purpose with the date answer."
+                    if draft_followup
+                    else ""
+                )
                 if drafting
                 else _ACKNOWLEDGMENT
                 if acknowledgment

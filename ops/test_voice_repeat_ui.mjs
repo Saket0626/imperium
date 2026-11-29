@@ -21,7 +21,7 @@ export function run(source){
     const send=value=>frames.push(value);
     const crewContactCurrent=()=>true,stopStockPreview=()=>{},studioMessage=()=>{},prepareNeuralStream=()=>{};
     const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
-    const clearPendingReply=()=>{},beginPendingReply=()=>{};
+    const clearPendingReply=()=>{},beginPendingReply=()=>{},taskDateQuestionHandoffCurrent=()=>false;
     const companyGamePanel={retire:()=>{retirements.game++;}},stopWaitAudio=()=>{retirements.wait++;},updateWaitVoice=()=>{};
     // Text-only repeat fixture has no stock selection or optional balance;
     // mirror the production default-off presentation gate.

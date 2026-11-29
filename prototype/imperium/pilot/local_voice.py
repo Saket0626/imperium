@@ -227,6 +227,10 @@ class LocalVoiceSession:
         self._reply_wait_origin = None
         self.local_review_enabled = False
         self._tasks_draft_preview = None
+        self._tasks_draft_question = None
+        self._tasks_draft_answer = None
+        self._tasks_draft_lane_generation = None
+        self._tasks_draft_retired_generation = None
         self.local_reminders_enabled = False
         self.studio_word_game_enabled = False
         self.owner_offline = getattr(self.pilot, "owner_offline", False) is True
@@ -359,6 +363,10 @@ class LocalVoiceSession:
     def interrupt(self, *, preserve_repeat=False):
         with self.lock:
             self._tasks_draft_preview = None
+            self._tasks_draft_question = None
+            self._tasks_draft_answer = None
+            self._tasks_draft_lane_generation = None
+            self._tasks_draft_retired_generation = None
             self._reply_wait.clear()
             self._reply_wait_origin = None
             # Only a next-turn teardown of an already complete source can
@@ -680,15 +688,24 @@ class LocalVoiceSession:
         received_at=_RECEIVE_NOW,
         intake_context=None,
         expected_priority=_PRIORITY_UNBOUND,
+        browser_request=None,
     ):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
             raise ValueError("local-voice-text-bounds")
-        return self._begin(text.strip(), expected_context, received_at, intake_context, expected_priority)
+        if browser_request is not None and (
+            type(browser_request) is not str or not re.fullmatch(r"[a-f0-9]{24}", browser_request)
+        ):
+            raise ValueError("local-voice-request-id")
+        return self._begin(
+            text.strip(), expected_context, received_at, intake_context, expected_priority, browser_request
+        )
 
     def begin_transcript_readback(self, *, expected_context, received_at):
         return self._begin(None, expected_context, received_at, None, _PRIORITY_UNBOUND)
 
-    def _begin(self, text, expected_context, received_at, intake_context, expected_priority):
+    def _begin(
+        self, text, expected_context, received_at, intake_context, expected_priority, browser_request=None
+    ):
         if expected_context is not None and (type(expected_context) is not int or expected_context < 0):
             raise ValueError("local-voice-context-generation")
         if received_at is _RECEIVE_NOW:
@@ -717,8 +734,14 @@ class LocalVoiceSession:
                 raise ProviderError("voice-generation-still-stopping")
             if expected_context is None:
                 expected_context = self.context_generation()
+            previous_question, previous_event, previous_request = (
+                self._tasks_draft_question,
+                self.event_id,
+                self.request_id,
+            )
             generation = self.interrupt()
             self.event_id = "local-voice:" + self.id + ":" + str(generation)
+            self.request_id = browser_request
             status_intake = None
             pending_prefix = self._pending_prefix
             try:
@@ -757,30 +780,61 @@ class LocalVoiceSession:
                     elif text is None or command in _LISTEN_CONTROLS:
                         bind_turn(self.store, db, self.account_id, self.event_id, text or "", channel="voice")
                     else:
-                        from .revisions import prepare as prepare_revision
+                        followup = None
+                        if previous_question is not None and browser_request is not None:
+                            from .studio_tasks_draft import resolve_at_intake
 
-                        prepare_revision(
-                            self.store, db, self.account_id, self.event_id, text, channel="voice"
-                        )
-                        account = {"id": self.account_id, "epoch": self.epoch}
-                        status_intake = (
-                            capture_spoken_status(
-                                self.store,
+                            followup = resolve_at_intake(
+                                self,
                                 db,
-                                account,
-                                self.event_id,
+                                previous_question,
+                                previous_event,
+                                previous_request,
+                                browser_request,
                                 text,
-                                home_status_focus=self._home_status_focus,
+                                expected_context,
                             )
-                            or {}
-                        ) | (
-                            contacts.capture_voice_answer(
+                        from .studio_tasks_draft import date_answer_lane
+
+                        if (
+                            followup is not None
+                            or self.local_review_enabled
+                            and self._carrier_live is None
+                            and not self.crew_profile
+                            and date_answer_lane(self, db, previous_question, text)
+                        ):
+                            # The exact direct date answer belongs to the
+                            # inert draft question, not an unrelated action.
+                            bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
+                            self._tasks_draft_lane_generation = generation
+                            if followup is not None:
+                                self._tasks_draft_answer = (previous_question, browser_request)
+                        else:
+                            from .revisions import prepare as prepare_revision
+
+                            prepare_revision(
+                                self.store, db, self.account_id, self.event_id, text, channel="voice"
+                            )
+                            account = {"id": self.account_id, "epoch": self.epoch}
+                            status_intake = (
+                                capture_spoken_status(
+                                    self.store,
+                                    db,
+                                    account,
+                                    self.event_id,
+                                    text,
+                                    home_status_focus=self._home_status_focus,
+                                )
+                                or {}
+                            ) | contacts.capture_voice_answer(
                                 db, self.account_id, self.event_id, text, self.store.clock()
                             )
-                        )
                     if command == "resume company":
                         self._check_crew_priority(db, expected_priority)
             except Exception as error:
+                self._tasks_draft_answer = None
+                self._tasks_draft_lane_generation = None
+                self._tasks_draft_question = None
                 self.event_id = self.request_id = None
                 self.reply = None
                 self.reply_aliases = ()
@@ -906,6 +960,23 @@ class LocalVoiceSession:
                         **timings,
                     },
                 }
+                question = self._tasks_draft_question
+                if question is not None and action_id is None:
+                    from .studio_tasks_draft import DATE_QUESTION
+
+                    if (
+                        reply == DATE_QUESTION
+                        and question.event_id == event_id
+                        and question.request_id == self.request_id
+                        and question.generation == generation
+                        and question.scope == self.context_generation()
+                    ):
+                        # Presentation hint only. The following intake independently
+                        # verifies the durable full question and all owner pins.
+                        value["tasks_create_date_question"] = {
+                            "scope": question.scope,
+                            "generation": generation,
+                        }
                 preview, self._tasks_draft_preview = self._tasks_draft_preview, None
                 if preview is not None and action_id is None:
                     from .studio_tasks_draft import preview_current
@@ -938,6 +1009,8 @@ class LocalVoiceSession:
                 return value | {"text": reply}
         except Exception:
             self._tasks_draft_preview = None
+            self._tasks_draft_question = None
+            self._tasks_draft_answer = None
             self.reply = None
             self.reply_aliases = ()
             try:
@@ -1319,6 +1392,10 @@ class LocalVoiceSession:
     def close(self):
         with self.lock:
             self._tasks_draft_preview = None
+            self._tasks_draft_question = None
+            self._tasks_draft_answer = None
+            self._tasks_draft_lane_generation = None
+            self._tasks_draft_retired_generation = None
             self._reply_wait.clear()
             self._reply_wait_origin = None
             # The live fence and private RAM cleanup cannot depend on a writer lock.
@@ -3139,6 +3216,7 @@ class BrowserVoiceLab:
                                     received_at=received_at,
                                     intake_context=intake_context,
                                     expected_priority=expected_priority,
+                                    browser_request=request_id,
                                 )
                             except ProviderError as error:
                                 changed = error.code == "voice-context-changed"
@@ -4486,6 +4564,19 @@ class BrowserVoiceLab:
                             "reminders": studio_reminders.read(session, scope, offset=offset),
                         }
                     )
+                elif kind == "studio-tasks-draft-followup-retire" and studio and session.local_review_enabled:
+                    retired_generation = value.get("generation")
+                    if (
+                        set(value) == {"type", "generation"}
+                        and type(retired_generation) is int
+                        and retired_generation >= 0
+                    ):
+                        with session.lock:
+                            if retired_generation == session.generation:
+                                session._tasks_draft_question = None
+                                session._tasks_draft_answer = None
+                                session._tasks_draft_preview = None
+                                session._tasks_draft_retired_generation = retired_generation
                 elif kind == "studio-tasks-create-lists" and studio and session.local_review_enabled:
                     from . import studio_tasks_create
 

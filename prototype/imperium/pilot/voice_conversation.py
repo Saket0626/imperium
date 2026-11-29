@@ -344,6 +344,16 @@ def respond(
         task_request = respond_tasks_create(local_session, account, text, event_id, current, timings=timings)
         if task_request is not None:
             return task_request
+        if local_session is not None and getattr(local_session, "_tasks_draft_lane_generation", None) == local_session.generation:
+            from .studio_tasks_draft import respond as respond_task_draft
+
+            # The exact next owner date answer was authenticated and pinned
+            # at intake before unrelated work/correction routing.
+            followup = respond_task_draft(
+                local_session, account, text, event_id, current, cancellation=cancellation, timings=timings
+            )
+            if followup is not None:
+                return followup
         from .studio_reminder_entry import respond_exact
 
         # Closed form-language request checks the exact normal Company/session

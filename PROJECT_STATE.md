@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Natural task date follow-up and conversational pause
+
+- Actual Chrome fixture now carries the fully presented date question into
+  one exact next answer (today/tomorrow/ISO/no date), no inference or work
+  until answer, no model-selected list; no authority before exact review.
+  Initial real browser redundant cancel-reply incremented generation and
+  lost question; fixed bounded idle handoff. Five actual fixture stages,
+  one reviewed disposable insert, five GET/one POST, retired question
+  rejected without generic model. `.vance/studio-task-date-followup-fixture-20261129-2/report.json`.
+- Actual pinned native Qwen + Chrome: “Review the sensor layout” following
+  “Actually, use tomorrow.”, independently grounded 2026-11-30, warm
+  model3.813s/Send→draft3.984s; cold canary25.907s, one model and exact
+  reviewed disposable side effect. Native child/port closed. Report
+  `.vance/studio-task-date-followup-native-20261129/report.json`. Text
+  evidence, not actual phone/mic/human listening or live owner Google.
+- Independent review reproduced wrong reminder cancellation from expired
+  date context; fixed no-authority answer lane and tested stale/hidden/
+  Stop/unpresented/invalid date while older pending reminder unchanged.
+  Polite “Actually, could you give me a second?” also previously held
+  pending Calendar work; now existing conversation pause only, exact work
+  unchanged, 57 focused regression checks4.831s. No spend.
+- Final combined source167 checks33.883s, new exact browser handoff V8 7,
+  hidden8/draft8/entry23/copy28/mic recovery15 and pending UI regression.
+  Actual native Chrome11→0 verified closed, no forced job termination.
+
 ## Polite slower-speech controls without unintended work revision
 
 Actual normal pending Calendar fixture previously misclassified “Actually,
@@ -38,7 +63,11 @@ repeat/text cases pass, no production change/hearing. $0.
   `.vance/studio-tasks-draft-native-20261129-3/report.json`.
 - Source151 tests33.236s;14 focused new, V8 draft8/entry23 and related
   regressions. [Contract](docs/google-tasks-model-draft.md). Exact archive
-  pending. Next bounded same-session clarification follow-up and live gate.
+  `ac51684ff11babf48f21c6f964420076f0e5166c`, remote verified, 327 runtime
+  byte matches, 151 tests35.816s; wheel2,464,577 bytes SHA256
+  `929ef0963b7302f6dff6a822ec8d2245d61dbdcfc83928dcaeec817ba35c649c`.
+  `.vance/archive-native-draft-20261129/report.json`. Next bounded
+  same-session clarification follow-up and live gate.
 
 ## Protected receipt erasure and exact gratitude archive
 
