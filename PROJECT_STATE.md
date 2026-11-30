@@ -2,6 +2,8 @@
 
 ## Current product checkpoint — YouTube, durable local email drafts, private authored routines
 
+Exact pushed product `662025a924b3549fd04dd928c232597b237a4faf` independently verified remote: clean archive 163/163, 508 runtime byte matches, no skips, 55.846s tests, implementation wheel SHA256 `78382d4d5152052f601923f2a77b2910cee377b1d4bc2336f6e3fd9b5eb03cb1`, report SHA256 `48cfb7aa19e40d9b38f3bd65ebc792f0b03f69adfdbbc34b19de3889dd3695b5`. Current Showcase 03 173 actual screenshots, 40 scoped directory surfaces, four native WAVs, six actual browser stages, 320/390/no overflow, direct fallback and strict closure; report SHA256 `d0b041cf487b6f1a33c4be2767a96dde2a0d994c11cdde01e9c7bdc8f811c46a`. $0.
+
 Integrated source 237/237 checks in 81.674s before the final isolated sent-draft receipt hardening, followed by all 17/17 specific draft + local review checks on final source (5.912s). These runs overlap; do not add them as distinct tests.
 
 - [YouTube](docs/youtube-exact-video-metadata.md): independently admitted exact Google subject, bounded current singleton own channel and one exact selected video, six fixed narrow GETs around metadata recheck. Only transient title, upload status and visibility; no media/thumbnail/statistics/content/writes or retained provider data. 16 focused provider/workflow/registry/directory/protected launcher checks, actual approved Chrome desktop/mobile proof, report SHA256 `01cd793183ea6314fc68d15e7293bca5e2ea87cdd44fa45688ef1384cb6ae281`. 39 independent read families / 63 read operations / 40 scoped directory surfaces, not live account access. Separate eligible consent and production policies still gate actual use.
