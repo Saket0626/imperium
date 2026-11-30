@@ -191,6 +191,11 @@ def _row(session, db, action_id, *, require_turn):
             if not review_task_current(session.pilot, db, task):
                 return None
         marker = args.get("local_review")
+        if "combined_day_plan" in args and (require_turn or task["state"] == "verified"):
+            from .studio_combined_day_plan import grant_ready
+
+            if not grant_ready(session.pilot, session.account_id):
+                return None
         if (
             type(marker) is not dict
             or marker.get("session_id") != session.id
@@ -204,6 +209,9 @@ def _row(session, db, action_id, *, require_turn):
             or task["action_digest"] != _action_digest(session.account_id, action_id, args)
             or not session.store.canvas_action_current(db, session.account_id, args)
             or not session.store.calendar_entry_current(db, session.account_id, action_id, args)
+            or not session.store.combined_day_plan_current(
+                db, session.account_id, action_id, args, require_fresh=require_turn
+            )
             or not session.store.gmail_reply_source_current(
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
@@ -300,10 +308,13 @@ def status(session, action_id):
         result = task["result"]
         verified = task["state"] == "verified" and type(result) is dict and result.get("verified") is True
         from .gmail_reply_conversation import display_offer
+        from .studio_combined_day_plan import display_view
 
         followup = display_offer(session, db, task) if task["args"].get("name") == "gmail.read" else None
+        day_view = display_view(session, db, task) if "combined_day_plan" in task["args"] else None
         return _review_json(task) | {
             **({"gmail_reply_followup": followup} if followup is not None else {}),
+            **({"combined_day_plan_view": day_view} if day_view is not None else {}),
             "stage": task["stage"],
             "error": task["error"],
             "result": result,

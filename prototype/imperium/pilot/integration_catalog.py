@@ -557,6 +557,8 @@ def default_catalog(
     include_airtable=False,
     todoist_enabled=False,
     include_todoist=False,
+    figma_enabled=False,
+    include_figma=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2075,5 +2077,21 @@ def default_catalog(
             ReceiptContract(fields, "Exact admitted private project bounded active tasks; temporary display only.", True),
             ("active tasks for project id", "active tasks", "tasks"),
             implementation="pilot" if todoist_enabled is True else "candidate",
+        ))
+    if figma_enabled is True or include_figma is True:
+        from .figma_provider import CAPABILITIES as FIGMA_CAPABILITIES, FILE_GET as FIGMA_FILE_GET
+
+        app = AppContract("figma", "figma", "Figma", ("figma",))
+        apps = (*apps, app)
+        fields = (
+            "file_key", "file", "account_id", "figma_subject", "grant_namespace", "connection_revision",
+            "admission_epoch", "account_epoch", "task_epoch", "source", "metadata_retention", "untrusted_content",
+            "identity_before", "identity_after", "file_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            FIGMA_FILE_GET, app, FIGMA_CAPABILITIES[FIGMA_FILE_GET],
+            ReceiptContract(fields, "Exact reviewed Figma Design file metadata; temporary display only.", True),
+            ("metadata for file key", "file metadata", "metadata"),
+            implementation="pilot" if figma_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

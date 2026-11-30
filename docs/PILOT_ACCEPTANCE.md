@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Owner-requested pause checkpoint
+
+Combined normal day plan: 20/20 focused/related tests, actual reviewed one-GET synthetic Calendar and current local snapshot with distinct provenance, no writes/model, desktop/mobile and strict closed. Quick actions: 15 isolated guards, eight browser stages and previous navigation regression, no dispatch/approval or wire effects. Figma: 13 focused tests and actual five-stage three-GET reviewed transient metadata browser; eligible live app/consent still gated. See [day plan](studio-combined-day-plan.md), [Quick actions](studio-quick-actions.md), [Figma](figma-exact-file-metadata.md). Previous exact archive `53434f74` 67/67, 428 runtime paths, source 68/68. New checkpoint individually tested; combined exact archive not yet run. No new live account/handset/hearing. Owner pause, $0.
+
 ### Natural verified-mail continuation, voice audibility and Todoist test OAuth
 
 Actual authenticated browser natural exact Gmail read → visible source/receipt ACK → literal follow-up → separate exact review → one independently verified synthetic MIME/thread, 19 current source pins, strict close. Final25/25 paired exact+natural Gmail tests. [Contract](studio-gmail-reply-conversation.md). Actual Audio onboarding pinned real WAV playback (muted) with independent optional user voice report, quiet/failed/hung-preview recovery and 320px fit; six strict browser stages, 16 exact V8 guards, separate 5-stage tone and 26-view responsive regression. [Contract](studio-voice-audition.md). Todoist independently admitted test-only public-client PKCE and protected CAS, prior registered test client only. Actual synthetic consent browser callback/exchange/review/revoke, 20/20 relevant tests and five-stage Studio Requirements/read. [Contract](todoist-private-project-read.md). No live account, carrier, provider writes or physical hearing. $0.

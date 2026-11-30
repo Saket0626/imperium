@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Figma
+
+Registry now includes 28 read families / 50 registered read operations, 29 directory surfaces including Google action family. [Figma](figma-exact-file-metadata.md) is fixture-verified exact admitted Design-file metadata with two independent read scopes and transient projection, no design/content/export/mutation. Live eligible app and consent not established.
+
 ### Current registry update
 
 The registry now has **27 independently scoped read families / 49 read operations**, and 28 directory surfaces including the Google Gmail/Calendar action surface. Newly added [Todoist](todoist-private-project-read.md) supports one exact private personal root project and a bounded active-task page through separately authorized read-only OAuth. Actual authenticated Chromium with disposable provider completed four stages. A subsequent test-only Requirements guide and owner-local public PKCE launcher are fixture verified; independently pre-registered eligible test client and real owner consent remain necessary. No live account or production OAuth callback. Airtable remains a separate restricted read where available. Counts are supported contracts, not live connections; older snapshots below retain historical counts.

@@ -89,6 +89,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "microsoft-teams.channel.get",
         "airtable.records.list",
         "todoist.tasks.list",
+        "figma.file.get",
     }
 )
 
@@ -258,6 +259,9 @@ class Pilot:
         todoist_manager=None,
         todoist_connector=None,
         todoist_capabilities=None,
+        figma_manager=None,
+        figma_connector=None,
+        figma_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -344,6 +348,8 @@ class Pilot:
         self.airtable_capabilities = dict(airtable_capabilities or {})
         self.todoist_manager, self.todoist_connector = todoist_manager, todoist_connector
         self.todoist_capabilities = dict(todoist_capabilities or {})
+        self.figma_manager, self.figma_connector = figma_manager, figma_connector
+        self.figma_capabilities = dict(figma_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -1060,6 +1066,13 @@ class Pilot:
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        from .studio_combined_day_plan import recognizes as day_plan_request
+
+        if day_plan_request(text):
+            return self._reply(
+                task,
+                "The combined day plan requires your current normal Studio session so the exact Calendar read can be reviewed. No work was changed.",
+            )
         from .studio_gmail_reply import recognizes as reply_form
 
         if reply_form(text):
@@ -1780,6 +1793,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if "combined_day_plan" in args:
+            from .studio_combined_day_plan import grant_ready as plan_grant_ready
+
+            if not plan_grant_ready(self, task["account_id"]):
+                return False
         if "gmail_reply_source" in args:
             from .studio_gmail_reply import grant_ready as reply_grant_ready
 

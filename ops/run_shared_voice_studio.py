@@ -636,7 +636,7 @@ def owner_review_settings(args, state, *, inherited=None):
                 if provider == "microsoft_teams":
                     for field in ("client_id", "tenant_id", "expected_subject"):
                         selected[provider][field] = config[provider][field]
-                elif provider == "airtable":
+                elif provider in {"airtable", "todoist", "figma"}:
                     selected[provider]["expected_subject"] = config[provider]["expected_subject"]
                 elif provider == "google_chat":
                     for field in ("client_id", "account_context"):
@@ -697,6 +697,18 @@ def owner_review_settings(args, state, *, inherited=None):
                 "encryption_key_env": key_env,
             }
             keys[key_env] = key
+        for provider in ("todoist", "figma"):
+            if provider not in selected:
+                continue
+            from imperium.pilot.google_tasks_create_setup import _key_material
+
+            ref = selected[provider]["encryption_key_env"]
+            material = _key_material(keys.get(ref))
+            if material is None or any(
+                peer.casefold() != ref.casefold() and _key_material(value) == material
+                for peer, value in keys.items()
+            ):
+                raise StudioError(f"owner-review-protected-{provider}-key-not-independent")
         if not selected:
             raise StudioError("owner-review-provider-configuration-unavailable")
         return selected, keys

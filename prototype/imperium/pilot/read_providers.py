@@ -585,6 +585,14 @@ TODOIST = ReadProvider(
     "todoist", "todoist_subject", ("todoist", "todoist-read"),
     ("todoist:%", "todoist-read:%"), "todoist_plan", metadata_retention="transient-only",
 )
+FIGMA = ReadProvider(
+    "figma-read", "figma", "figma", "figma",
+    "figma_provider", "FigmaConnector", "figma_connection", "FigmaConnectionStore",
+    frozenset({"figma.file.get"}), (("figma", "Figma"),),
+    "Connected Figma account", ("figma account",), "figma", "figma_subject",
+    ("figma", "figma-read"), ("figma:%", "figma-read:%"), "figma_plan",
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -613,6 +621,7 @@ READ_PROVIDERS = (
     CHAT,
     AIRTABLE,
     TODOIST,
+    FIGMA,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

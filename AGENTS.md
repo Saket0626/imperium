@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Combined day plan: exact independently approved owner-local-day primary Calendar read plus current local checklist/reminders under current normal session; separate source timestamps/coverage, no inferred availability or new writes.
+- Quick actions only focuses or opens existing admitted controls, no submission/approval, respects mode/mute/busy/review and preserves draft; Figma exact admitted Design metadata read scopes only with independent revocation and no provider payload retention.
+- Owner-requested pause: preserve unfinished voice/cadence and alternate acquisition work, do not restart or download until explicit resume.
+
 - Natural Gmail follow-up: exact positively displayed verified single source and deterministic receipt-text digest, same normal authenticated owner/session/gen/focus/current immediate turn, literal body via colon or complete quote, separate reviewed exact payload; no ambiguous or implicit recipient, no duplicate after uncertain/write, carrier raw grammar inert. View ACK is not physical hearing.
 - First-run voice audition: independent optional user voice report after current exact browser-completed authorized preview; bounded 25s renderer/playback recovery, separate tone result, no auto gain/voice/profile changes or memory; Stop/scope/stale cancels only preview.
 - Todoist guided setup only independently registered public test-only PKCE `tdd_` client, explicit localhost testing redirect per official docs, exact data:read/expected subject/private roots, two exact confirmations, protected independent key/CAS and local revocation. No register/refresh persistence, production callback or live consent claim.

@@ -30,6 +30,7 @@
   <script src="/tasks-date-correction-panel.js" defer></script>
   <script src="/calendar-offer-panel.js" defer></script>
   <script src="/gmail-reply-panel.js" defer></script>
+  <script src="/quick-action-launcher.js" defer></script>
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
@@ -139,8 +140,16 @@
     <section id="studio-room" class="studio-room" aria-label="Assistant workspace" hidden>
       <div class="room-top">
         <div><p class="eyebrow">YOUR ASSISTANT</p><h1>Let's talk<span class="accent">.</span></h1><p class="room-intro">Type a message or speak naturally. Your conversation and work status share this same session.</p></div>
-        <div class="room-nav"><button id="setup-again" type="button">Revisit setup ↗</button><button id="leave" type="button" class="text-button danger-text">End private session</button></div>
+        <div class="room-nav"><button id="studio-quick-actions" type="button" class="quick-actions-trigger" aria-expanded="false" aria-controls="studio-quick-actions-tray" aria-keyshortcuts="Control+K Meta+K" disabled>Quick actions <kbd aria-hidden="true">Ctrl K</kbd></button><button id="setup-again" type="button">Revisit setup ↗</button><button id="leave" type="button" class="text-button danger-text">End private session</button></div>
       </div>
+      <section id="studio-quick-actions-tray" class="quick-actions-tray" aria-labelledby="studio-quick-actions-title" hidden>
+        <div class="quick-actions-top"><div><p class="eyebrow">WORKSPACE SHORTCUTS</p><h2 id="studio-quick-actions-title">What would you like to do?</h2></div><button id="studio-quick-actions-close" type="button" class="text-button">Close <span aria-hidden="true">×</span></button></div>
+        <p class="quick-actions-note">Go to an available control or prepare an editable message. Nothing is sent or approved here.</p>
+        <label class="sr-only" for="studio-quick-actions-search">Find a quick action</label><input id="studio-quick-actions-search" type="search" maxlength="80" autocomplete="off" placeholder="Search quick actions…" aria-describedby="studio-quick-actions-count">
+        <div id="studio-quick-actions-list" class="quick-actions-list"></div>
+        <p id="studio-quick-actions-empty" class="note" hidden>No matching actions in this session.</p>
+        <p id="studio-quick-actions-count" class="quick-actions-count" role="status" aria-live="polite"></p>
+      </section>
       <div class="room-grid">
         <section class="conversation" aria-label="Conversation and voice">
           <div class="conversation-head">

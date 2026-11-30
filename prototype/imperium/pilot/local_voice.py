@@ -838,6 +838,7 @@ class LocalVoiceSession:
                         from .studio_calendar_entry import recognizes as calendar_form
                         from .studio_calendar_offer import recognizes as calendar_offer_form
                         from .studio_gmail_reply import recognizes as gmail_reply_form
+                        from .studio_combined_day_plan import recognizes as day_plan_request
                         from .calendar_offer_conversation import (
                             recognizes as natural_offer,
                             answer_lane,
@@ -882,6 +883,7 @@ class LocalVoiceSession:
                             calendar_form(text)
                             or calendar_offer_form(text)
                             or gmail_reply_form(text)
+                            or day_plan_request(text)
                             or natural_offer(text)
                             or natural_offer_clarification(text)
                             or (
@@ -2462,6 +2464,7 @@ class BrowserVoiceLab:
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
+            "/quick-action-launcher.js": ("quick_action_launcher.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/buffered-stock-gain.js": ("buffered-stock-gain.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),

@@ -960,6 +960,8 @@ class Store:
     def enqueue(self, account_id, kind, args, key, **kwargs):
         if kind == "action" and isinstance(args, dict) and args.get("name") == "tasks.task.reschedule":
             raise ValueError("studio-reschedule-dedicated-review-required")
+        if kind == "action" and isinstance(args, dict) and "combined_day_plan" in args:
+            raise ValueError("combined-day-plan-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "gmail_reply_source" in args:
             raise ValueError("studio-gmail-reply-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "calendar_offer" in args:
@@ -1373,6 +1375,13 @@ class Store:
 
             return exact_arguments(content, "todoist.tasks.list") is not None
 
+        def figma_literal(content):
+            if "figma" not in content.casefold():
+                return False
+            from .figma_plan import exact_arguments
+
+            return exact_arguments(content, "figma.file.get") is not None
+
         def outlook_contact_literal(content):
             if "outlook contact" not in content.casefold():
                 return False
@@ -1519,6 +1528,8 @@ class Store:
                 content = "I asked Vance to review an exact selected Airtable record page in Studio."
             elif for_reasoning and row["role"] == "user" and todoist_literal(content):
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
+            elif for_reasoning and row["role"] == "user" and figma_literal(content):
+                content = "I asked Vance to review exact Figma file metadata in Studio."
             elif for_reasoning and row["role"] == "user" and teams_literal(content):
                 content = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and row["role"] == "user" and outlook_contact_literal(content):
@@ -1551,6 +1562,8 @@ class Store:
                 entry["content"] = "I asked Vance to review an exact selected Airtable record page in Studio."
             elif for_reasoning and todoist_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact private Todoist project task page in Studio."
+            elif for_reasoning and figma_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
             elif for_reasoning and teams_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and outlook_contact_literal(current["content"]):
@@ -2308,6 +2321,7 @@ class Store:
                 not self.calendar_entry_current(db, account_id, task_id, arguments)
                 or not self.calendar_offer_current(db, account_id, task_id, arguments)
                 or not self.gmail_reply_source_current(db, account_id, task_id, arguments)
+                or not self.combined_day_plan_current(db, account_id, task_id, arguments)
             ):
                 return "unavailable"
             if (
@@ -2378,6 +2392,8 @@ class Store:
                 deadline = min(deadline, arguments["calendar_offer"]["expires_at"])
             if "gmail_reply_source" in arguments:
                 deadline = min(deadline, arguments["gmail_reply_source"]["expires_at"])
+            if "combined_day_plan" in arguments:
+                deadline = min(deadline, arguments["combined_day_plan"]["expires_at"])
                 if deadline <= now:
                     return "unavailable"
             if "lead_workflow" in arguments:
@@ -2785,6 +2801,7 @@ class Store:
         calendar_entry=None,
         calendar_offer=None,
         gmail_reply_source=None,
+        combined_day_plan=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -2841,6 +2858,32 @@ class Store:
                 "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
                 (account_id, event_id),
             ).fetchone()
+            from .studio_combined_day_plan import (
+                recognizes as day_plan_request,
+                source_current as day_plan_current,
+            )
+
+            day_plan_requested = form_source is not None and day_plan_request(form_source[0])
+            if day_plan_requested or combined_day_plan is not None:
+                if not (
+                    day_plan_requested
+                    and combined_day_plan is not None
+                    and local_review is True
+                    and source == "voice"
+                    and messages_binding is None
+                    and calendar_plan is None
+                    and calendar_entry is None
+                    and calendar_offer is None
+                    and gmail_reply_source is None
+                    and revision_id is None
+                    and mail_contact is None
+                    and not mail_repair
+                    and mail_recipient_answer is None
+                    and day_plan_current(
+                        db, account_id, event_id, name, args, combined_day_plan, self.clock()
+                    )
+                ):
+                    return None
             form_requested = form_source is not None and calendar_form(form_source[0])
             if form_requested or calendar_entry is not None:
                 if not (
@@ -3039,10 +3082,11 @@ class Store:
                     **({"calendar_entry": calendar_entry} if calendar_entry is not None else {}),
                     **({"calendar_offer": calendar_offer} if calendar_offer is not None else {}),
                     **({"gmail_reply_source": gmail_reply_source} if gmail_reply_source is not None else {}),
+                    **({"combined_day_plan": combined_day_plan} if combined_day_plan is not None else {}),
                 },
                 source + ":" + event_id,
                 state="proposed",
-                expires=(gmail_reply_source or calendar_offer or {}).get("expires_at"),
+                expires=(combined_day_plan or gmail_reply_source or calendar_offer or {}).get("expires_at"),
             )
             saved = json.loads(db.execute("SELECT args FROM tasks WHERE id=?", (action_id,)).fetchone()[0])
             from .revisions import commit_replacement, link_action
@@ -3334,6 +3378,38 @@ class Store:
             )
         )
 
+    def combined_day_plan_current(self, db, account_id, task_id, arguments, *, require_fresh=True):
+        from .studio_combined_day_plan import recognizes, source_current
+
+        if arguments.get("name") != "calendar.list" and "combined_day_plan" not in arguments:
+            return True
+        rows = db.execute(
+            "SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m "
+            "ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' "
+            "WHERE l.account_id=? AND l.action_id=?",
+            (account_id, task_id),
+        ).fetchall()
+        forms = [row for row in rows if recognizes(row["content"])]
+        if not forms and "combined_day_plan" not in arguments:
+            return True
+        marker = arguments.get("local_review")
+        return (
+            len(rows) == len(forms) == 1
+            and type(marker) is dict
+            and marker.get("event_id") == forms[0]["event_id"]
+            and "messages_binding" not in arguments
+            and source_current(
+                db,
+                account_id,
+                forms[0]["event_id"],
+                arguments.get("name"),
+                arguments.get("arguments"),
+                arguments.get("combined_day_plan"),
+                self.clock(),
+                require_fresh=require_fresh,
+            )
+        )
+
     def gmail_reply_source_current(self, db, account_id, task_id, arguments, *, require_fresh=True):
         """Reject stripped or changed exact reply provenance."""
         from .studio_gmail_reply import recognizes, source_current
@@ -3586,6 +3662,10 @@ class Store:
             from .google import validate_mail_destination
 
             source = json.loads(active[0])
+            from .studio_combined_day_plan import recognizes as day_plan_request
+
+            if day_plan_request(source.get("text")):
+                return False
             from .studio_gmail_reply import recognizes as reply_form
 
             if reply_form(source.get("text")):
@@ -4023,6 +4103,7 @@ class Store:
                     or not self.calendar_entry_current(db, task["account_id"], task["id"], task["args"])
                     or not self.calendar_offer_current(db, task["account_id"], task["id"], task["args"])
                     or not self.gmail_reply_source_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.combined_day_plan_current(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
             row = db.execute(

@@ -116,6 +116,7 @@ class ConnectionDirectoryTests(unittest.TestCase):
                 "microsoft-teams-read": "provider-policy-and-admission",
                 "airtable-read": "provider-policy-and-admission",
                 "todoist-read": "provider-policy-and-admission",
+                "figma-read": "provider-policy-and-admission",
                 "google-chat-read": "provider-policy-and-admission",
                 "microsoft-onenote-read": "provider-policy-and-admission",
                 "google-classroom-read": "provider-policy-and-admission",

@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Latest local additions
+
+- In normal connected Studio, try **Plan my day tomorrow** to review an exact Calendar read and then view verified events alongside current checklist and reminders. No schedule is automatically changed.
+- **Quick actions** (Ctrl/Command+K) navigates to existing eligible workspace controls. It does not execute work or send your composer.
+- Figma appears as an independent read-only exact-file metadata contract; requires eligible registered provider app and actual consent. See [Figma requirements](figma-exact-file-metadata.md).
+
 ### Latest conversation and voice onboarding
 
 - After a current positively displayed verified Gmail message in the same normal conversation, type **Reply to that email with: [your exact words]**. Inspect the new review and only approve if recipient, subject and body are right. No real account access is implied by the fixture. [Exact continuation](studio-gmail-reply-conversation.md).

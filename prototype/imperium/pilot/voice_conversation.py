@@ -320,6 +320,13 @@ def respond(
     """
     if not current():
         raise ProviderError("voice-turn-interrupted")
+    from .studio_combined_day_plan import recognizes as day_plan_request, respond as respond_day_plan
+
+    if day_plan_request(text):
+        pilot.sync_google_disconnect(account_id)
+        return respond_day_plan(
+            local_session if not carrier_provider else None, account, text, event_id, current, timings=timings
+        )
     from .studio_local_checklist import status_request as checklist_request, status_reply as checklist_reply
 
     if checklist_request(text) is not None:

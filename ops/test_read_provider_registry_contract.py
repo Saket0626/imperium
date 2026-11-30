@@ -53,6 +53,7 @@ CATALOG_FLAGS = {
     "google-chat-read": "chat",
     "airtable-read": "airtable",
     "todoist-read": "todoist",
+    "figma-read": "figma",
 }
 
 

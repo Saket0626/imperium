@@ -30,6 +30,7 @@ from .read_providers import (
     TEAMS,
     AIRTABLE,
     TODOIST,
+    FIGMA,
 )
 from .studio_connections import _current
 
@@ -57,6 +58,7 @@ SUPPORTED = frozenset(
         TEAMS.namespace,
         AIRTABLE.namespace,
         TODOIST.namespace,
+        FIGMA.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -526,6 +528,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == FIGMA.namespace:
+        from .figma_provider import FILE_GET
+
+        return (FIGMA, "File", tuple(
+            (target, ((FILE_GET, "Prepare file metadata", f'Read Figma metadata for file key "{target}"'),))
+            for target in grant.targets
+        ))
     if namespace == TODOIST.namespace:
         from .todoist_provider import TASKS_LIST
 

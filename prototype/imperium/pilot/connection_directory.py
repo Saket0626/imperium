@@ -70,6 +70,7 @@ _CARDS = {
     "microsoft-teams-read": ("work", "Microsoft Teams", "Exact temporary standard channel metadata", "MT"),
     "airtable-read": ("work", "Airtable", "Exact selected scalar fields · one temporary record page", "AT"),
     "todoist-read": ("work", "Todoist", "Exact private project · one temporary active-task page", "TD"),
+    "figma-read": ("work", "Figma", "Exact Design file · temporary metadata only", "FG"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -101,6 +102,7 @@ _SETUP_GUIDES = {
     "microsoft-teams-read": "microsoft-teams",
     "airtable-read": "airtable",
     "todoist-read": "todoist",
+    "figma-read": "figma",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -114,6 +116,7 @@ _SETUP_DEPENDENCIES = {
     "microsoft-teams-read": "provider-policy-and-admission",
     "airtable-read": "provider-policy-and-admission",
     "todoist-read": "provider-policy-and-admission",
+    "figma-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }
