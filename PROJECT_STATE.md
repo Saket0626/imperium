@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Matched audio-native speech comparison
+
+Exact pushed product `5df9aaba6e0069703a5b78e783ad089a1ecede3d`: clean archive 169/169, 487 runtime byte matches, no skips, 67.467s fixture, wheel SHA256 `7da30c9de5201c1eca68a8264ce9729d0a2194cb413e224c6be119a4bdcd3588`, report `.vance/archive-confluence-calendar-task-private-export-20261202/report.json` SHA256 `498e7296ce0f9d0bad563ab535758aa0e3ce69ed49d61ca0b646c90d17d08371`. Current Showcase 151 actual screenshot panels/4 WAVs/37 surfaces, all six actual Chrome stages, 320/390px, direct fallback, strict closure, report SHA256 `3da9e3ad346095f7a3292feb51d2a7e1a9fcd7136ab4e0a6d75226efffd4eae0`.
+
+Actual LFM3 direct same synthetic correction PCM: backend first audio599–878ms (fast), wrong first Italy/Rome after user corrected Spain, both Berlin follow-ups correct, explicit cancel terminal184ms and late bytes discarded. Exact actual full WAV independent Vosk+Whisper both fail Madrid and pass Berlin; raw source and negative preserved. No promotion/external authority or physical hearing, actual modular Qwen/Flash won critical correction. [Details](docs/native-voice-lab.md). $0.
+
 ## Current product checkpoint — Confluence, Calendar→Tasks, offline private export
 
 Integrated source 323/323 in 181.504s. New experimental trial audio setup verified exact prior public native WAV and plays it only on explicit user interaction; skip/back retire preview, no normal voice/settings change. Actual G seven-stage full Qwen/Flash trial with preview and unchanged work refusal/zero task/cleanup, readiness35.6s/2517 public cached tokens (F26.2s, cold E46.9s). G report SHA256 `43047d058c59e5c13d780b6305daaa7eb2bd1a212083a25701cbecf139fbe2bb`. Separate actual mobile 390/320 preview/Back/Skip/Leave three-stage fixture, report SHA256 `6a492235f1a3514501930790c44fce60f1c5dcfb25c15759abd8f72b49c85073`, strict closure and no model/work. Four focused preview/lifecycle tests. $0.
