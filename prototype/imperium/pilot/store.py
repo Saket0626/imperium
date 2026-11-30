@@ -1430,6 +1430,12 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def smartsheet_literal(content):
+            if "smartsheet" not in content.casefold():
+                return False
+            from .smartsheet_plan import exact_arguments
+            return exact_arguments(content, "smartsheet.cell.get") is not None
+
         def zotero_literal(content):
             if "zotero" not in content.casefold():
                 return False
@@ -1718,6 +1724,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and smartsheet_literal(content):
+                content = "I asked Vance to review an exact Smartsheet cell in Studio."
             elif for_reasoning and row["role"] == "user" and zotero_literal(content):
                 content = "I asked Vance to review an exact Zotero bibliography record in Studio."
             elif for_reasoning and row["role"] == "user" and wrike_literal(content):
@@ -1808,6 +1816,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and smartsheet_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact Smartsheet cell in Studio."
             elif for_reasoning and zotero_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact Zotero bibliography record in Studio."
             elif for_reasoning and wrike_literal(current["content"]):

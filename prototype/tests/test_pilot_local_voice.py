@@ -508,11 +508,44 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertFalse(reopened.listening_only(reopened.context_generation()))
 
     def test_listening_only_browser_omits_turn_and_reply_frames(self):
+        self._assert_listening_only_browser(force_waiting=False)
+
+    def test_listening_only_browser_suppresses_private_turn_during_worker_retirement(self):
+        self._assert_listening_only_browser(force_waiting=True)
+
+    def _assert_listening_only_browser(self, *, force_waiting):
         from websockets.sync.client import connect
-        from websockets.sync.server import serve
+        from websockets.sync.server import ServerConnection, serve
+
+        # Force the real race: publication sends the completed listening
+        # acknowledgement while the old worker has not yet retired its queue.
+        # Pause the worker's next validity check, after publication's lock is
+        # released, until the incoming private turn gets its waiting frame.
+        released, reply_sent, retiring = threading.Event(), threading.Event(), threading.Event()
+        original_send, original_valid = ServerConnection.send, LocalVoiceSession._valid
+
+        def send(connection, message, *args, **kwargs):
+            original_send(connection, message, *args, **kwargs)
+            if threading.current_thread().name == "vance-local-reasoning" and isinstance(message, str):
+                value = json.loads(message)
+                if value.get("type") == "reply" and value.get("text") == render_event(
+                    "listen_only_started", channel="voice"
+                ):
+                    reply_sent.set()
+
+        def valid(session, *args, **kwargs):
+            if threading.current_thread().name == "vance-local-reasoning" and reply_sent.is_set():
+                retiring.set()
+                if not released.wait(3):
+                    raise AssertionError("test did not release waiting worker")
+            return original_valid(session, *args, **kwargs)
 
         lab = BrowserVoiceLab(self.pilot, "owner", port=0, lifetime=30)
-        with serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server:
+        with (
+            patch.object(ServerConnection, "send", send) if force_waiting else nullcontext(),
+            patch.object(LocalVoiceSession, "_valid", valid) if force_waiting else nullcontext(),
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+        ):
             lab.port = server.socket.getsockname()[1]
             lab.origin = f"http://127.0.0.1:{lab.port}"
             thread = threading.Thread(target=server.serve_forever)
@@ -528,19 +561,40 @@ class LocalVoiceTests(unittest.TestCase):
                     ws.send(json.dumps({"type": "text", "text": "Just listen"}))
                     self.assertEqual(recv()["type"], "turn")
                     self.assertEqual(recv()["text"], render_event("listen_only_started", channel="voice"))
-                    ws.send(json.dumps({"type": "text", "text": "A private thought", "request": "b" * 24}))
+                    if force_waiting:
+                        self.assertTrue(retiring.wait(2))
+                    private = "A private thought"
+                    ws.send(json.dumps({"type": "text", "text": private, "request": "b" * 24}))
                     withheld = recv()
+                    if force_waiting or withheld["type"] == "waiting":
+                        self.assertEqual(withheld, {
+                            "type": "waiting", "request": "b" * 24,
+                            "message": "Stopping the previous reply before your correction.",
+                        })
+                        released.set()
+                        withheld = recv()
                     self.assertEqual(withheld["type"], "listening-only")
                     self.assertEqual(withheld["request"], "b" * 24)
                     self.assertEqual(set(withheld), {"generation", "request", "type"})
                     ws.send(json.dumps({"type": "text", "text": "You can answer now"}))
                     resumed = recv()
                     if resumed["type"] == "waiting":
+                        self.assertEqual(resumed, {
+                            "type": "waiting", "request": None,
+                            "message": "Stopping the previous reply before your correction.",
+                        })
                         resumed = recv()
                     self.assertEqual(resumed["type"], "turn")
+                    self.assertEqual(resumed["text"], "You can answer now")
                     self.assertEqual(recv()["text"], render_event("listen_only_resumed", channel="voice"))
                     self.assertEqual(self.model.contexts, [])
+                    with self.store.read_db() as db:
+                        self.assertEqual(db.execute("SELECT count(*) FROM local_voice_turns").fetchone()[0], 2)
+                        self.assertEqual(db.execute("SELECT count(*) FROM action_revisions").fetchone()[0], 0)
+                        self.assertEqual(db.execute("SELECT count(*) FROM tasks").fetchone()[0], 0)
+                        self.assertFalse(any(private in row[0] for row in db.execute("SELECT content FROM messages")))
             finally:
+                released.set()
                 server.shutdown()
                 thread.join(3)
                 self.assertTrue(lab.idle.wait(3))

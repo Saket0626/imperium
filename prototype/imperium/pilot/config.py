@@ -48,6 +48,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    SMARTSHEET,
     ZOTERO,
     WRIKE,
     LISTS,
@@ -566,6 +567,27 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == SMARTSHEET:
+        from .smartsheet_provider import identifier, _CLIENT, HOSTS, _matches
+        pins=("expected_subject","expected_smartsheet_account_id","expected_sheet_id","expected_row_id","expected_column_id")
+        try:
+            if any(identifier(profile.get(field))!=profile[field] for field in pins):
+                raise ValueError(error)
+        except ProviderError:
+            raise ValueError(error) from None
+        if (not _matches(profile.get("client_id"), _CLIENT)
+            or type(profile.get("api_host")) is not str or profile["api_host"] not in HOSTS
+            or profile.get("account_context") != "expiring-owner-oauth"
+            or profile.get("existing_business_enterprise_entitlement") is not True
+            or not re.fullmatch(r"VANCE_SMARTSHEET_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in ("access_token", "refresh_token", "token", "api_key", "client_secret", "encryption_key"))):
+            raise ValueError(error)
+        for name, peer in config.items():
+            if name == spec.config_key or type(peer) is not dict:
+                continue
+            ref, client = peer.get("encryption_key_env"), peer.get("client_id")
+            if (type(ref) is str and ref.casefold() == key_name.casefold()) or (type(client) is str and client == profile["client_id"]):
+                raise ValueError(error)
     if spec == ZOTERO:
         from .zotero_provider import _SUBJECT, _ID, ITEM_TYPES, _matches
         if (not _matches(profile.get("expected_subject"), _SUBJECT)
@@ -828,7 +850,7 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
-    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO):
+    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO, SMARTSHEET):
         for name, peer in config.items():
             if name == spec.config_key or type(peer) is not dict:
                 continue
@@ -836,7 +858,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO, SMARTSHEET) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -891,6 +913,8 @@ def _build_independent_read_services(config, store, spec):
             for attr, field in (("subject", "expected_subject"), ("enterprise_id", "expected_enterprise_id"),
                                 ("grant_context", "account_context"))):
             raise ValueError("box-configured-identity-mismatch")
+        if spec == SMARTSHEET and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("smartsheet_account_id", "expected_smartsheet_account_id"), ("client_id", "client_id"), ("api_host", "api_host"), ("sheet_id", "expected_sheet_id"), ("row_id", "expected_row_id"), ("column_id", "expected_column_id"))):
+            raise ValueError("smartsheet-configured-identity-mismatch")
         if spec == ZOTERO and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("item_key", "expected_item_key"), ("item_type", "expected_item_type"))):
             raise ValueError("zotero-configured-identity-mismatch")
         if spec == WRIKE and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("wrike_account_id", "expected_wrike_account_id"), ("client_id", "client_id"), ("api_host", "api_host"), ("schedule_id", "expected_schedule_id"))):

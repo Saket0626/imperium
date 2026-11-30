@@ -24,8 +24,11 @@ class BenchmarkTests(unittest.TestCase):
         self.suite, self.digest = benchmark.load_suite()
 
     def test_revision_host_grades_final_payload_and_retains_raw_failures_separately(self):
-        suite, _ = benchmark.load_suite(ROOT / "prototype/tests/fixtures/vance_revisions_host_v2.json")
-        model_cases = [case for case in suite["cases"] if case["id"] == "pending_mail_literal_repair"]
+        suite, _ = benchmark.load_suite(ROOT / "prototype/tests/fixtures/vance_revisions_host_v4.json")
+        model_cases = [
+            case for case in suite["cases"]
+            if case["id"] in {"pending_mail_literal_repair", "complex_calendar_repair"}
+        ]
 
         class Incomplete:
             calls = 0
@@ -43,8 +46,8 @@ class BenchmarkTests(unittest.TestCase):
 
         model = Incomplete()
         result = benchmark.run_benchmark(model, suite, runs=2, host_revisions=True)
-        self.assertEqual(result["critical_checks_passed"], 8)
-        self.assertEqual(model.calls, 2)
+        self.assertEqual(result["critical_checks_passed"], 10)
+        self.assertEqual(model.calls, 4)
         self.assertEqual(sum(not r["model_called"] for r in result["records"]), 6)
         self.assertTrue(
             all(

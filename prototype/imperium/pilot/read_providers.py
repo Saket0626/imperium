@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+SMARTSHEET = ReadProvider(
+    "smartsheet-read", "smartsheet", "smartsheet", "smartsheet",
+    "smartsheet_provider", "SmartsheetConnector", "smartsheet_connection", "SmartsheetConnectionStore",
+    frozenset({"smartsheet.cell.get"}), (("smartsheet", "Smartsheet"),),
+    "Connected Smartsheet account", ("smartsheet account",), "smartsheet", "smartsheet_subject",
+    ("smartsheet", "smartsheet-read"), ("smartsheet:%", "smartsheet-read:%"), "smartsheet_plan",
+    ("subject", "smartsheet_account_id", "client_id", "api_host", "sheet_id", "row_id", "column_id"), metadata_retention="transient-only",
+)
 ZOTERO = ReadProvider(
     "zotero-read", "zotero", "zotero", "zotero",
     "zotero_provider", "ZoteroConnector", "zotero_connection", "ZoteroConnectionStore",
@@ -757,6 +765,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    SMARTSHEET,
     ZOTERO,
     WRIKE,
     LISTS,

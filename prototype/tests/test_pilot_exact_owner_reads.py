@@ -131,6 +131,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "miro.board.get",
                 "monday.board.get",
                 "box.file.get",
+                "smartsheet.cell.get",
                 "zotero.item.get",
                 "wrike.schedule.get",
                 "microsoft-lists.list.get",

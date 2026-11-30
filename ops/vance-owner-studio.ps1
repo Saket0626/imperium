@@ -168,6 +168,8 @@ try {
     if ($vanceSentryConfigured -and ($vanceConfig['sentry']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['sentry']['account_context'] -cne 'oauth-org-scoped')) { throw 'Sentry transient-only runtime required' }
     $vanceZoteroConfigured = -not $Offline -and $vanceConfig['zotero'] -is [Collections.IDictionary] -and $vanceConfig['zotero']['enabled'] -eq $true
     if ($vanceZoteroConfigured -and ($vanceConfig['zotero']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['zotero']['account_context'] -cne 'personal-library-read-key')) { throw 'Zotero transient-only runtime required' }
+    $vanceSmartsheetConfigured = -not $Offline -and $vanceConfig['smartsheet'] -is [Collections.IDictionary] -and $vanceConfig['smartsheet']['enabled'] -eq $true
+    if ($vanceSmartsheetConfigured -and ($vanceConfig['smartsheet']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['smartsheet']['account_context'] -cne 'expiring-owner-oauth' -or $vanceConfig['smartsheet']['existing_business_enterprise_entitlement'] -ne $true)) { throw 'Smartsheet transient-only runtime required' }
     $vanceWrikeConfigured = -not $Offline -and $vanceConfig['wrike'] -is [Collections.IDictionary] -and $vanceConfig['wrike']['enabled'] -eq $true
     if ($vanceWrikeConfigured -and ($vanceConfig['wrike']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['wrike']['account_context'] -cne 'expiring-owner-oauth' -or $vanceConfig['wrike']['existing_work_schedule_entitlement'] -ne $true)) { throw 'Wrike transient-only runtime required' }
     $vanceListsConfigured = -not $Offline -and $vanceConfig['microsoft_lists'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_lists']['enabled'] -eq $true
@@ -441,6 +443,13 @@ try {
         $vanceFailure='existing-protected-zotero-key-unavailable'
         $vanceProviderKeys[$vanceZoteroEnv] = Get-VanceProviderSecret $vanceZoteroEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceZoteroEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Zotero read key required' }
+    }
+    if ($vanceSmartsheetConfigured) {
+        $vanceSmartsheetEnv = $vanceConfig['smartsheet']['encryption_key_env']
+        if ($vanceSmartsheetEnv -cnotmatch '^VANCE_SMARTSHEET_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Smartsheet key reference' }
+        $vanceFailure='existing-protected-smartsheet-key-unavailable'
+        $vanceProviderKeys[$vanceSmartsheetEnv] = Get-VanceProviderSecret $vanceSmartsheetEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceSmartsheetEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Smartsheet read key required' }
     }
     if ($vanceWrikeConfigured) {
         $vanceWrikeEnv = $vanceConfig['wrike']['encryption_key_env']
@@ -799,6 +808,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Zotero key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceSmartsheetConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'smartsheet-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceSmartsheetEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceSmartsheetEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Smartsheet key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

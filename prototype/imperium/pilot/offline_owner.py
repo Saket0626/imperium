@@ -531,6 +531,19 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     if quick is not None:
         record_timing(timings, quick)
         return quick.text, None
+    # Only ordinary Offline owner and private personal/habitat turns admit
+    # this local conversion contract. Existing control/permission and exact
+    # arithmetic/duration paths retain precedence; no connected or crew route
+    # is changed.
+    if (context is None or context in {"personal", "habitat"}) and not reminder_intent:
+        from .offline_units import answer as unit_answer, record_timing as unit_timing
+
+        conversion = unit_answer(text, prefs, channel="voice")
+        if conversion is not None:
+            if not current() or not runtime_current(pilot):
+                raise ProviderError("voice-turn-interrupted")
+            unit_timing(timings, conversion)
+            return conversion.text, None
     if not context and not reminder_intent:
         from .offline_reference_projection import answer as reference_answer
 

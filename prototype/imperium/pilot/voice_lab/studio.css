@@ -388,6 +388,8 @@ button.lane-current-button:not(:disabled):hover { color: var(--accent); text-dec
 .starter-heading h2 { margin: 0; font-size: 17px; line-height: 1.2; font-weight: 600; letter-spacing: -.025em; }
 .starter-instruction { margin: 5px 0 12px; font-size: 12px; line-height: 1.4; }
 .starter-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+/* Four Essentials examples form a balanced grid; other modes retain three columns. */
+.starter-list:has(> .starter-card:nth-child(4)):not(:has(> .starter-card:nth-child(5))) { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .starter-card { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 2px 5px; min-width: 0; min-height: 58px; border-color: #d9d1c2; background: #f5f2eb; padding: 8px 10px; text-align: left; white-space: normal; }
 .starter-card strong { font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .starter-card small { grid-column: 1 / -1; font-size: 11px; font-weight: 400; color: #6f695e; line-height: 1.2; }

@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    SMARTSHEET,
     ZOTERO,
     WRIKE,
     LISTS,
@@ -82,6 +83,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        SMARTSHEET.namespace,
         ZOTERO.namespace,
         WRIKE.namespace,
         LISTS.namespace,
@@ -560,6 +562,9 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == SMARTSHEET.namespace:
+        from .smartsheet_provider import CELL_GET
+        return (SMARTSHEET, "Sheet", ((grant.sheet_id, ((CELL_GET, "Prepare selected cell", f'Read Smartsheet cell sheet ID "{grant.sheet_id}" row ID "{grant.row_id}" column ID "{grant.column_id}"'),)),))
     if namespace == ZOTERO.namespace:
         from .zotero_provider import ITEM_GET
         return (ZOTERO, "Item", ((grant.item_key, ((ITEM_GET, "Prepare bibliography record", f'Read Zotero bibliography item key "{grant.item_key}"'),)),))

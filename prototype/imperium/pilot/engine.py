@@ -96,6 +96,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "smartsheet.cell.get",
         "zotero.item.get",
         "wrike.schedule.get",
         "microsoft-lists.list.get",
@@ -300,6 +301,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        smartsheet_manager=None,
+        smartsheet_connector=None,
+        smartsheet_capabilities=None,
         zotero_manager=None,
         zotero_connector=None,
         zotero_capabilities=None,
@@ -430,6 +434,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.smartsheet_manager, self.smartsheet_connector = smartsheet_manager, smartsheet_connector
+        self.smartsheet_capabilities = dict(smartsheet_capabilities or {})
         self.zotero_manager, self.zotero_connector = zotero_manager, zotero_connector
         self.zotero_capabilities = dict(zotero_capabilities or {})
         self.wrike_manager, self.wrike_connector = wrike_manager, wrike_connector

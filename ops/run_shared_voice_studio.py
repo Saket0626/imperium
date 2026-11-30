@@ -639,6 +639,9 @@ def owner_review_settings(args, state, *, inherited=None):
                         selected[provider][field] = config[provider][field]
                 elif provider in {"airtable", "todoist", "figma"}:
                     selected[provider]["expected_subject"] = config[provider]["expected_subject"]
+                elif provider == "smartsheet":
+                    for field in ("expected_subject", "expected_smartsheet_account_id", "client_id", "api_host", "expected_sheet_id", "expected_row_id", "expected_column_id", "account_context", "existing_business_enterprise_entitlement"):
+                        selected[provider][field] = config[provider][field]
                 elif provider == "zotero":
                     for field in ("expected_subject", "expected_item_key", "expected_item_type", "account_context"):
                         selected[provider][field] = config[provider][field]
@@ -746,7 +749,7 @@ def owner_review_settings(args, state, *, inherited=None):
                 "encryption_key_env": key_env,
             }
             keys[key_env] = key
-        for provider in ("todoist", "figma", "zoom", "hubspot", "jira", "calendly", "miro", "monday", "box", "confluence", "google_analytics", "google_search_console", "youtube", "microsoft_planner", "sentry", "microsoft_lists", "wrike", "zotero"):
+        for provider in ("todoist", "figma", "zoom", "hubspot", "jira", "calendly", "miro", "monday", "box", "confluence", "google_analytics", "google_search_console", "youtube", "microsoft_planner", "sentry", "microsoft_lists", "wrike", "zotero", "smartsheet"):
             if provider not in selected:
                 continue
             from imperium.pilot.google_tasks_create_setup import _key_material

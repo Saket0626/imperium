@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    smartsheet_enabled=False,
+    include_smartsheet=False,
     zotero_enabled=False,
     include_zotero=False,
     wrike_enabled=False,
@@ -2244,6 +2246,15 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if smartsheet_enabled is True or include_smartsheet is True:
+        from .smartsheet_provider import CAPABILITIES as SMARTSHEET_CAPABILITIES, CELL_GET, _FIELDS
+        app = AppContract("smartsheet", "smartsheet", "Smartsheet", ("smartsheet",))
+        apps = (*apps, app)
+        operations = (*operations, OperationContract.from_capability(
+            CELL_GET, app, SMARTSHEET_CAPABILITIES[CELL_GET],
+            ReceiptContract((*sorted(_FIELDS), "task_epoch"), "Exact reviewed owner-selected single literal cell only; temporary display; no formula evaluation.", True),
+            ("cell", "selected cell"), implementation="pilot" if smartsheet_enabled is True else "candidate",
         ))
     if zotero_enabled is True or include_zotero is True:
         from .zotero_provider import CAPABILITIES as ZOTERO_CAPABILITIES, ITEM_GET, _FIELDS
