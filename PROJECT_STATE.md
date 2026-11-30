@@ -2,6 +2,8 @@
 
 ## Current product checkpoint — two board connectors, exact Calendar cancellation fixture, owner crash recovery and native spoken correction
 
+Exact pushed product `d854f69738c0cb790187ed2b296f60876b9d5e72`: archive 201/201, 475 runtime byte matches, no skips, 61.593s fixture, wheel SHA256 `5ad37b41ebd18d3d6ec0570358e822da7e42bdeb054e39be16a8aec20600a940`, report `.vance/archive-miro-monday-cancel-owner-reboot-20261202/report.json` SHA256 `04aff2250c308d2567b0634f19c580dc5e82e33813d13188525c2921300961f2`.
+
 Integrated source 279/279 in 97.446s, including both new provider contracts, cancellation, exact role lock, offline, privacy and existing calendar workflows. $0.
 
 - [Miro](docs/miro-exact-board-metadata.md): exact independent expiring user grant and twice-verified current user/creator/team, exact owned board and membership, narrow transient title/timestamps only. 14 source checks incl 15 negative responses and 7 invalid grants, five actual Chrome stages, report SHA256 `7fe38f990507c44625bec77475788cb93e04c4d35d9d99b7aea65b38b85e6299`. [monday.com](docs/monday-exact-board-metadata.md): separately trusted expiring OAuth 2.1 grant provenance, exact closed read-only versioned GraphQL actor/account→exact private active sole-owner board→actor/account, transient title/type/state/update, no remote scope introspection claim. 17 related source checks incl 19 response/5 local/7 publication denials, actual five Chrome stages, report SHA256 `bed4709cee0112169fcbcb47f3b5b9676892e9c5fe6989739953a4a2910576b1`. Registry 34 independent read families /56 operations /35 supported scoped directory surfaces. No real account/consent claim.

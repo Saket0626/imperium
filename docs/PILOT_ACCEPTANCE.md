@@ -2,6 +2,8 @@
 
 ### Two board connectors, conditional cancellation fixture, actual owner crash recovery and spoken native correction
 
+Exact pushed product `d854f69738c0cb790187ed2b296f60876b9d5e72`: archive 201/201, 475 runtime byte matches, no skips, 61.593s fixture, wheel SHA256 `5ad37b41ebd18d3d6ec0570358e822da7e42bdeb054e39be16a8aec20600a940`, report `.vance/archive-miro-monday-cancel-owner-reboot-20261202/report.json` SHA256 `04aff2250c308d2567b0634f19c580dc5e82e33813d13188525c2921300961f2`.
+
 Integrated source 279/279 in 97.446s, including both new provider contracts, cancellation, exact role lock, offline, privacy and existing calendar workflows. $0.
 
 Miro and monday.com independent read contracts actual disposable HTTP and 5+5 Chrome stages (14 and17 related source tests; denial variants and scoped revoke). 35 supported scoped surfaces, not live accounts. Calendar fixture cancellation exact historical VANCE create and unchanged current event, separate explicit checkbox and approval/one conditional DELETE, exact verified cancelled tombstone; uncertain 404 and GET-only recheck, no duplicate/device claim. Actual authenticated two-case Chrome and 110 related/current 8 host plus5 provider tests; no production activation. Actual abrupt owned process rehearsal measured orphan expiry blocking, exact OS lock positive recovery fixed; enhanced 10 stages incl concurrent real owner denial, immediate marked recovery, unmarked visible wait, exact separate note/checklist/crew mute/private draft and no replay. Actual synthetic microphone/Vosk/Qwen/Flash spoken correction all13 gates, first/second model10.469/11.516s, source start→recognition850ms then render disconnect1.9ms, no late ACK; synthetic and muted, not heard caller or under300ms end-to-end. $0.
