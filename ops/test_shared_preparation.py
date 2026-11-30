@@ -1,6 +1,6 @@
 """Preparation variants and shared launcher boundary fixtures."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,6 +13,17 @@ import wave
 from flash_trial_startup import StartupProgress
 from test_flash_trial_startup import request
 import run_shared_voice_studio as studio
+
+
+@contextmanager
+def temporary_private_output(prefix):
+    # A clean source archive intentionally has no .vance directory. Keep
+    # exact private-file path validation, but use a task-owned temporary root.
+    private_file = studio.private_file
+    with TemporaryDirectory(prefix=prefix) as raw:
+        root = Path(raw).resolve()
+        with patch.object(studio, "private_file", side_effect=lambda path: private_file(path, base=root)):
+            yield raw
 
 
 class SharedPreparationTests(unittest.TestCase):
@@ -33,7 +44,7 @@ class SharedPreparationTests(unittest.TestCase):
             StartupProgress(threading.Event(), variant="other")
 
     def test_explicit_private_headless_file_and_cancel_cleanup(self):
-        with TemporaryDirectory(prefix="studio-preparation-test-", dir=studio.PRIVATE) as raw:
+        with temporary_private_output("studio-preparation-test-") as raw:
             folder = Path(raw).resolve()
             startup = folder / "startup.url"
             args = studio.parser().parse_args(["--startup-url-file", str(startup)])
@@ -74,7 +85,7 @@ class SharedPreparationTests(unittest.TestCase):
                 self.assertIsNone(progress)
 
     def test_distinct_output_path_and_open_browser_exclusive(self):
-        with TemporaryDirectory(prefix="studio-preparation-test-", dir=studio.PRIVATE) as raw:
+        with temporary_private_output("studio-preparation-test-") as raw:
             path = Path(raw) / "shared.url"
             for options in (["--url-file", str(path)], ["--open-browser"], ["--reconnect-google"]):
                 args = studio.parser().parse_args(["--startup-url-file", str(path)] + options)
@@ -122,7 +133,7 @@ class AudioCancellationLauncherTests(unittest.TestCase):
     def exercise(self, phase):
         from imperium.pilot.local_speech import LocalSpeechError
 
-        with TemporaryDirectory(prefix="studio-audio-cancel-fixture-", dir=studio.PRIVATE) as raw:
+        with temporary_private_output("studio-audio-cancel-fixture-") as raw:
             folder = Path(raw).resolve()
             isolated = folder / "isolated-studio"
             isolated.mkdir()
