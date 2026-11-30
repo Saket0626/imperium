@@ -61,6 +61,7 @@ CATALOG_FLAGS = {
     "miro-read": "miro",
     "monday-read": "monday",
     "box-read": "box",
+    "zotero-read": "zotero",
     "wrike-read": "wrike",
     "microsoft-lists-read": "microsoft_lists",
     "sentry-read": "sentry",

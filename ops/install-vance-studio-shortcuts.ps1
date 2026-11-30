@@ -10,6 +10,7 @@ WarmModel optionally adds separate model-host start/stop and warm Studio
 shortcuts with a matching recipe. PreferWarmModel adds two separate Quick start
 shortcuts that choose a verified matching idle host only when already running.
 QuantizeSpeech adds an explicitly labeled offline voice listening trial.
+EssentialsOnly adds only the explicitly selected no-model local essentials shortcut.
 PlanOnly returns the shortcut plan without
 touching the Start Menu or launching anything.
 #>
@@ -21,6 +22,7 @@ param(
     [switch]$WarmModel,
     [switch]$PreferWarmModel,
     [switch]$QuantizeSpeech,
+    [switch]$EssentialsOnly,
     [switch]$PlanOnly
 )
 
@@ -80,6 +82,14 @@ if ($PreferWarmModel) {
 }
 if ($QuantizeSpeech) {
     $vanceActions+=@{Name='VANCE Studio - Quantized voice trial (Offline)'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=($vanceCommon+' -Offline -QuantizeSpeech'); WindowStyle=7; Description='Experimental local Pocket int8 listening trial without provider credentials. Use regular Studio to restore default voice.'}
+}
+if ($EssentialsOnly) {
+    if ($WarmModel -or $PreferWarmModel -or $QuantizeSpeech) { throw 'EssentialsOnly cannot be combined with model or speech options' }
+    $vanceEssentialsRunner=Join-Path $vanceRepo 'ops\run_offline_essentials.py'
+    $vanceEssentialsPython=Join-Path $vanceRepo '.vance\activity-env\Scripts\python.exe'
+    if (!(Test-Path -LiteralPath $vanceEssentialsRunner -PathType Leaf) -or !(Test-Path -LiteralPath $vanceEssentialsPython -PathType Leaf)) { throw 'Existing local essentials runner and browser environment required' }
+    if ($vanceEssentialsRunner.Contains('"')) { throw 'Unsupported essentials path' }
+    $vanceActions=@(@{Name='VANCE Studio - Local Essentials';Target=$vanceEssentialsPython;Script=$vanceEssentialsRunner;Arguments=('"'+$vanceEssentialsRunner+'" --account "'+$Account+'" --config "'+$vanceConfig+'" --open-browser');WindowStyle=1;Description='Access private local reminders and notes when the conversation model is unavailable. No model, microphone, native voice engine or provider connection.'})
 }
 if ($PlanOnly) {
     foreach ($vanceAction in $vanceActions) {

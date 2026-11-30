@@ -542,7 +542,11 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
             if timings is not None:
                 timings.update(planning_path="offline-public-reference", tool_state="saved-local-reference")
             return reference.text, None
-    if pilot.reasoner is None or not available(pilot.reasoner):
+    if pilot.reasoner is None:
+        # A deliberately model-free Offline session must not encourage an
+        # owner to wait for a process that was never started.
+        return "Open conversation needs the local model, which is not loaded in this session. Local controls remain available; no new work was started.", None
+    if not available(pilot.reasoner):
         return WAIT_REPLY, None
     if not store.reserve_reasoning(owner, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")

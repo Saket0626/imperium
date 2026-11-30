@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Local Essentials is an explicit private owner Offline mode, existing Studio and worker locks, state-only config and isolated browser child, no model/ASR/native TTS/credentials/dispatch; honest no-model UI and local-only controls. Never silently switch normal Studio or imply model loading. Existing system-installed text voice is optional. Preserve independent browser proof and local visual schedule semantics.
+- Zotero independent exact personal saved book/journalArticle key/type, effective read-only same-held-key/account validation twice, exact version/metadata projection twice; unavoidable upstream file-read privilege expressly disclosed, never fetch notes/groups/attachments/content or retain provider literal. No live key acquisition.
+- Selected Google Tasks -> local reminder only from current exact same-session complete verified open root item and independently admitted current read grant. Explicit future owner-entered clock/timezone, no inferred due time, separate current local review/dispatch/source/duplicate/rollback fences. No provider or Calendar change; disconnect before commit retires cached source, old verified local rows follow account-epoch lifecycle.
+- My private reflection page is exact eligible authenticated Offline owner personal/habitat or separate crew habitat/drycrew, literal owner text saved/edited/deleted with context CAS and explicit open, not model memory or transfer/outbound content. No auto load or tracking; priority/visibility clears editor, existing selected scoped erase purges body/marker, no physical disk erasure claim.
+
+
 
 - Independent Wrike read is exact assigned base work schedule only: active current account owner, separate wsReadOnly + amReadOnlyWorkSchedule entitlement and expiring grant, pinned host and assignment verified twice, base weekdays/reported capacity only (missing unknown, no actual availability), no broad scan/writes/live claim.
 - Fresh on-demand briefing is an independent explicit normal Studio local review of current selected categories, exact 24-hour window, current scope, Calendar grant and allowed sources. Local-only receipt, no SMS/schedule, stale/revoked/duplicate/restart no replay.

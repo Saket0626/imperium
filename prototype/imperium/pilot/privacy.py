@@ -352,6 +352,7 @@ def erase_company(
         db.execute("DELETE FROM home_drafts WHERE account_id=? AND context=?", (account_id, context))
         db.execute("DELETE FROM studio_offline_handoff WHERE account_id=? AND context=?", (account_id, context))
         db.execute("DELETE FROM studio_company_routine WHERE account_id=? AND context=?", (account_id, context))
+        db.execute("DELETE FROM studio_company_reflection WHERE account_id=? AND context=?", (account_id, context))
         if _table(db, "company_controls"):
             db.execute("DELETE FROM company_controls WHERE account_id=? AND context=?", (account_id, context))
         db.execute(
@@ -795,6 +796,12 @@ def clear_external_read_context(db, account_id, namespace):
         "WHERE account_id=:account AND state IN ('proposed','waiting','running')",
         params,
     )
+    if namespace=="google-tasks-read":
+        # An unverified task-derived reminder is only a pending imported
+        # draft; revoke retires it and its literal copy. A verified
+        # separately-approved local reminder keeps its owner-adopted record,
+        # subject to the existing old-epoch lifecycle fence.
+        db.execute("UPDATE tasks SET args=json_remove(args,'$.arguments'),action_digest=NULL,result=NULL WHERE account_id=? AND kind='action' AND json_extract(args,'$.name')='reminder.create' AND json_type(args,'$.task_reminder_source')='object' AND state!='verified'",(account_id,))
     # Read providers have no mutation journal to preserve: discard imported
     # results, exact object IDs and fingerprints; retain operation/attempt state.
     db.execute(

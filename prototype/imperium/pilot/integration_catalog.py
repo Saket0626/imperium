@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    zotero_enabled=False,
+    include_zotero=False,
     wrike_enabled=False,
     include_wrike=False,
     microsoft_lists_enabled=False,
@@ -2242,6 +2244,15 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if zotero_enabled is True or include_zotero is True:
+        from .zotero_provider import CAPABILITIES as ZOTERO_CAPABILITIES, ITEM_GET, _FIELDS
+        app = AppContract("zotero", "zotero", "Zotero", ("zotero",))
+        apps = (*apps, app)
+        operations = (*operations, OperationContract.from_capability(
+            ITEM_GET, app, ZOTERO_CAPABILITIES[ITEM_GET],
+            ReceiptContract((*sorted(_FIELDS), "task_epoch"), "Exact reviewed personal library book/journal article metadata; no source authenticity proof; temporary display only.", True),
+            ("bibliography item", "bibliography record"), implementation="pilot" if zotero_enabled is True else "candidate",
         ))
     if wrike_enabled is True or include_wrike is True:
         from .wrike_provider import CAPABILITIES as WRIKE_CAPABILITIES, SCHEDULE_GET, _FIELDS

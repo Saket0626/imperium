@@ -327,6 +327,21 @@ class OfflineOwnerTests(unittest.TestCase):
         self.assertEqual(status["workspace"]["state"], "connected")
         self.assertEqual(status["github"]["state"], "disconnected")
 
+    def test_deliberately_model_free_offline_reports_unavailable_not_starting(self):
+        self.model = None
+        self.build_offline()
+        answer = self.turn("Tell me an original story about a blue piano.")
+        self.assertIn("not loaded in this session", answer["text"])
+        self.assertNotIn("still starting", answer["text"])
+        self.assertIsNone(answer.get("action_id"))
+        self.assertIsNone(self.pilot.connector)
+        lab = BrowserVoiceLab(self.pilot, self.owner, port=0, local_reviews=True, local_essentials=True)
+        self.assertTrue(lab.local_essentials)
+        with self.assertRaisesRegex(ValueError, "local-essentials-mode-invalid"):
+            BrowserVoiceLab(self.pilot, self.owner, port=0, local_reviews=True, model=object(), local_essentials=True)
+        with self.assertRaisesRegex(ValueError, "local-essentials-mode-invalid"):
+            BrowserVoiceLab(self.pilot, self.owner, port=0, local_reviews=False, local_essentials=True)
+
     def test_explicit_offline_requires_provider_free_profile(self):
         with self.assertRaisesRegex(ValueError, "offline-owner-requires-provider-free-configuration"):
             build_owner_pilot(

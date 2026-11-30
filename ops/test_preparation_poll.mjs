@@ -26,6 +26,7 @@ async function runPreparationPollTests(code){
     for(let i=0;i<3;i++){check(qa.callbacks.length,"missing-retry");qa.callbacks.shift()();await qa.flush();}
     check(qa.calls()===4,"not-bounded");
     check(/Preparation is no longer available/.test(qa.label.textContent),"missing-terminal-status");
+    check(qa.label.textContent.includes("VANCE Studio - Local Essentials"),"missing-owner-fallback");
     check(qa.button.disabled===true,"cancel-not-disabled");
     check(qa.navigations.length===0,"untrusted-handoff");
     check(qa.body.dataset.phase!=="ready","invalid-ready-announcement");

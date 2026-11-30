@@ -41,6 +41,9 @@ def _read_binding_current(session, args):
     if "reminder_replace_source" in args:
         from .studio_reminder_replace import available
         return available(session)
+    if "task_reminder_source" in args:
+        from .studio_task_reminder import available,binding_current
+        return available(session) and binding_current(session.pilot,session.account_id,args)
     if "task_calendar_source" in args:
         from .studio_task_calendar import available,binding_current
         return available(session) and binding_current(session.pilot,session.account_id,args)
@@ -256,6 +259,7 @@ def _row(session, db, action_id, *, require_turn):
             or (task["state"] != "verified" and not session.store.lead_send_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.draft_send_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.reminder_replace_source_current(db,session.account_id,action_id,args))
+            or (task["state"] != "verified" and not session.store.task_reminder_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.task_calendar_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.calendar_task_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.gmail_calendar_source_current(db, session.account_id, action_id, args))
@@ -278,7 +282,7 @@ def _row(session, db, action_id, *, require_turn):
                 session.store.clock(),
                 require_live_turn=require_turn,
             )
-            or (not (task["state"] == "verified" and ({"calendar_reminder_source","gmail_reminder_source"} & args.keys())) and not _read_binding_current(session, args))
+            or (not (task["state"] == "verified" and ({"calendar_reminder_source","gmail_reminder_source","task_reminder_source"} & args.keys())) and not _read_binding_current(session, args))
             or (
                 args.get("name") == "reminder.create"
                 and not getattr(session.pilot, "local_reminders_enabled", False)
@@ -342,7 +346,7 @@ def approve(session, action_id, digest):
                 _browser_current(session)
                 and session.generation == marker["generation"]
                 and session.event_id == marker["event_id"]
-                and (not ({"lead_send_source","briefing_now_source"} & task["args"].keys()) or _read_binding_current(session,task["args"]))
+                and (not ({"lead_send_source","briefing_now_source","task_reminder_source"} & task["args"].keys()) or _read_binding_current(session,task["args"]))
             ),
             source_local={"marker": marker, "digest": digest},
         )

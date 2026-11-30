@@ -4,6 +4,7 @@
  const trial=!document.body.dataset.mode;
  if(!trial){messages.check="Confirming authenticated model readiness…";messages.audio="Preparing local voice and your private workspace…";messages.ready="Ready. Opening your private Studio…";messages.cancelled="Preparation cancelled. No new work was sent."}
  const launchName=trial?"voice trial":"private Studio";
+ const localFallback=trial?"":" If the model cannot start, open VANCE Studio - Local Essentials from Start for local reminders and private controls.";
  let terminal=false,inFlight=false,cancelling=false,timer=0,failures=0;
  function announce(message){if(label.textContent!==message)label.textContent=message}
  function stop(message){terminal=true;clearTimeout(timer);announce(message);button.disabled=true}
@@ -24,7 +25,7 @@
  }
  async function poll(){if(terminal||inFlight||cancelling)return;inFlight=true;
    try{const r=await fetch("/status",{headers:{"X-Vance-Startup-Key":key},cache:"no-store",credentials:"omit",redirect:"error"});if(!r.ok)throw new Error("unavailable");const data=await r.json();if(!cancelling&&!terminal){show(data);failures=0}}
-   catch{if(++failures>=4&&!cancelling)stop("Preparation is no longer available. Reopen the "+launchName+" to try again.")}
+   catch{if(++failures>=4&&!cancelling)stop("Preparation is no longer available. Reopen the "+launchName+" to try again."+localFallback)}
    finally{inFlight=false;if(!terminal&&!cancelling)timer=setTimeout(poll,500)}
  }
  button.addEventListener("click",async()=>{if(terminal||cancelling)return;cancelling=true;button.disabled=true;clearTimeout(timer);announce("Cancelling preparation…");

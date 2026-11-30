@@ -391,6 +391,11 @@ def respond(
         if not local_review or local_session is None:
             return "Choose the exact current scheduled reminder in normal Studio. Nothing was replaced.",None
         return respond_replacement(local_session,account,text,event_id,current,timings=timings)
+    from .studio_task_reminder import recognizes as task_reminder_request,respond_exact as respond_task_reminder
+    if task_reminder_request(text):
+        if not local_review or local_session is None:
+            return "Choose the current exact Google task in normal connected Studio. No reminder was scheduled.",None
+        return respond_task_reminder(local_session,account,text,event_id,current,timings=timings)
     from .studio_task_calendar import recognizes as task_calendar_request,respond_exact as respond_task_calendar
     if task_calendar_request(text):
         if not local_review or local_session is None:

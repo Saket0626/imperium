@@ -1,0 +1,14 @@
+.company-reflection-panel{margin:12px 0;padding-top:12px;border-top:1px solid var(--line);}
+.company-reflection-panel h3{font-size:16px;color:var(--ink);margin:0 0 6px;}
+.company-reflection-panel p{font-size:13px;line-height:1.5;overflow-wrap:anywhere;}
+.company-reflection-panel .company-reflection-editor{padding:13px;border:1px solid #c7c7ba;border-radius:8px;background:#f9f7ef;margin:8px 0;}
+.company-reflection-panel details{margin:9px 0;padding:9px 0;border-bottom:1px solid #ded9cd;}
+.company-reflection-panel summary{font-weight:600;font-size:13px;cursor:pointer;min-height:44px;align-content:center;}
+.company-reflection-panel label:not(.company-reflection-consent){display:block;font-size:13px;font-weight:600;}
+.company-reflection-panel textarea{display:block;width:100%;max-width:100%;min-height:168px;resize:vertical;box-sizing:border-box;margin:7px 0;font:inherit;line-height:1.55;}
+.company-reflection-panel button{min-height:44px;margin:5px 5px 5px 0;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.company-reflection-panel #company-reflection-actions{display:flex;flex-wrap:wrap;gap:4px;}
+.company-reflection-panel .company-reflection-notice{margin:8px 0;padding:12px;border:1px solid #d0aa97;background:#fff9f5;border-radius:7px;}
+.company-reflection-panel .company-reflection-consent{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:8px;font-size:13px;line-height:1.5;margin:10px 0;}
+.company-reflection-panel .company-reflection-consent input{width:18px;height:18px;margin:3px 0 0;}
+@media(max-width:600px){.company-reflection-panel button{width:100%;margin-right:0;}.company-reflection-panel #company-reflection-actions{display:block;}}

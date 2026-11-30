@@ -48,6 +48,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    ZOTERO,
     WRIKE,
     LISTS,
     SENTRY,
@@ -565,6 +566,21 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == ZOTERO:
+        from .zotero_provider import _SUBJECT, _ID, ITEM_TYPES, _matches
+        if (not _matches(profile.get("expected_subject"), _SUBJECT)
+            or not _matches(profile.get("expected_item_key"), _ID)
+            or type(profile.get("expected_item_type")) is not str or profile["expected_item_type"] not in ITEM_TYPES
+            or profile.get("account_context") != "personal-library-read-key"
+            or not re.fullmatch(r"VANCE_ZOTERO_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in ("access_token", "refresh_token", "token", "api_key", "client_secret", "encryption_key"))):
+            raise ValueError(error)
+        for name, peer in config.items():
+            if name == spec.config_key or type(peer) is not dict:
+                continue
+            ref = peer.get("encryption_key_env")
+            if type(ref) is str and ref.casefold() == key_name.casefold():
+                raise ValueError(error)
     if spec == WRIKE:
         from .wrike_provider import _SUBJECT, _CLIENT, _ID, HOSTS, _matches
         if (not _matches(profile.get("expected_subject"), _SUBJECT)
@@ -812,7 +828,7 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
-    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE):
+    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO):
         for name, peer in config.items():
             if name == spec.config_key or type(peer) is not dict:
                 continue
@@ -820,7 +836,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -875,6 +891,8 @@ def _build_independent_read_services(config, store, spec):
             for attr, field in (("subject", "expected_subject"), ("enterprise_id", "expected_enterprise_id"),
                                 ("grant_context", "account_context"))):
             raise ValueError("box-configured-identity-mismatch")
+        if spec == ZOTERO and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("item_key", "expected_item_key"), ("item_type", "expected_item_type"))):
+            raise ValueError("zotero-configured-identity-mismatch")
         if spec == WRIKE and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("wrike_account_id", "expected_wrike_account_id"), ("client_id", "client_id"), ("api_host", "api_host"), ("schedule_id", "expected_schedule_id"))):
             raise ValueError("wrike-configured-identity-mismatch")
         if spec == LISTS and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("tenant_id", "tenant_id"), ("site_id", "expected_site_id"), ("list_id", "expected_list_id"), ("client_id", "client_id"))):

@@ -96,6 +96,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "zotero.item.get",
         "wrike.schedule.get",
         "microsoft-lists.list.get",
         "microsoft-lists.item.get",
@@ -299,6 +300,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        zotero_manager=None,
+        zotero_connector=None,
+        zotero_capabilities=None,
         wrike_manager=None,
         wrike_connector=None,
         wrike_capabilities=None,
@@ -426,6 +430,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.zotero_manager, self.zotero_connector = zotero_manager, zotero_connector
+        self.zotero_capabilities = dict(zotero_capabilities or {})
         self.wrike_manager, self.wrike_connector = wrike_manager, wrike_connector
         self.wrike_capabilities = dict(wrike_capabilities or {})
         self.microsoft_lists_manager, self.microsoft_lists_connector = microsoft_lists_manager, microsoft_lists_connector
@@ -1181,6 +1187,9 @@ class Pilot:
         from .studio_reminder_replace import recognizes as reminder_replacement_request
         if reminder_replacement_request(text):
             return self._reply(task,"Choose the exact current scheduled reminder in normal Studio. Nothing was replaced.")
+        from .studio_task_reminder import recognizes as task_reminder_request
+        if task_reminder_request(text):
+            return self._reply(task,"Choose the current exact Google task in normal connected Studio. No reminder was scheduled.")
         from .studio_task_calendar import recognizes as task_calendar_request
         if task_calendar_request(text):
             return self._reply(task,"Choose the current exact Google task in connected Studio. No event was created.")
@@ -1949,6 +1958,10 @@ class Pilot:
         if "draft_send_source" in args:
             from .studio_mail_drafts import grant_ready
             if not grant_ready(self,task["account_id"]):
+                return False
+        if "task_reminder_source" in args:
+            from .studio_task_reminder import binding_current
+            if not binding_current(self,task["account_id"],args):
                 return False
         if "task_calendar_source" in args:
             from .studio_task_calendar import binding_current

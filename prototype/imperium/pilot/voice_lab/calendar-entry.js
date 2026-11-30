@@ -24,7 +24,7 @@
   }
   const taskId=v=>typeof v==='string'&&v.length<=256&&/^[A-Za-z0-9_-]{1,254}={0,2}$/.test(v);
   function validTask(v){return keys(v,'due_date,task_digest,task_id,title')&&taskId(v.task_id)&&hex(v.task_digest,64)&&summary(v.title)&&(v.due_date===null||date(v.due_date));}
-  function taskView(v){return keys(v,'expires_at,generation,source_action_id,source_digest,tasks,timezone,version')&&v.version==='studio-task-calendar-v1'&&hex(v.source_action_id,32)&&hex(v.source_digest,64)&&zone(v.timezone)&&bound(v.generation)&&Number.isFinite(v.expires_at)&&Array.isArray(v.tasks)&&v.tasks.length>0&&v.tasks.length<=50&&v.tasks.every(validTask)&&new Set(v.tasks.map(t=>t.task_id)).size===v.tasks.length?v:null;}
+  function taskView(v,expectedVersion="studio-task-calendar-v1"){return keys(v,'expires_at,generation,source_action_id,source_digest,tasks,timezone,version')&&v.version===expectedVersion&&hex(v.source_action_id,32)&&hex(v.source_digest,64)&&zone(v.timezone)&&bound(v.generation)&&Number.isFinite(v.expires_at)&&Array.isArray(v.tasks)&&v.tasks.length>0&&v.tasks.length<=50&&v.tasks.every(validTask)&&new Set(v.tasks.map(t=>t.task_id)).size===v.tasks.length?v:null;}
   function ownerLabel(text){
     if(typeof text==='string'&&text.startsWith(TASK))return 'Review a Calendar event for the selected Google task.';
     if(typeof text!=='string'||!text.startsWith(RESCHEDULE))return null;
@@ -156,5 +156,5 @@
     }
     return Object.freeze({open,openReschedule,openTask,receive,retire,retireReschedule(){if(active?.reschedule||active?.task)retire();},sync(){if(active&&!live(active))retire();},active(){return !!active;}});
   }
-  window.VanceCalendarEntryPanel=Object.freeze({create,validPrefill,rescheduleView,taskView,ownerLabel});
+  window.VanceCalendarEntryPanel=Object.freeze({create,validPrefill,rescheduleView,taskView,taskReminderView:v=>taskView(v,"studio-task-reminder-v1"),ownerLabel});
 })();

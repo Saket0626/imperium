@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    ZOTERO,
     WRIKE,
     LISTS,
     SENTRY,
@@ -81,6 +82,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        ZOTERO.namespace,
         WRIKE.namespace,
         LISTS.namespace,
         SENTRY.namespace,
@@ -558,6 +560,9 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == ZOTERO.namespace:
+        from .zotero_provider import ITEM_GET
+        return (ZOTERO, "Item", ((grant.item_key, ((ITEM_GET, "Prepare bibliography record", f'Read Zotero bibliography item key "{grant.item_key}"'),)),))
     if namespace == WRIKE.namespace:
         from .wrike_provider import SCHEDULE_GET
         return (WRIKE, "Schedule", ((grant.schedule_id, ((SCHEDULE_GET, "Prepare base schedule", f'Read Wrike base work schedule ID "{grant.schedule_id}"'),)),))

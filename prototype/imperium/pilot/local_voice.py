@@ -871,6 +871,7 @@ class LocalVoiceSession:
                         from .studio_lead_send import recognizes as lead_send_request
                         from .studio_reminder_replace import recognizes as reminder_replacement_request
                         from .studio_task_calendar import recognizes as selected_task_calendar
+                        from .studio_task_reminder import recognizes as selected_task_reminder
                         from .studio_calendar_task import recognizes as selected_calendar_task
                         from .studio_calendar_reminder import recognizes as selected_reminder
                         from .gmail_calendar_event import recognizes as gmail_calendar_request, answer_lane as gmail_calendar_answer, answer_candidate as gmail_calendar_details
@@ -928,6 +929,7 @@ class LocalVoiceSession:
                             or lead_send_request(text)
                             or reminder_replacement_request(text)
                             or selected_task_calendar(text)
+                            or selected_task_reminder(text)
                             or selected_calendar_task(text)
                             or selected_reminder(text)
                             or gmail_calendar_request(text)
@@ -1890,7 +1892,15 @@ class BrowserVoiceLab:
         learn_public_sdk_root=None,
         wikipedia_public_user_agent=None,
         checkin_schedule_admission=None,
+        local_essentials=False,
     ):
+        if type(local_essentials) is not bool or (local_essentials and (
+            not getattr(pilot, "owner_offline", False) or pilot.reasoner is not None
+            or model is not None or speech_renderer is not None or activity_factory is not None
+            or analysis_fixture is not None or transcript_shadow_decoder is not None or not local_reviews
+        )):
+            raise ValueError("local-essentials-mode-invalid")
+        self.local_essentials = local_essentials
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         if checkin_schedule_admission is not None:
             from .studio_checkin_schedule import RouteAdmission
@@ -2537,6 +2547,8 @@ class BrowserVoiceLab:
             "/company-forget.css": ("company-forget.css", "text/css; charset=utf-8"),
             "/offline-library.css": ("offline-library.css", "text/css; charset=utf-8"),
             "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
+            "/company-reflection-panel.js": ("company-reflection-panel.js", "text/javascript; charset=utf-8"),
+            "/company-reflection.css": ("company-reflection.css", "text/css; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
             "/private-context-export.js": ("private_context_export.js", "text/javascript; charset=utf-8"),
             "/checkin-schedule-panel.js": ("checkin_schedule_panel.js", "text/javascript; charset=utf-8"),
@@ -2622,6 +2634,7 @@ class BrowserVoiceLab:
         word_game = None
         handoff_requests = set()
         routine_requests = set()
+        reflection_requests = set()
         library_requests = set()
         library_selected = None
         private_forget_review = None
@@ -4368,6 +4381,7 @@ class BrowserVoiceLab:
             send(
                 {
                     "type": "ready",
+                    **({"local_essentials": True} if self.local_essentials else {}),
                     "asr": readiness["state"] == "ready",
                     "recognition": readiness,
                     "capture_protocol": PROTOCOL,
@@ -5418,6 +5432,20 @@ class BrowserVoiceLab:
                                 if value.get("operation") == "inspect":
                                     library_selected = library_selection(session, value, result)
                     send({"type": "studio-offline-library-result", "request": request_id, "scope": scope, "generation": library_generation, "result": result})
+                elif kind == "studio-company-reflection" and studio:
+                    request_id, scope, reflection_generation = value.get("request"), value.get("scope"), value.get("generation")
+                    if type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id) or type(scope) is not int or scope<0 or type(reflection_generation) is not int or reflection_generation<0:
+                        continue
+                    from .studio_company_reflection import execute as company_reflection
+
+                    result={"status":"unavailable"}
+                    with work_lock, session.lock:
+                        if request_id not in reflection_requests and len(reflection_requests)<256:
+                            reflection_requests.add(request_id)
+                            if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                                priority=cleared_priority if session.crew_profile else None
+                                result=company_reflection(session,value,priority)
+                    send({"type":"studio-company-reflection-result","request":request_id,"scope":scope,"generation":reflection_generation,"result":result})
                 elif kind == "studio-company-routine" and studio and not session.crew_profile:
                     request_id, scope, routine_generation = value.get("request"), value.get("scope"), value.get("generation")
                     if (
@@ -7098,12 +7126,16 @@ class BrowserVoiceLab:
                                             detail["calendar_cancel"]=cancel_view | {"generation":generation}
                             if current_detail and detail and detail.get("operation") == "tasks.tasks.list" and detail.get("state") == "verified" and external_execution:
                                 from .studio_task_calendar import preview as schedule_task_preview
+                                from .studio_task_reminder import preview as task_reminder_preview
                                 with work_lock,session.lock:
                                     generation=session.generation
                                     if not (pending_text is not None or listening or finishing_capture is not None or local_work_busy or worker_busy or session.busy):
                                         view=schedule_task_preview(session,scope,generation,action_id)
                                         if view is not None:
                                             detail["task_calendar"]=view|{"generation":generation}
+                                        reminder_view=task_reminder_preview(session,scope,generation,action_id)
+                                        if reminder_view is not None:
+                                            detail["task_reminder"]=reminder_view|{"generation":generation}
                             if current_detail and detail and reschedule_broker is not None:
                                 with work_lock, session.lock:
                                     correction_idle = not (
@@ -8822,6 +8854,7 @@ def main(argv=None):
     parser.add_argument(
         "--model-readiness-state", type=Path, help="Separate trusted model supervisor state directory"
     )
+    parser.add_argument("--local-essentials", action="store_true", help="Explicit no-model/ASR private owner Offline essentials")
     parser.add_argument("--asr-model", type=Path)
     parser.add_argument(
         "--final-review-model",
@@ -8858,6 +8891,14 @@ def main(argv=None):
         "--url-file", type=Path, required=True, help="New private file; contains an ephemeral session token"
     )
     args = parser.parse_args(argv)
+    if args.local_essentials and (
+        not args.no_model or not args.owner_offline or not args.owner_local_review or args.crew_timezone
+        or args.asr_model is not None or args.final_review_model is not None
+        or args.local_speech_port is not None or args.activity_model is not None
+        or args.analysis_fixture is not None or args.stock_voice_root is not None
+        or args.stock_george is not None
+    ):
+        parser.error("Local Essentials requires exact no-model/no-microphone owner Offline mode")
     if args.owner_offline and (not args.owner_local_review or args.crew_timezone):
         parser.error("Owner offline mode requires explicit owner-local-review and an existing owner")
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
@@ -8974,6 +9015,7 @@ def main(argv=None):
         else None,
         local_reviews=args.owner_local_review,
         transcript_shadow_decoder=transcript_shadow_decoder,
+        local_essentials=args.local_essentials,
         wikipedia_public_user_agent=os.environ.get("VANCE_WIKIPEDIA_PUBLIC_USER_AGENT"),
         learn_public_sdk_root=os.environ.get("VANCE_LEARN_PUBLIC_SDK_ROOT"),
     )

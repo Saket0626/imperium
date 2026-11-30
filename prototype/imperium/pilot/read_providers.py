@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+ZOTERO = ReadProvider(
+    "zotero-read", "zotero", "zotero", "zotero",
+    "zotero_provider", "ZoteroConnector", "zotero_connection", "ZoteroConnectionStore",
+    frozenset({"zotero.item.get"}), (("zotero", "Zotero"),),
+    "Connected Zotero account", ("zotero account",), "zotero", "zotero_subject",
+    ("zotero", "zotero-read"), ("zotero:%", "zotero-read:%"), "zotero_plan",
+    ("subject", "item_key", "item_type"), metadata_retention="transient-only",
+)
 WRIKE = ReadProvider(
     "wrike-read", "wrike", "wrike", "wrike",
     "wrike_provider", "WrikeConnector", "wrike_connection", "WrikeConnectionStore",
@@ -749,6 +757,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    ZOTERO,
     WRIKE,
     LISTS,
     SENTRY,

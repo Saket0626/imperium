@@ -106,6 +106,10 @@ def commit_approved(pilot, task):
         or "local_review" not in task["args"]
     ):
         raise ProviderError("local-reminder-review-required")
+    if "task_reminder_source" in task["args"]:
+        from .studio_task_reminder import binding_current as task_reminder_binding
+        if not task_reminder_binding(pilot,task["account_id"],task["args"]):
+            raise ProviderError("task-reminder-source-unavailable")
     if "gmail_reminder_source" in task["args"]:
         from .gmail_followup_reminder import grant_ready
 
@@ -129,6 +133,8 @@ def commit_approved(pilot, task):
         ).fetchone()
         if context and (context["enabled"] or context["muted"]):
             raise ProviderError("local-reminder-review-required")
+        if "task_reminder_source" in task["args"] and not task_reminder_binding(pilot,task["account_id"],task["args"]):
+            raise ProviderError("task-reminder-source-unavailable")
         if not now < due < now + MAX_FUTURE_SECONDS:
             raise ProviderError("invalid-reminder")
         account_id, action_id = task["account_id"], task["id"]
@@ -164,6 +170,8 @@ def commit_approved(pilot, task):
         }
         wording = schedule_status("reminder", True, due, now, account["timezone"])
         reply = ("I replaced the previous local reminder. " if replacing else "") + wording + " It can appear here in Studio when you're connected. No text or call is scheduled."
+        if "task_reminder_source" in task["args"] and not task_reminder_binding(pilot,task["account_id"],task["args"]):
+            raise ProviderError("task-reminder-source-unavailable")
         if not store.finish(task, "verified", result=receipt, reply=reply, _db=db):
             raise ProviderError("local-reminder-authority-changed")
         _record(db, account_id, action_id, "scheduled", now)
