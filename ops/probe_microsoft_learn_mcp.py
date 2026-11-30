@@ -27,6 +27,10 @@ SDK_VERSION = "1.30.0"
 WHEEL_LOCK_SHA256 = "dc147f90917ae68a19f339eaa5128d6e38cd7235047ada31a8eacc6058ea45ba"
 ALLOWED_NAME = "microsoft_docs_search"
 MAX_RESPONSE = 192 * 1024
+# Exact schema fingerprint from the first successful *live list only* probe.
+# It advertises an optional query; the outgoing request remains one mandatory,
+# fixed synthetic query and cannot gain another argument or tool capability.
+OBSERVED_OPTIONAL_QUERY_SCHEMA = "b1d7589b4a6d00139f51ad373b19ce472452ff5a5f36fffa3af2217656600cc8"
 
 
 def verified_dependencies(output):
@@ -132,10 +136,20 @@ def sanitize_manifest(result):
         if tool.name == ALLOWED_NAME:
             schema = tool.inputSchema
             properties = schema.get("properties", {})
+            required = schema.get("required", [])
+            fingerprint = digest(schema)
+            required_query = type(required) is list and required == ["query"]
+            observed_optional_query = (
+                type(required) is list
+                and not required
+                and fingerprint == OBSERVED_OPTIONAL_QUERY_SCHEMA
+                and annotations.get("readOnlyHint") is True
+                and annotations.get("destructiveHint") is False
+            )
             admitted = (
                 schema.get("type") == "object"
                 and set(properties) == {"query"}
-                and set(schema.get("required", [])) == {"query"}
+                and (required_query or observed_optional_query)
                 and properties.get("query", {}).get("type") == "string"
                 and annotations.get("readOnlyHint") is not False
                 and annotations.get("destructiveHint") is not True
@@ -145,11 +159,17 @@ def sanitize_manifest(result):
             # and its recognized structural contract.
             selected = {
                 "name": tool.name,
-                "input_schema_sha256": digest(schema),
+                "input_schema_sha256": fingerprint,
                 "contract_admitted": admitted,
-                "query_required": "query" in schema.get("required", []),
+                "schema_object": schema.get("type") == "object",
+                "query_required": required_query,
                 "query_type": properties.get("query", {}).get("type"),
                 "only_query_property": set(properties) == {"query"},
+                "admission": (
+                    "pinned-observed-optional-query" if observed_optional_query else "required-query"
+                )
+                if admitted
+                else None,
                 "read_only_hint": annotations.get("readOnlyHint"),
                 "destructive_hint": annotations.get("destructiveHint"),
             }

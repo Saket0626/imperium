@@ -1,5 +1,22 @@
 # Expanding the VANCE integration catalog
 
+The [Microsoft Learn MCP feasibility probe](microsoft-learn-mcp-feasibility.md)
+now completed one real free anonymous public documentation search through the
+official pinned MCP SDK after dynamically discovering and admitting the exact
+observed query-only manifest. One tools/call HTTP200, 20 projected
+official-source URLs including relevant garbage-collection references, no owner data or external effects, 4.665s. This is the
+first actual MCP source lookup, not a new live connected account or production
+MCP client. The next slice is an explicit owner-reviewed transient research
+workflow using the same restricted discovery/transport boundary.
+
+The [Open Library ISBN lookup](openlibrary-public-isbn.md) is a separate
+implemented public-information Studio lane. Exact checksum and reviewed
+query, temporary edition metadata, no ISBN or provider text retained, no
+account consent. Actual authenticated browser and provider-shaped fixture
+pass; no actual Open Library call. Official guidelines also preclude treating
+its public API as a bulk/high-traffic commercial backend. Neither public
+source is counted as an owner-connected app.
+
 The [curated MCP feasibility lab](curated-mcp-feasibility.md) now tests a
 strict stateless JSON MCP boundary on real disposable loopback HTTP. A fixed
 version, exact manifest, current-guard checks and structured result projection

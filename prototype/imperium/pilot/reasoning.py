@@ -364,6 +364,7 @@ class ChatReasoner:
         _startup_probe=False,
         _compact_local_clock=False,
         _literal_topic_body=False,
+        _literal_topic_prefix_cache=False,
         _same_turn_repair=False,
         _same_turn_repair_rewrite=False,
         _same_turn_repair_offline=False,
@@ -415,6 +416,8 @@ class ChatReasoner:
             or (local_thinking is not None and parts.scheme != "http")
             or type(_compact_local_clock) is not bool
             or type(_literal_topic_body) is not bool
+            or type(_literal_topic_prefix_cache) is not bool
+            or (_literal_topic_prefix_cache and not _literal_topic_body)
             or type(_same_turn_repair) is not bool
             or type(_same_turn_repair_rewrite) is not bool
             or type(_same_turn_repair_offline) is not bool
@@ -479,6 +482,7 @@ class ChatReasoner:
         # Managed startup, provider tool scopes and other callers keep the full prompt.
         self._compact_local_clock = _compact_local_clock
         self._literal_topic_body = _literal_topic_body
+        self._literal_topic_prefix_cache = _literal_topic_prefix_cache
         self._same_turn_repair = _same_turn_repair
         self._same_turn_repair_rewrite = _same_turn_repair_rewrite
         self._same_turn_repair_offline = _same_turn_repair_offline
@@ -639,6 +643,7 @@ class ChatReasoner:
             )
             topic_body = None
             topic_request = None
+            topic_prefix_cache = False
             repair_version = None
             offline_reference = None
             if composition:
@@ -657,6 +662,17 @@ class ChatReasoner:
 
                     topic_request = history[-1]["content"]
                     topic_body = literal_composition.topic_envelope(topic_request)
+                    # Reuse the common native prefix only for a validated
+                    # neutral topic draft within an existing conversation.
+                    # Factual/free-form composition failed the held-out gate
+                    # and deliberately retains its original compact prompt.
+                    topic_prefix_cache = bool(
+                        self._literal_topic_prefix_cache
+                        and topic_body is not None
+                        and channel == "voice"
+                        and len(history) >= 3
+                        and [row["role"] for row in history[-3:]] == ["user", "assistant", "user"]
+                    )
                 capabilities, catalog, scope = {}, {}, None
                 history, memories = [history[-1]], []
             local_clock = bool(
@@ -700,6 +716,9 @@ class ChatReasoner:
                 if composition
                 else SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
             )
+            if topic_prefix_cache:
+                # The exact measured prefix, not extra owner history or tools.
+                prompt = SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION + "\n\n" + prompt
             if conversation_mode == "company":
                 from .presence import COMPANY_CAPABILITIES, INSTRUCTION, VERSION
 
@@ -909,6 +928,8 @@ class ChatReasoner:
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
         budget = _Deadline(timeout, retryable=cancellation is None, metrics=metrics)
+        if metrics is not None and topic_prefix_cache:
+            metrics["literal_topic_prefix_cache"] = "native-neutral-v1"
         if metrics is not None and repair_version is not None:
             metrics["same_turn_repair_version"] = repair_version
         if metrics is not None and offline_reference is not None:

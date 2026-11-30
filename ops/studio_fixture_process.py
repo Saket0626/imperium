@@ -113,6 +113,11 @@ class _WindowsOwned:
             ("TerminateProcess", [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
             ("TerminateJobObject", [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
             ("GetExitCodeProcess", [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
+            (
+                "GetProcessTimes",
+                [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4,
+                wintypes.BOOL,
+            ),
             ("WaitForSingleObject", [wintypes.HANDLE, wintypes.DWORD], wintypes.DWORD),
             ("CloseHandle", [wintypes.HANDLE], wintypes.BOOL),
         ):
@@ -180,6 +185,39 @@ class _WindowsOwned:
         )
         return {"total": int(info.total_processes), "active": int(info.active_processes)}
 
+    def _observe_root_times(self, report, wait):
+        """Record timing on the exact owned handle, not a PID lookup.
+
+        The exit FILETIME is undefined until the process terminates. Preserve
+        unsignalled exit status as a diagnostic, never as closure authority.
+        A timing-query error cannot turn a timeout into a successful close or
+        invalidate a signalled root and empty job.
+        """
+        creation, exit_time, kernel_time, user_time = [wintypes.FILETIME() for _ in range(4)]
+        times = self.kernel.GetProcessTimes(
+            self.root, *map(ctypes.byref, (creation, exit_time, kernel_time, user_time))
+        )
+        raw_exit = None
+        if times:
+            report["root_creation_filetime"] = (int(creation.dwHighDateTime) << 32) | int(
+                creation.dwLowDateTime
+            )
+            raw_exit = (int(exit_time.dwHighDateTime) << 32) | int(exit_time.dwLowDateTime)
+        else:
+            report["root_process_times_error"] = ctypes.get_last_error()
+        report["root_exit_filetime"] = raw_exit if wait == 0 else None
+        if wait == 258:
+            observation = {
+                "job_active": report["after"]["active"],
+                "root_wait": wait,
+                "root_exit_code": report["root_exit_code"],
+                "undefined_raw_exit_filetime": raw_exit,
+            }
+            if report["root_exit_code"] != 259:
+                report.setdefault("root_exit_status_before_signal", observation)
+            if report["after"]["active"] == 0:
+                report.setdefault("root_empty_job_before_signal", observation)
+
     def _await_closed(self, report, seconds):
         deadline = time.monotonic() + seconds
         while True:
@@ -192,6 +230,7 @@ class _WindowsOwned:
             exit_code = wintypes.DWORD()
             self._require(self.kernel.GetExitCodeProcess(self.root, ctypes.byref(exit_code)))
             report["root_exit_code"] = int(exit_code.value)
+            self._observe_root_times(report, wait)
             if report["after"]["active"] == 0 and wait == 0:
                 return True
             if time.monotonic() >= deadline:

@@ -21,13 +21,13 @@ export function run(source){
     const send=value=>frames.push(value);
     const crewContactCurrent=()=>true,stopStockPreview=()=>{},studioMessage=()=>{},prepareNeuralStream=()=>{};
     const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
-    const clearPendingReply=()=>{},beginPendingReply=()=>{},taskDateQuestionHandoffCurrent=()=>false;
+    const clearPendingReply=()=>{},beginPendingReply=()=>{},taskDateQuestionHandoffCurrent=()=>false,retireFinishWait=()=>{},retireTasksCreateDraftRequest=()=>{};
     const companyGamePanel={retire:()=>{retirements.game++;}},stopWaitAudio=()=>{retirements.wait++;},updateWaitVoice=()=>{};
     // Text-only repeat fixture has no stock selection or optional balance;
     // mirror the production default-off presentation gate.
-    const mariusBalanceFor=()=>false;
+    const mariusBalanceFor=()=>false,smoothPlaybackFor=()=>false;
     const stopSpeaking=()=>{throw Error('unexpected speech stop')},requestPriorityMute=()=>{throw Error('unexpected mute')};
-    let connected=true,browserMute=false,priorityPending=null,micStarting=false,pending=false;
+    let connected=true,browserMute=false,priorityPending=null,micStarting=false,pending=false,studioListenPanel=null;
     let localeSaved=null,localeFingerprint=null,stockPreview=null;
     let submittedRequest={id:'0'.repeat(24)},wireCapture=null,awaitingTranscript=null,finishing=false,transcribing=false;
     let captureId=null,extraSilence=0,preroll=[],voicedMs=0,silenceMs=0,hadSpeech=false,endSpeech=0,turnStart=0;
@@ -36,7 +36,7 @@ export function run(source){
     ${cancel}
     ${submit}
     let playEpoch=0,sample=null,sampleClocks=new Map(),voices=[],neuralKey=null,pronunciationProtocol=false;
-    let companyMuted=false,replyPresentation=true,replyDisplay=true,replyCopyProtocol=false,presentedReply=null,generation=5,closed=false;
+    let companyMuted=false,companyScope=0,replyPresentation=true,replyDisplay=true,replyCopyProtocol=false,presentedReply=null,generation=5,closed=false;
     const speechChunks=()=>[],literalAliasPlan=()=>null,codepoints=text=>Array.from(text).length;
     const status=text=>statuses.push(text),document={visibilityState:'visible'},getComputedStyle=()=>({visibility:'visible'});
     const entry=(label,text)=>{const line={textContent:label+': '+text,isConnected:true,getClientRects:()=>[1],closest:()=>null};lines.push(line.textContent);return line;};

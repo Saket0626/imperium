@@ -97,6 +97,11 @@ def prefix_payload(payload):
 
 class Observer(ObservedReasoner):
     def __init__(self, reasoner, mode):
+        # Production now admits only the separately tested neutral-topic
+        # lane. Keep this historical *broad* experiment controlled: neither
+        # arm may inherit production prefix reuse before our exact transform.
+        if getattr(reasoner, "_literal_topic_prefix_cache", False):
+            reasoner._literal_topic_prefix_cache = False
         super().__init__(reasoner, stage_metrics=True)
         self.mode = mode
 

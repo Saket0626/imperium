@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import probe_microsoft_learn_mcp as probe
 
@@ -29,6 +30,30 @@ class Tool:
 
 
 class LearnProbeTests(unittest.TestCase):
+    def test_optional_query_is_admitted_only_for_exact_observed_readonly_schema(self):
+        schema = {"type": "object", "properties": {"query": {"type": "string"}}}
+        hints = {"readOnlyHint": True, "destructiveHint": False}
+
+        def selection(shape, annotations):
+            return probe.sanitize_manifest(
+                SimpleNamespace(nextCursor=None, tools=[Tool(probe.ALLOWED_NAME, shape, annotations)])
+            )[1]
+
+        self.assertFalse(selection(schema, hints)["contract_admitted"])
+        with patch.object(probe, "OBSERVED_OPTIONAL_QUERY_SCHEMA", probe.digest(schema)):
+            result = selection(schema, hints)
+            self.assertTrue(result["contract_admitted"])
+            self.assertEqual(result["admission"], "pinned-observed-optional-query")
+            self.assertFalse(result["query_required"])
+            self.assertFalse(selection(schema, {})["contract_admitted"])
+            self.assertFalse(selection(schema, {**hints, "destructiveHint": True})["contract_admitted"])
+            changed = deepcopy(schema)
+            changed["properties"]["other"] = {"type": "string"}
+            self.assertFalse(selection(changed, hints)["contract_admitted"])
+            changed = deepcopy(schema)
+            changed["description"] = "changed after discovery"
+            self.assertFalse(selection(changed, hints)["contract_admitted"])
+
     def test_dynamic_search_only_exact_observed_schema(self):
         search = Tool(probe.ALLOWED_NAME)
         rows, selected = probe.sanitize_manifest(

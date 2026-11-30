@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from studio_fixture_process import owned_process
+from studio_fixture_process import _WindowsOwned, owned_process
 
 
 @unittest.skipUnless(os.name == "nt", "Windows child-job accounting test")
@@ -65,6 +65,8 @@ time.sleep(120)
         self.assertEqual(report["after"]["active"], 0)
         self.assertEqual(report["root_wait"], 0)
         self.assertEqual(report["root_exit_code"], 0)
+        self.assertGreater(report["root_creation_filetime"], 0)
+        self.assertGreaterEqual(report["root_exit_filetime"], report["root_creation_filetime"])
         self.assertFalse(report["forced_job_termination"])
 
 
@@ -91,6 +93,72 @@ class BrowserStartupBoundaryTests(unittest.TestCase):
                 self.assertIsNone(_startup_devtools_port(port_file))
             port_file.write_bytes(b"12345\n/devtools/browser/01234567-0123-0123-0123-0123456789ab\n")
             self.assertEqual(_startup_devtools_port(port_file), 12345)
+
+
+class WindowsClosureSignalBoundaryTests(unittest.TestCase):
+    """Exit status can precede completed process termination on the owned handle."""
+
+    @staticmethod
+    def fixture(counts, waits):
+        fixture = object.__new__(_WindowsOwned)
+        fixture.root = 12
+        fixture.counts = Mock(side_effect=counts)
+        fixture.kernel = Mock()
+        fixture.kernel.WaitForSingleObject.side_effect = waits
+
+        def exited_status(_handle, result):
+            result._obj.value = 0
+            return True
+
+        fixture.kernel.GetExitCodeProcess.side_effect = exited_status
+
+        def process_times(_handle, creation, exit_time, _kernel_time, _user_time):
+            creation._obj.dwHighDateTime = 10
+            creation._obj.dwLowDateTime = 20
+            exit_time._obj.dwHighDateTime = 10
+            exit_time._obj.dwLowDateTime = 21
+            return True
+
+        fixture.kernel.GetProcessTimes.side_effect = process_times
+        return fixture
+
+    def test_exit_zero_empty_job_unsignalled_root_remains_unverified(self):
+        fixture = self.fixture([{"total": 11, "active": 0}], [258])
+        report = {}
+        self.assertFalse(fixture._await_closed(report, 0))
+        self.assertEqual(report["after"]["active"], 0)
+        self.assertEqual(report["root_wait"], 258)
+        self.assertEqual(report["root_exit_code"], 0)
+        self.assertGreater(report["root_creation_filetime"], 0)
+        self.assertIsNone(report["root_exit_filetime"])
+        self.assertGreater(report["root_empty_job_before_signal"]["undefined_raw_exit_filetime"], 0)
+        self.assertEqual(report["root_exit_status_before_signal"], report["root_empty_job_before_signal"])
+
+    def test_await_requires_both_root_signal_and_empty_job(self):
+        fixture = self.fixture(
+            [{"total": 11, "active": 2}, {"total": 11, "active": 1}, {"total": 11, "active": 0}],
+            [258, 0, 0],
+        )
+        report = {}
+        with patch("studio_fixture_process.time.sleep"):
+            self.assertTrue(fixture._await_closed(report, 1))
+        self.assertEqual(fixture.kernel.WaitForSingleObject.call_count, 3)
+        self.assertEqual(report["after"]["active"], 0)
+        self.assertEqual(report["root_wait"], 0)
+        self.assertGreater(report["root_exit_filetime"], report["root_creation_filetime"])
+        self.assertEqual(report["root_exit_status_before_signal"]["job_active"], 2)
+        self.assertNotIn("root_empty_job_before_signal", report)
+
+    def test_optional_times_error_does_not_change_strict_signal_gate(self):
+        for wait, verified in ((258, False), (0, True)):
+            fixture = self.fixture([{"total": 11, "active": 0}], [wait])
+            fixture.kernel.GetProcessTimes.side_effect = None
+            fixture.kernel.GetProcessTimes.return_value = False
+            report = {}
+            with patch("studio_fixture_process.ctypes.get_last_error", return_value=5, create=True):
+                self.assertIs(fixture._await_closed(report, 0), verified)
+            self.assertEqual(report["root_process_times_error"], 5)
+            self.assertIsNone(report["root_exit_filetime"])
 
 
 class BrowserCleanupBoundaryTests(unittest.TestCase):

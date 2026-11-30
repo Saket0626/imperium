@@ -61,7 +61,7 @@ export async function run(source){
   for(const name of ['function submitText(','function cancelSpeechOutput(','function startCapture(','async function microphone(']){
     const index=source.indexOf(name);check(index>=0&&source.slice(index,index+550).includes('retireReplyCopy()'),'lifecycle fence '+name);
   }
-  const visibilityStart=source.indexOf("document.addEventListener('visibilitychange',()=>{if(document.hidden)"),visibilityEnd=source.indexOf('});',visibilityStart);
+  const visibilityStart=source.indexOf("document.addEventListener('visibilitychange'"),visibilityEnd=source.indexOf("el('export').onclick",visibilityStart);
   check(visibilityStart>=0&&visibilityEnd>visibilityStart,'visibility handler missing');
   const visibility=source.slice(visibilityStart,visibilityEnd);
   const interruptStart=source.indexOf("if(value.type==='interrupted'){"),interruptEnd=source.indexOf("if(value.type==='status-withdrawn')",interruptStart);

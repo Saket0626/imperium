@@ -308,6 +308,8 @@ button.lane-current-button:not(:disabled):hover { color: var(--accent); text-dec
 .starter-card:not(:disabled):hover { background: #eee7da; border-color: #ac9d89; }
 #thread .entry { max-width: 91%; align-self: flex-start; color: var(--ink); border: 1px solid #e1ddd4; background: #f3f1eb; border-radius: 4px 12px 12px 12px; padding: 12px 14px; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 #thread .entry.owner { background: #2b2924; color: #fff; align-self: flex-end; border-color: #2b2924; border-radius: 12px 4px 12px 12px; }
+#thread .entry.speech-interrupted .speech-unplayed-tail { color: #6c655d; background: #e9e4da; border-radius: 2px; text-decoration: underline dashed #a49b8e; text-underline-offset: .2em; }
+#thread .speech-interrupted-note { display: block; align-self: flex-start; max-width: 91%; margin: -7px 0 0; padding: 7px 10px; border-left: 2px solid #bdb2a4; color: #675e54; font-size: 12px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .availability { margin: 12px 22px 0; padding: 10px 12px; background: #f1eee5; border-left: 3px solid #827b6d; font-size: 13px; }
 .conversation-foot { padding: 16px 22px 18px; border-top: 1px solid var(--line); }
 .reply-copy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: -7px 0 6px; min-height: 38px; }

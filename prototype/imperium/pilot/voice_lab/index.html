@@ -19,6 +19,7 @@
   <script src="/saved-briefing-panel.js" defer></script>
   <script src="/nws-public-forecast-panel.js" defer></script>
   <script src="/crossref-public-doi-panel.js" defer></script>
+  <script src="/openlibrary-public-isbn-panel.js" defer></script>
   <script src="/wikipedia-public-article-panel.js" defer></script>
   <script src="/public-research-intent.js" defer></script>
   <script src="/tasks-create-entry-panel.js" defer></script>
@@ -148,7 +149,7 @@
             <div class="pending-reply-controls"><button id="studio-pending-correct" type="button" class="text-button" disabled>Correct message</button><button id="studio-pending-stop" type="button" class="outline-danger" disabled>Stop reply</button></div>
           </section>
           <div class="conversation-foot">
-            <div id="reply-copy-bar" class="reply-copy-bar" hidden><button id="reply-copy" type="button" class="text-button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/></svg> Copy reply</button><span id="reply-copy-status" role="status" aria-live="polite"></span></div>
+            <div id="reply-copy-bar" class="reply-copy-bar" hidden><button id="reply-copy" type="button" class="text-button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/></svg> Copy reply</button><button id="reply-repeat" type="button" class="text-button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5a8.5 8.5 0 1 1 2.8 6.3M3.5 5v6.5H10"/></svg> Repeat reply</button><span id="reply-copy-status" role="status" aria-live="polite"></span></div>
             <details id="offline-reference-sources" class="offline-reference-sources" aria-label="Current saved public reference" hidden><summary id="offline-reference-summary">Saved reference</summary><p id="offline-reference-note" class="note"></p><div id="offline-reference-list" class="offline-reference-list"></div></details>
             <p id="work-progress" role="status" class="work-progress" hidden></p>
             <section id="studio-tasks-create-draft" class="action-region" aria-label="Editable Google task suggestion" hidden></section>
@@ -246,6 +247,13 @@
               <button id="studio-crossref-public-doi-open" type="button" aria-expanded="false" aria-controls="studio-crossref-public-doi-panel" disabled>Public DOI metadata</button>
               <p id="studio-crossref-public-doi-status" class="note" role="status"></p>
               <section id="studio-crossref-public-doi-panel" class="nws-forecast-panel" aria-label="Public DOI review" hidden></section>
+            </section>
+            <section id="studio-openlibrary-public-isbn" class="public-forecast-section" hidden aria-labelledby="studio-openlibrary-public-isbn-heading">
+              <h3 id="studio-openlibrary-public-isbn-heading">Books & textbooks</h3>
+              <p class="note">Look up a public catalog record for an exact ISBN-10 or ISBN-13. Title, authors, publisher and date; no account connection or book content request.</p>
+              <button id="studio-openlibrary-public-isbn-open" type="button" aria-expanded="false" aria-controls="studio-openlibrary-public-isbn-panel" disabled>Open Library ISBN lookup</button>
+              <p id="studio-openlibrary-public-isbn-status" class="note" role="status"></p>
+              <section id="studio-openlibrary-public-isbn-panel" class="nws-forecast-panel" aria-label="Public ISBN review" hidden></section>
             </section>
             <section id="studio-wikipedia-public-article" class="public-forecast-section" hidden aria-labelledby="studio-wikipedia-public-article-heading">
               <h3 id="studio-wikipedia-public-article-heading">Public knowledge</h3>

@@ -1,5 +1,23 @@
 # VANCE working agreement
 
+- Interrupted Studio reply: preserve exact generated text on screen but mark
+  the conservative reported playback prefix and unconfirmed tail separately;
+  digital receipt is not physical hearing. Repeat affordance only for a
+  current positively completed normal reply under existing proof/exact command,
+  never voice stop as cancellation of external work.
+- Public ISBN lane is explicitly reviewed normal owner only, exact checksum
+  and canonical selected record, anonymous low rate, separate checked consent,
+  transient literal projection and generic audit only. No provider account,
+  durable ISBN/metadata, unreviewed dispatch, book content follow-up or bulk use.
+- Qwen native topic-prefix reuse is limited to already validated neutral-topic
+  envelope inside prior conversation on authenticated normal local admitted
+  Vulkan recipe with sufficient context. Broad factual draft candidate failed
+  holdout and remains unchanged; no new tools, history, data or permissions.
+- MCP public Learn evidence is isolated research: exact official free endpoint,
+  current discovery and pinned observed query-only schema, once-only fixed
+  synthetic search, bounded official-source projection, no credentials/owner
+  data/account integration/execution authority. No new app count.
+
 - Text Calendar offer: explicit authenticated same-owner/binding/focus native
   or Bandwidth follow-up to one complete delivered saved-opening reply,
   exact ordered provider receipt/digest and delivery strictly before authored

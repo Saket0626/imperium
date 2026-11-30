@@ -210,3 +210,16 @@ def admitted_studio_recipe(config, *, key):
         )
     except (TypeError, ValueError):
         return False
+
+
+def admitted_topic_prefix_recipe(config, *, key):
+    """Use the tested native prefix only on the admitted bounded Vulkan lane."""
+    if not admitted_studio_recipe(config, key=key):
+        return False
+    local = config["local_runtime"]
+    return bool(
+        type(local.get("vulkan")) is dict
+        and local.get("context_size") in (4096, 8192)
+        and type(config.get("max_tokens", 384)) is int
+        and 1 <= config.get("max_tokens", 384) <= 384
+    )

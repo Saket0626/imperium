@@ -23,11 +23,12 @@ class SdkFixtureTests(unittest.TestCase):
         probe.verified_dependencies(PRIVATE)
         site.addsitedir(str(PRIVATE / "deps"))
 
-    def run_fixture(self, *, cookie=False, drift=False, redirect=False):
+    def run_fixture(self, *, cookie=False, drift=False, redirect=False, optional=False):
         import anyio
         import httpx
 
         observed = []
+        optional_schema = {"type": "object", "properties": {"query": {"type": "string"}}}
 
         async def mock(request):
             self.assertEqual(str(request.url), probe.ENDPOINT)
@@ -58,7 +59,14 @@ class SdkFixtureTests(unittest.TestCase):
                     "tools": [
                         {
                             "name": probe.ALLOWED_NAME,
-                            "inputSchema": {"type": "object", "properties": props, "required": ["query"]},
+                            "inputSchema": optional_schema
+                            if optional
+                            else {"type": "object", "properties": props, "required": ["query"]},
+                            **(
+                                {"annotations": {"readOnlyHint": True, "destructiveHint": False}}
+                                if optional
+                                else {}
+                            ),
                         }
                     ]
                 }
@@ -89,7 +97,10 @@ class SdkFixtureTests(unittest.TestCase):
             )
 
         async def run(directory, report):
-            with patch.object(httpx, "AsyncHTTPTransport", return_value=httpx.MockTransport(mock)):
+            with (
+                patch.object(httpx, "AsyncHTTPTransport", return_value=httpx.MockTransport(mock)),
+                patch.object(probe, "OBSERVED_OPTIONAL_QUERY_SCHEMA", probe.digest(optional_schema)),
+            ):
                 await probe.probe(directory, report)
 
         report = {"wire": []}
@@ -110,6 +121,12 @@ class SdkFixtureTests(unittest.TestCase):
             self.assertEqual(seen, ["initialize", "notifications/initialized", "tools/list", "tools/call"])
             self.assertEqual(report["wire"][0]["anonymous_set_cookie_discarded"], cookie)
             self.assertNotIn("not-retained", json.dumps(report))
+
+    def test_pinned_optional_schema_still_requires_one_exact_query_on_wire(self):
+        report, seen, manifest = self.run_fixture(optional=True, cookie=True)
+        self.assertTrue(report["complete"] and manifest)
+        self.assertEqual(seen, ["initialize", "notifications/initialized", "tools/list", "tools/call"])
+        self.assertEqual(report["selected"]["admission"], "pinned-observed-optional-query")
 
     def test_drift_preserves_observed_manifest_without_search(self):
         report, seen, manifest = self.run_fixture(drift=True)

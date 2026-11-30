@@ -20,7 +20,7 @@ let studioLocalReview=false,studioReminderAvailable=false,studioReminderSeriesAv
 let studioLeadQueueAvailable=false;
 let studioConversationActivityAvailable=false;
 let studioRecentDialogueAvailable=false,studioDialogueErasureAvailable=false,studioConversationFocusAvailable=false,studioConversationLanesAvailable=false,studioReferenceShelfAvailable=false,studioReferenceExtractAvailable=false,studioLocalChecklistAvailable=false;
-let studioNwsPublicForecastAvailable=false,studioCrossrefPublicDoiAvailable=false,studioWikipediaPublicArticleAvailable=false,studioPublicResearchIntentAvailable=false;
+let studioNwsPublicForecastAvailable=false,studioCrossrefPublicDoiAvailable=false,studioOpenLibraryPublicIsbnAvailable=false,studioWikipediaPublicArticleAvailable=false,studioPublicResearchIntentAvailable=false;
 let studioTasksCreateAvailable=false,studioTodoCreateAvailable=false;
 let studioCalendarEntryAvailable=false,studioCalendarZone=null;
 let tasksCreateDraftRetiredRequest=null;
@@ -239,6 +239,7 @@ function showOfflineReference(value){
 function retireReplyCopy(){
   if(presentedReply){delete presentedReply.copyText;delete presentedReply.copyLabel;delete presentedReply.copyEpoch;delete presentedReply.copyScope;}
   replyCopyCandidate=null;replyCopyPending=null;el('reply-copy-bar').hidden=true;el('reply-copy').disabled=true;el('reply-copy-status').textContent='';
+  const repeatButton=el('reply-repeat');if(repeatButton)repeatButton.disabled=true;
 }
 function replyCopyCurrent(candidate){
   const binding=candidate?.binding,line=binding?.line;
@@ -256,6 +257,15 @@ function offerReplyCopy(value){
   const candidate={binding:presentedReply,generation:value.generation,scope:value.scope,epoch:presentedReply.copyEpoch};
   if(!replyCopyCurrent(candidate))return;
   replyCopyCandidate=candidate;replyCopyPending=null;el('reply-copy-bar').hidden=false;el('reply-copy').disabled=false;el('reply-copy-status').textContent='';
+  const repeatButton=el('reply-repeat');if(repeatButton)repeatButton.disabled=false;
+}
+function requestRepeatReply(){
+  // Only the host's existing positive complete-reply proof opens this
+  // affordance. The repeat command independently rechecks that proof and
+  // its current owner/source; never invoke the reasoner or replay media here.
+  if(!replyCopyCurrent(replyCopyCandidate)){retireReplyCopy();return;}
+  if(replyIsPlaying()||speechSynthesis.speaking||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null)return;
+  submitText('say that again');
 }
 function requestReplyCopy(){
   const candidate=replyCopyCandidate;
@@ -638,7 +648,7 @@ function submitText(text,review=null){
   companyGamePanel?.retire();
   retireReplyCopy();
   window.VanceStudio?.retireStarters?.();
-  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
+  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
   stopStockPreview();
   studioMessage({type:'studio-memory-reset'});
   prepareNeuralStream();
@@ -1009,13 +1019,44 @@ function stopNeuralSpeech(){
   pendingRequest?.abort();
   const playing=neuralPlayback;neuralPlayback=null;releaseNeural(playing);
 }
-function cancelSpeechOutput(includePending=true){
+function interruptedSpeechSnapshot(){
+  const playback=presentedReply?.speechPlayback,line=presentedReply?.line;
+  if(!playback||playback.complete||playback.marked||playback.epoch!==playEpoch||playback.generation!==generation||playback.scope!==companyScope||
+    !line?.isConnected||line.textContent!==`${playback.label}: ${playback.text}`||!Number.isSafeInteger(heard)||heard<0||heard>=codepoints(playback.text))return null;
+  return {playback,line,heard};
+}
+function markInterruptedSpeech(snapshot){
+  // This is deliberately a local presentation of the conservative playback
+  // boundary, not a new wire receipt, durable history, or a claim of hearing.
+  if(!snapshot)return;
+  const {playback,line,heard:prefix}=snapshot;
+  if(playback.marked||!line.isConnected||line.textContent!==`${playback.label}: ${playback.text}`)return;
+  const points=Array.from(playback.text),played=points.slice(0,prefix).join(''),tail=points.slice(prefix).join('');
+  const prompt=document.createElement('span');prompt.textContent=`${playback.label}: `;
+  const confirmed=document.createElement('span');confirmed.className='speech-reported-prefix';confirmed.textContent=played;
+  const remaining=document.createElement('span');remaining.className='speech-unplayed-tail';remaining.textContent=tail;
+  const note=document.createElement('small');note.className='speech-interrupted-note';note.id=`interrupted-speech-${playback.generation}-${playback.epoch}`;note.setAttribute('role','status');
+  const coverage=prefix===0?'No part of this reply was confirmed played.':`Playback reported ${prefix} of ${points.length} characters; the marked remainder was not confirmed played.`;
+  note.textContent=`Speech stopped. ${coverage} ${playback.replayed?'The original completed reply is unchanged.':'Only confirmed playback can enter the saved speech context; visible text is not proof of hearing.'}`;
+  // Preserve the reply itself byte-for-byte as visible text. The explanation
+  // has its own node instead of masquerading as generated assistant wording.
+  line.replaceChildren(prompt,confirmed,remaining);line.classList.add('speech-interrupted');line.setAttribute('aria-describedby',note.id);line.after(note);note.scrollIntoView({block:'nearest'});playback.marked=true;
+}
+function retireInterruptedSpeechCard(binding){
+  const playback=binding?.speechPlayback,line=binding?.line;
+  if(!playback?.marked||!line)return;
+  const noteId=`interrupted-speech-${playback.generation}-${playback.epoch}`;
+  if(line.nextElementSibling?.id===noteId)line.nextElementSibling.remove();
+  if(line.getAttribute('aria-describedby')===noteId)line.removeAttribute('aria-describedby');
+  line.classList.remove('speech-interrupted');
+}
+function cancelSpeechOutput(includePending=true,discloseInterrupted=true){
   stopWaitAudio();
   retireReplyCopy();
   clearOfflineReference();
   retireTasksCreateDraftRequest();
   stopStockPreview();
-  const began=performance.now(),clock=sample&&sampleClocks.get(sample);++playEpoch;
+  const began=performance.now(),clock=sample&&sampleClocks.get(sample),interrupted=discloseInterrupted?interruptedSpeechSnapshot():null;++playEpoch;
   const primaryActive=(includePending&&pending)||replyIsPlaying(),active=primaryActive||workAudioActive();
   const firstCancel=primaryActive&&clock&&clock.cancelledAt===null;
   if(firstCancel){clock.cancelledAt=began;sample.cancel_requested_at=began;}
@@ -1023,15 +1064,17 @@ function cancelSpeechOutput(includePending=true){
   if(workAudioActive())stopWorkSpeech();else speechSynthesis.cancel(); // Cancel locally before network I/O.
   clearWorkProgress();
   if(firstCancel)sample.stop_command_to_cancel_return_ms=performance.now()-began;
+  // Stop local audio before changing the visual card or sending the interrupt.
+  markInterruptedSpeech(interrupted);
   if(sample&&primaryActive){sample.interrupted=true;metrics();}
   return active;
 }
-function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false}={}){
+function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false,discloseInterrupted=true}={}){
   companyGamePanel?.retire();
   clearPendingReply();
-  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
+  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
   dismissTranscriptShadow(notify);
-  const active=cancelSpeechOutput();
+  const active=cancelSpeechOutput(true,discloseInterrupted);
   const request=submittedRequest?.id;
   submittedRequest=null;
   if(keepCapture)awaitingTranscript=null;else cancelCapture();
@@ -1073,6 +1116,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   const replyLabel=replayed?(canSpeak?'VANCE · repeated reply':'VANCE · repeated text'):(canSpeak?'VANCE · generated reply':'VANCE · text only');
   const line=entry(replyLabel,text);
   presentedReply={request,line,dialogueGeneration:generation,dialogueScope:companyScope,dialogueLabel:replyLabel,dialogueOrdinaryCandidate:allowDisplay&&!replayed,...(taskDateQuestion?{taskDateQuestion:{...taskDateQuestion,complete:false,expected:line.textContent,epoch}}:{}),...(allowDisplay&&!replayed&&replyCopyProtocol?{copyText:text,copyLabel:replyLabel,copyEpoch:epoch,copyScope:companyScope}:{})};
+  if(canSpeak)presentedReply.speechPlayback={text,label:replyLabel,generation,scope:companyScope,epoch,replayed,complete:false,marked:false};
   if(!canSpeak){
     status(invalidAliases?'Speech unavailable. Reply shown as text; no speech playback recorded.':replayed?'Repeated reply shown as text.':el('speak').checked&&!voice&&!useNeural&&locale.reason?'No compatible local voice. Reply shown as text; no speech playback recorded.':'Reply shown as text; no speech playback recorded.');
     localeControls();
@@ -1094,7 +1138,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   }
   function next(){
     if(epoch!==playEpoch||!connected||!crewContactCurrent())return;
-    const chunk=bounded.shift();if(chunk===undefined){heard=codepoints(text);acknowledge(true);if(presentedReply?.request===request&&presentedReply.taskDateQuestion?.epoch===epoch&&!document.hidden)presentedReply.taskDateQuestion.complete=true;status('Ready.');prepareWorkSpeech();localeControls();return;}
+    const chunk=bounded.shift();if(chunk===undefined){heard=codepoints(text);if(presentedReply?.speechPlayback?.epoch===epoch)presentedReply.speechPlayback.complete=true;acknowledge(true);if(presentedReply?.request===request&&presentedReply.taskDateQuestion?.epoch===epoch&&!document.hidden)presentedReply.taskDateQuestion.complete=true;status('Ready.');prepareWorkSpeech();localeControls();return;}
     if(useNeural){playNeural(chunk);return;}
     playInstalled(chunk);
   }
@@ -1278,7 +1322,7 @@ async function microphone(){
   if(micStarting){const closing=shutdownMic();status('Microphone start cancelled. You can try again or use text.');await closing;return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing){const closing=shutdownMic();status('Microphone is off. You can start it again or use text.');await closing;}return;}
   if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});
-  const epoch=++micEpoch;micStarting=true;window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();window.VanceStudio?.syncStarterAvailability?.();
+  const epoch=++micEpoch;micStarting=true;window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();window.VanceStudio?.syncStarterAvailability?.();
   el('mic').textContent='Cancel microphone start';status('Waiting for microphone access…');
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('mic-api-unavailable');
@@ -1524,6 +1568,10 @@ function crossrefPublicDoiBinding(){
   if(!studioCrossrefPublicDoiAvailable||!studioLocalReview||studioOwnerOffline||document.hidden||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||studioActionId!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation,offline:false};
 }
+function openLibraryPublicIsbnBinding(){
+  if(!studioOpenLibraryPublicIsbnAvailable||!studioLocalReview||studioOwnerOffline||document.hidden||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||studioActionId!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
+  return {scope:companyScope,generation,offline:false};
+}
 function wikipediaPublicArticleVisibility(){return studioLocalReview&&!studioOwnerOffline&&studioCompanyActive===false&&connected&&!closed&&ws.readyState===WebSocket.OPEN&&!companyMuted&&!browserMute&&priorityPending===null&&!document.hidden;}
 function wikipediaPublicArticleBinding(){
   if(!studioWikipediaPublicArticleAvailable||!wikipediaPublicArticleVisibility()||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||(studioActionId!==null&&(!studioReviewCurrent()||!studioActionReview.terminal))||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
@@ -1678,6 +1726,12 @@ window.VanceStudio?.setCrossrefPublicDoi?.(value=>{
   const b=crossrefPublicDoiBinding();if(!b||value.scope!==b.scope||value.generation!==b.generation)return false;
   send(value);return true;
 },crossrefPublicDoiBinding);
+window.VanceStudio?.setOpenLibraryPublicIsbn?.(value=>{
+  if(!value||typeof value!=='object'||!['openlibrary-public-isbn-preview','openlibrary-public-isbn-confirm','openlibrary-public-isbn-retire'].includes(value.type)||!connected||closed||ws.readyState!==WebSocket.OPEN)return false;
+  if(value.type==='openlibrary-public-isbn-retire'){send(value);return true;}
+  const b=openLibraryPublicIsbnBinding();if(!b||value.scope!==b.scope||value.generation!==b.generation)return false;
+  send(value);return true;
+},openLibraryPublicIsbnBinding);
 window.VanceStudio?.setWikipediaPublicArticle?.(value=>{
   if(!value||typeof value!=='object'||!['wikipedia-public-article-preview','wikipedia-public-article-confirm','wikipedia-public-article-retire'].includes(value.type)||!connected||closed||ws.readyState!==WebSocket.OPEN)return false;
   if(value.type==='wikipedia-public-article-retire'){send(value);return true;}
@@ -1898,7 +1952,7 @@ function clearPrivateMedia(notify=false){
   studioListenPanel?.clear();
   companyGamePanel?.retire();
   window.VanceStudio?.retireStarters?.();
-  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
+  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
   heard=0;reply='';presentedReply=null;currentDialogueOwnerLine=null;el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   if(el('studio-locale-sample'))el('studio-locale-sample').value='';
@@ -2035,6 +2089,9 @@ ws.onmessage=({data})=>{
   if(value.type==='crossref-public-doi-preview'||value.type==='crossref-public-doi-result'){
     const b=crossrefPublicDoiBinding();if(b&&value.scope===b.scope&&value.generation===b.generation&&studioReviewHex(value.request,24))studioMessage(value);return;
   }
+  if(value.type==='openlibrary-public-isbn-preview'||value.type==='openlibrary-public-isbn-result'){
+    const b=openLibraryPublicIsbnBinding();if(b&&value.scope===b.scope&&value.generation===b.generation&&studioReviewHex(value.request,24))studioMessage(value);return;
+  }
   if(['studio-lead-intake-preview','studio-lead-intake-result','studio-lead-intake-retired'].includes(value.type)){
     const binding=leadIntakeBinding();if(binding&&value.scope===binding.scope&&value.generation===binding.generation&&typeof value.request==='string'&&/^[a-f0-9]{24}$/.test(value.request)&&value.request.length===24)studioMessage(value);return;
   }
@@ -2111,7 +2168,7 @@ ws.onmessage=({data})=>{
     studioConversationLanesAvailable=value.studio_conversation_lanes===true;
     studioReferenceShelfAvailable=value.studio_reference_shelf===true;studioLocalChecklistAvailable=value.studio_local_checklist===true;
     studioReferenceExtractAvailable=value.studio_reference_extract===true;
-    studioNwsPublicForecastAvailable=value.studio_nws_public_forecast===true;studioCrossrefPublicDoiAvailable=value.studio_crossref_public_doi===true;studioWikipediaPublicArticleAvailable=value.studio_wikipedia_public_article===true;studioPublicResearchIntentAvailable=value.studio_public_research_intent===true;
+    studioNwsPublicForecastAvailable=value.studio_nws_public_forecast===true;studioCrossrefPublicDoiAvailable=value.studio_crossref_public_doi===true;studioOpenLibraryPublicIsbnAvailable=value.studio_openlibrary_public_isbn===true;studioWikipediaPublicArticleAvailable=value.studio_wikipedia_public_article===true;studioPublicResearchIntentAvailable=value.studio_public_research_intent===true;
     studioTasksCreateAvailable=value.studio_tasks_create===true;
     studioTodoCreateAvailable=value.studio_todo_create===true;
     studioCalendarEntryAvailable=value.studio?.calendar_entry_available===true;
@@ -2203,13 +2260,14 @@ ws.onmessage=({data})=>{
   if(value.type==='stock-voice-selected'){voicePreference(value.voice);stockVoiceSnapshot(value.stock_voice);studioRefresh();return;}
   if(value.type==='stock-voice-error'){stockSelectionPending=false;stockControls();el('stock-voice-status').textContent=typeof value.message==='string'?value.message:'Voice unavailable.';return;}
   if(value.type==='voice-selection-error'){if(confirmedVoice&&voices.some(v=>v.voiceURI===confirmedVoice))el('voice').value=confirmedVoice;status(value.message);return;}
-  if(value.type==='interrupted'){if(!Number.isSafeInteger(value.generation)||value.generation<generation)return;companyGamePanel?.retire();retireReplyCopy();window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();dismissTranscriptShadow(false);if(studioReviewCurrent()&&Number.isSafeInteger(value.generation)&&value.generation>=generation)studioActionReview.generation=value.generation;generation=value.generation;acceptStudioListening(value);confirmWordGameStop(generation);if(pendingReplyPresentation&&pendingReplyPresentation.generation!==null&&Number.isSafeInteger(generation)&&generation>pendingReplyPresentation.generation)clearPendingReply();heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
+  if(value.type==='interrupted'){if(!Number.isSafeInteger(value.generation)||value.generation<generation)return;companyGamePanel?.retire();retireReplyCopy();window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();dismissTranscriptShadow(false);if(studioReviewCurrent()&&Number.isSafeInteger(value.generation)&&value.generation>=generation)studioActionReview.generation=value.generation;generation=value.generation;acceptStudioListening(value);confirmWordGameStop(generation);if(pendingReplyPresentation&&pendingReplyPresentation.generation!==null&&Number.isSafeInteger(generation)&&generation>pendingReplyPresentation.generation)clearPendingReply();heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
   if(value.type==='status-withdrawn'){
     const request=value.request??null;
     if(!presentedReply||value.generation!==generation||request!==presentedReply.request||!Number.isSafeInteger(value.next_generation)||value.next_generation<=generation)return;
-    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
-    if(request===(submittedRequest?.id??null))stopSpeaking(false);else cancelSpeechOutput(false);
+    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
+    if(request===(submittedRequest?.id??null))stopSpeaking(false,false,{discloseInterrupted:false});else cancelSpeechOutput(false,false);
     generation=value.next_generation;heard=0;reply='';
+    retireInterruptedSpeechCard(presentedReply);
     presentedReply.line.textContent='VANCE: That saved status has changed.';
     presentedReply=null;status('Saved work changed. Ask for its current status.');return;
   }
@@ -2217,7 +2275,7 @@ ws.onmessage=({data})=>{
   if(value.type==='listening-only'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(!Number.isInteger(value.generation)||value.generation<generation)return;
-    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
+    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();
     clearPendingReply();cancelSpeechOutput();generation=value.generation;pending=false;submittedRequest=null;awaitingTranscript=null;heard=0;reply='';presentedReply=null;
     acceptStudioListening(value);el('partial').textContent='';status('Listening. Say “you can answer now” when you want a reply.');beginWatch();return;
   }
@@ -2308,7 +2366,7 @@ function retireSession(notify=false,message='Private session ended. Open a new p
   companyGamePanel?.end();studioWordGameAvailable=false;wordGameStopPending=null;
   closed=true;smoothPlayback=false;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
   stockVoiceSnapshot(null);
-  studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioReminderSeriesAvailable=false;studioReminderSeriesZone=null;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioConversationActivityAvailable=false;studioRecentDialogueAvailable=false;studioDialogueErasureAvailable=false;studioConversationFocusAvailable=false;studioConversationLanesAvailable=false;studioReferenceShelfAvailable=false;studioReferenceExtractAvailable=false;studioLocalChecklistAvailable=false;studioNwsPublicForecastAvailable=false;studioCrossrefPublicDoiAvailable=false;studioWikipediaPublicArticleAvailable=false;studioPublicResearchIntentAvailable=false;studioTasksCreateAvailable=false;studioTodoCreateAvailable=false;studioCalendarEntryAvailable=false;studioCalendarZone=null;studioReadConnectionControls=false;studioLeadQueueAvailable=false;studioBriefingAvailable=false;studioOwnerOffline=false;transcriptShadowEnabled=false;studioActionId=null;studioActionReview=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;currentDialogueOwnerLine=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
+  studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioReminderSeriesAvailable=false;studioReminderSeriesZone=null;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioConversationActivityAvailable=false;studioRecentDialogueAvailable=false;studioDialogueErasureAvailable=false;studioConversationFocusAvailable=false;studioConversationLanesAvailable=false;studioReferenceShelfAvailable=false;studioReferenceExtractAvailable=false;studioLocalChecklistAvailable=false;studioNwsPublicForecastAvailable=false;studioCrossrefPublicDoiAvailable=false;studioOpenLibraryPublicIsbnAvailable=false;studioWikipediaPublicArticleAvailable=false;studioPublicResearchIntentAvailable=false;studioTasksCreateAvailable=false;studioTodoCreateAvailable=false;studioCalendarEntryAvailable=false;studioCalendarZone=null;studioReadConnectionControls=false;studioLeadQueueAvailable=false;studioBriefingAvailable=false;studioOwnerOffline=false;transcriptShadowEnabled=false;studioActionId=null;studioActionReview=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;currentDialogueOwnerLine=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   if(el('studio-locale-sample'))el('studio-locale-sample').value='';localeSaved=null;localeFingerprint=null;populateLocaleMenus(true);
   for(const id of ['send','mic','stop','text','voice','speak-work','export','priority','leave'])el(id).disabled=true;
@@ -2364,6 +2422,7 @@ el('checkin-preview').onclick=()=>submitText('Company check-ins preview');
 el('checkin-off').onclick=()=>submitText('Company check-ins off');
 el('stop').onclick=()=>{if(studioWordGameAvailable&&connected){wordGameStopPending=generation;companyGamePanel?.sync();}stopSpeaking();};el('mic').onclick=microphone;el('finish').onclick=()=>releaseCapture();
 el('reply-copy').onclick=requestReplyCopy;
+if(el('reply-repeat'))el('reply-repeat').onclick=requestRepeatReply;
 el('patience').oninput=()=>{explicitPatience=true;extraSilence=0;invalidateEnd();};
 el('barge').onchange=()=>{if(!el('barge').checked&&wireCapture?.watch)shutdownMic();else beginWatch();};
 el('priority').onclick=()=>requestPriorityMute();
@@ -2388,5 +2447,5 @@ el('stock-voice-reset').onclick=()=>applyStockVoice('pocket-george');
 el('leave').onclick=()=>{retireSession(true);ws.close();};
 window.addEventListener('pagehide',()=>{retireSession();ws.close();});
 el('auto').addEventListener('change',()=>{if(!el('auto').checked)retireFinishWait();});
-document.addEventListener('visibilitychange',()=>{studioListenPanel?.sync();if(document.hidden){retireFinishWait();if(submittedRequest)submittedRequest.presentationRetired=true;retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearReminderSeries?.();}else if(studioReminderSeriesAvailable){studioRefresh();}syncChatReplyMode();});
+document.addEventListener('visibilitychange',()=>{studioListenPanel?.sync();if(document.hidden){retireFinishWait();if(submittedRequest)submittedRequest.presentationRetired=true;retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearCalendarOffer?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearReminderSeries?.();}else if(studioReminderSeriesAvailable){studioRefresh();}syncChatReplyMode();});
 el('export').onclick=()=>{const blob=new Blob([JSON.stringify({version:2,evidence:'browser-events-only; acoustic output and hearing unverified',samples,local_speech_timing:activitySamples,end_checks:endpointSamples},null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='vance-local-voice-timings.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);};

@@ -1,8 +1,54 @@
 # Public Microsoft Learn MCP feasibility (research only)
 
-**Not a connected account, production integration, or completed lookup.**
-The single actual public protocol attempt initialized successfully but did
-not discover or call a tool. No integration-count or owner data claim.
+**Actual successful public documentation lookup, research only.** Not a
+connected account, production integration, or additional app count. The
+original attempt and intermediate list-only attempt remain preserved.
+
+## Live correction and public search evidence
+
+The [official Learn MCP overview](https://learn.microsoft.com/en-us/training/support/mcp)
+and [FAQ](https://learn.microsoft.com/en-us/training/support/mcp-faq) were
+rechecked: public, unauthenticated, free service, responsible rate limits and
+dynamic tool discovery. No authorization expansion, owner data or paid calls.
+
+1. Corrected cookie-discard transport, original exact synthetic `.NET`
+   question, fresh private output, pinned SDK and wheels. In
+   `.vance/microsoft-learn-mcp-20261201-corrected/report.json` (SHA-256
+   `aa95553924925bcc1a1e16693def3541f1d63429327f1c26f08574696757a484`),
+   initialize 200, initialized notification 202 and tools/list 200 actually
+   crossed the wire; GET/DELETE 405 were SDK session protocol operations.
+   Actual anonymous Set-Cookie was observed/discarded on every response.
+   The discovered search tool had a single string `query` property but did
+   not mark it required. The original contract refused it and **no search
+   was sent**. Original source bytes preserved in the new private directory.
+2. Admit this exact observed optional-query schema fingerprint only
+   (`b1d7589b4a6d00139f51ad373b19ce472452ff5a5f36fffa3af2217656600cc8`),
+   as an object with one string query, positive read-only/non-destructive
+   hints and an exact closed client request. The annotation alone never
+   grants authority. Drift, other arguments, other tools, redirects,
+   credentials and retry remain refused. Two additional local tests prove
+   this narrow contract through the actual SDK and fixture transport; all
+   seven projection/SDK checks and Ruff passed. The required-query contract
+   for previously accepted fixture shapes is unchanged.
+3. First actual public search dispatched once: private report
+   `.vance/microsoft-learn-mcp-20261201-pinned-query/report.json` (SHA-256
+   `818c20943623134f463bc7ab8c429063d4cf96e5686b0c91f34eff45ca858ad4`),
+   SDK 1.30.0, protocol 2025-06-18, identical actual three-tool manifest
+   SHA-256 `97bfc15efcb12c93903a5906eea3ebf0e8960f475256db7f42e2fcfcc4d25245`.
+   Initialize 200, initialized 202, list 200, **one tools/call 200**, SDK
+   session GET/DELETE 405, completed with no transport retries in 4.665s.
+   One 25,644-byte bounded text block returned 20 projected official source
+   URLs, including the [garbage collection generations section](https://learn.microsoft.com/dotnet/standard/garbage-collection/fundamentals#generations)
+   and [automatic memory management](https://learn.microsoft.com/dotnet/standard/automatic-memory-management#generations-and-performance).
+   Raw response text not retained, projected relevance true; zero model
+   calls, credentials, private owner data, action tools or spend.
+
+This proves actual public MCP discovery and one narrowly admitted useful
+lookup, not an arbitrary endpoint, commercial rights or product access.
+Next product slice: a bounded owner-visible public documentation search
+with transient source projection, explicit reviewed query and optional
+verified SDK setup. Do not count the isolated probe as a supported app or
+expand account permissions.
 
 ## Official contract and data boundary
 

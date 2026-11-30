@@ -44,6 +44,7 @@ from .local_speech import (
 from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapshot
 from .studio_nws_public import PublicForecastPanel
 from .studio_crossref_public import PublicDoiPanel
+from .studio_openlibrary_public import PublicIsbnPanel
 from .studio_wikipedia_public import PublicArticlePanel
 from .studio_local_checklist import CHECKLIST_HISTORY_REFERENCE as _CHECKLIST_HISTORY_MARKER
 from .studio_listen_control import parse as parse_studio_listen_control
@@ -1830,6 +1831,7 @@ class BrowserVoiceLab:
         transcript_shadow_decoder=None,
         nws_public_user_agent="VANCE-Pilot/1.0",
         crossref_public_user_agent="VANCE-Pilot/1.0",
+        openlibrary_public_user_agent="VANCE-Pilot/1.0",
         wikipedia_public_user_agent=None,
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
@@ -1907,6 +1909,19 @@ class BrowserVoiceLab:
 
             self.crossref_public_user_agent = validate_doi_agent(crossref_public_user_agent)
             self.crossref_public_rate_gate = PROCESS_RATE_GATE
+        self.openlibrary_public_user_agent = None
+        self.openlibrary_public_rate_gate = None
+        if (
+            local_reviews
+            and not getattr(pilot, "owner_offline", False)
+            and pilot.store.account(account_id)["sms_provider"] != "local"
+            and openlibrary_public_user_agent is not None
+        ):
+            from .openlibrary_public_provider import validate_user_agent as validate_isbn_agent
+            from .studio_openlibrary_public import PROCESS_RATE_GATE
+
+            self.openlibrary_public_user_agent = validate_isbn_agent(openlibrary_public_user_agent)
+            self.openlibrary_public_rate_gate = PROCESS_RATE_GATE
         self.wikipedia_public_user_agent = None
         self.wikipedia_public_rate_gate = None
         if (
@@ -2404,6 +2419,10 @@ class BrowserVoiceLab:
                 "crossref-public-doi-panel.js",
                 "text/javascript; charset=utf-8",
             ),
+            "/openlibrary-public-isbn-panel.js": (
+                "openlibrary-public-isbn-panel.js",
+                "text/javascript; charset=utf-8",
+            ),
             "/wikipedia-public-article-panel.js": (
                 "wikipedia-public-article-panel.js",
                 "text/javascript; charset=utf-8",
@@ -2486,6 +2505,7 @@ class BrowserVoiceLab:
         reference_extract_lock = threading.Lock()
         public_forecast: PublicForecastPanel | None = None
         public_doi: PublicDoiPanel | None = None
+        public_isbn: PublicIsbnPanel | None = None
         public_article: PublicArticlePanel | None = None
         word_game = None
         next_word_game_poll = 0.0
@@ -2569,6 +2589,8 @@ class BrowserVoiceLab:
                 public_doi.retire()
             if public_article is not None:
                 public_article.retire()
+            if public_isbn is not None:
+                public_isbn.retire()
 
         def retire_lead_review():
             nonlocal lead_review
@@ -2933,6 +2955,54 @@ class BrowserVoiceLab:
                                     return
                                 db.execute(
                                     "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'public-article-verified',?,?)",
+                                    (
+                                        session.account_id,
+                                        json.dumps(audit, ensure_ascii=True),
+                                        session.store.clock(),
+                                    ),
+                                )
+                    except (sqlite3.Error, ProviderError, ValueError, TypeError, KeyError, OverflowError):
+                        frame.update(status="unavailable", view=None, display_ms=0)
+                if panel.current(review):
+                    try:
+                        send(frame)
+                    except ConnectionClosed:
+                        pass
+
+        def publish_public_isbn(panel: PublicIsbnPanel, review, frame, audit):
+            # Same narrow normal-owner gate as the public forecast, but an
+            # independent source and rate gate. Never persist the ISBN or bibliographic metadata.
+            with work_lock:
+                if panel is not public_isbn or not panel.current(review) or session is None:
+                    return
+                if audit is not None:
+                    try:
+                        from datetime import datetime
+                        from .transient_read import audit_receipt_matches
+
+                        if not audit_receipt_matches(audit, "openlibrary-public", "openlibrary.isbn.get"):
+                            return
+                        expiry = datetime.fromisoformat(frame["view"]["display_until"]).timestamp()
+                        remaining = min(frame["display_ms"], int((expiry - time.time()) * 1000))
+                        if remaining < 1:
+                            frame.update(status="unavailable", view=None, display_ms=0)
+                        else:
+                            frame["display_ms"] = remaining
+                            with session.lock, session.store.db() as db:
+                                db.execute("BEGIN IMMEDIATE")
+                                company = db.execute(
+                                    "SELECT generation,enabled,muted FROM company_state WHERE account_id=?",
+                                    (session.account_id,),
+                                ).fetchone()
+                                if (
+                                    session._active_session(db) is None
+                                    or session.generation != review.generation
+                                    or (company["generation"] if company else 0) != review.scope
+                                    or (company and (company["enabled"] or company["muted"]))
+                                ):
+                                    return
+                                db.execute(
+                                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'public-isbn-verified',?,?)",
                                     (
                                         session.account_id,
                                         json.dumps(audit, ensure_ascii=True),
@@ -3903,6 +3973,18 @@ class BrowserVoiceLab:
             if (
                 session.local_review_enabled
                 and not session.owner_offline
+                and self.openlibrary_public_user_agent is not None
+            ):
+                public_isbn = PublicIsbnPanel(
+                    session.id,
+                    self.openlibrary_public_user_agent,
+                    self.openlibrary_public_rate_gate,
+                    current_public_forecast,
+                    publish_public_isbn,
+                )
+            if (
+                session.local_review_enabled
+                and not session.owner_offline
                 and self.wikipedia_public_user_agent is not None
             ):
                 public_article = PublicArticlePanel(
@@ -4163,6 +4245,7 @@ class BrowserVoiceLab:
                             ),
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_crossref_public_doi": public_doi is not None,
+                            "studio_openlibrary_public_isbn": public_isbn is not None,
                             "studio_wikipedia_public_article": public_article is not None,
                             "studio_public_research_intent": not session.crew_profile,
                             "studio_word_game": session.studio_word_game_enabled,
@@ -4508,6 +4591,7 @@ class BrowserVoiceLab:
                             text,
                             available={
                                 "crossref-doi": bool(admitted and public_doi is not None),
+                                "openlibrary-isbn": bool(admitted and public_isbn is not None),
                                 "wikipedia-article": bool(admitted and public_article is not None),
                                 "nws-forecast": bool(admitted and public_forecast is not None),
                             },
@@ -4530,6 +4614,14 @@ class BrowserVoiceLab:
                 }:
                     with work_lock:
                         public_article.retire()
+                if public_isbn is not None and kind not in {
+                    "studio-state",
+                    "openlibrary-public-isbn-preview",
+                    "openlibrary-public-isbn-confirm",
+                    "openlibrary-public-isbn-retire",
+                }:
+                    with work_lock:
+                        public_isbn.retire()
                 if type(kind) is str and kind.startswith("nws-public-forecast-"):
                     if public_forecast is not None:
                         from .studio_nws_public import PREVIEW, CONFIRM, RETIRE
@@ -4580,6 +4672,27 @@ class BrowserVoiceLab:
                                 response = public_article.confirm(value)
                             elif kind == RETIRE:
                                 public_article.retire(value)
+                            if response is not None:
+                                send(response)
+                    continue
+                if type(kind) is str and kind.startswith("openlibrary-public-isbn-"):
+                    if public_isbn is not None:
+                        from .studio_openlibrary_public import PREVIEW, CONFIRM, RETIRE
+
+                        with work_lock:
+                            response = None
+                            if kind == PREVIEW:
+                                if public_forecast is not None:
+                                    public_forecast.retire()
+                                if public_doi is not None:
+                                    public_doi.retire()
+                                if public_article is not None:
+                                    public_article.retire()
+                                response = public_isbn.preview(value)
+                            elif kind == CONFIRM:
+                                response = public_isbn.confirm(value)
+                            elif kind == RETIRE:
+                                public_isbn.retire(value)
                             if response is not None:
                                 send(response)
                     continue
@@ -7608,6 +7721,8 @@ class BrowserVoiceLab:
                 cleanup("public_doi", public_doi.close)
             if public_article is not None:
                 cleanup("public_article", public_article.close)
+            if public_isbn is not None:
+                cleanup("public_isbn", public_isbn.close)
 
             if session:
                 if owns_session:
@@ -7658,7 +7773,7 @@ def _studio_reasoner(
     _research_offline_repair=False,
     _research_offline_geography=False,
 ):
-    from .literal_composition import admitted_studio_recipe
+    from .literal_composition import admitted_studio_recipe, admitted_topic_prefix_recipe
 
     admitted_owner = owner_local_review and admitted_studio_recipe(reasoning, key=key)
     if type(_research_offline_repair) is not bool or (
@@ -7682,6 +7797,12 @@ def _studio_reasoner(
         readiness=readiness,
         _compact_local_clock=True,
         _literal_topic_body=admitted_owner,
+        _literal_topic_prefix_cache=bool(
+            admitted_owner
+            and not owner_offline
+            and not crew_timezone
+            and admitted_topic_prefix_recipe(reasoning, key=key)
+        ),
         _same_turn_repair_rewrite=bool(admitted_owner and not owner_offline and not crew_timezone),
         _same_turn_repair_offline=_research_offline_repair,
         _offline_geography=_research_offline_geography,
