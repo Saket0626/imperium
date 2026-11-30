@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Separate Company no-tool repair candidate
+
+Actual reply-only local Qwen candidate against five prior failed Company inputs plus two new holdouts, no action schema or old context. Original mechanical 2/7; one false positive inferred inner state/unprovided hum, closer review at most1/7; five unsupported first-person recall outputs withheld by unchanged guard. Actual report SHA256 `db81907351ddcef717193022fc4f6af17b8180c8fc1ef394883f33cfbf19520d`, child/port closed; no production repair pass, no prompt promotion, no human quality claim. [Evidence](docs/current-model-threads.md). $0.
+
 ## Matched audio-native speech comparison
 
 Exact pushed product `5df9aaba6e0069703a5b78e783ad089a1ecede3d`: clean archive 169/169, 487 runtime byte matches, no skips, 67.467s fixture, wheel SHA256 `7da30c9de5201c1eca68a8264ce9729d0a2194cb413e224c6be119a4bdcd3588`, report `.vance/archive-confluence-calendar-task-private-export-20261202/report.json` SHA256 `498e7296ce0f9d0bad563ab535758aa0e3ce69ed49d61ca0b646c90d17d08371`. Current Showcase 151 actual screenshot panels/4 WAVs/37 surfaces, all six actual Chrome stages, 320/390px, direct fallback, strict closure, report SHA256 `3da9e3ad346095f7a3292feb51d2a7e1a9fcd7136ab4e0a6d75226efffd4eae0`.
