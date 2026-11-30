@@ -406,6 +406,12 @@ def respond(
         from .studio_todo_create import respond_exact as respond_todo_create
 
         return respond_todo_create(local_session, account, text, event_id, current, timings=timings)
+    from .draft_time_revision import respond as draft_time_revision
+
+    if local_review and local_session is not None:
+        edited = draft_time_revision(local_session, account, text, event_id, current, timings=timings)
+        if edited is not None:
+            return edited
     if getattr(pilot, "owner_offline", False):
         from .offline_owner import respond as offline_respond
 

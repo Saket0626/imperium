@@ -647,6 +647,12 @@ def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
         )""",
         {"account": account_id},
     )
+    db.execute(
+        "UPDATE tasks SET result=json_remove(result,'$.presentation.calendar_offer_text_question') "
+        "WHERE account_id=? AND kind='conversation' AND json_type(result,'$.presentation.calendar_offer_text_question')='object' "
+        "AND (?=0 OR epoch<(SELECT epoch FROM accounts WHERE id=?))",
+        (account_id, int(old_epochs_only), account_id),
+    )
     if _table(db, "calendar_offer_conversation_receipts"):
         db.execute(
             "DELETE FROM calendar_offer_conversation_receipts WHERE account_id=? "

@@ -1060,11 +1060,46 @@ class Pilot:
             requires_clarification as natural_offer_clarification,
         )
 
-        if offer_form(text) or natural_offer(text) or natural_offer_clarification(text):
+        if offer_form(text):
             return self._reply(
                 task,
                 "Open the verified Calendar check in connected Studio to review an availability email. Nothing was sent.",
             )
+        if (
+            natural_offer(text)
+            or natural_offer_clarification(text)
+            or task["args"].get("calendar_offer_text_turn") is True
+        ):
+            from .calendar_offer_text_continuity import respond as text_offer
+            from .studio_calendar_offer import grant_ready
+
+            if task["args"].get("calendar_offer_text_turn") is not True:
+                return self._reply(
+                    task, "Please repeat the offer after a complete saved Calendar reply. Nothing was sent."
+                )
+            account = self.store.account(account_id)
+            offer = text_offer(self.store, account, task)
+            if offer is None:
+                return self._reply(
+                    task, "I couldn't match that offer to a delivered Calendar reply. Nothing was sent."
+                )
+            if offer["args"] is None:
+                return self._reply(task, offer["reply"], presentation=offer["presentation"])
+            if not grant_ready(self, account_id):
+                return self._reply(
+                    task, "Calendar and Gmail need current permission for that offer. Nothing was sent."
+                )
+            if self.store.propose(
+                task,
+                "gmail.send",
+                offer["args"],
+                False,
+                require_review=True,
+                source_current=lambda: messages_current() and grant_ready(self, account_id),
+                calendar_offer=offer["metadata"],
+            ):
+                return
+            return self._reply(task, "That exact Calendar offer is no longer current. Nothing was sent.")
         text = revisions.control_text(text)
         account = self.store.account(account_id)
         from .microsoft_todo_create_plan import PREFIX as todo_create_prefix

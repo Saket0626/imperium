@@ -32,6 +32,7 @@ from .studio_reference_shelf import (
 )
 
 VERSION = "studio-local-checklist-v1"
+BROWSE_VERSION = "studio-local-checklist-browse-v2"
 PROVENANCE = "owner-entered-local"
 MAX_ITEMS = 32
 MAX_TITLE_BYTES = 240
@@ -486,19 +487,38 @@ def _selected(items, id, digest):
 
 
 def browse(session, scope, generation):
+    """One bounded list plus the owner's host-observed planning date.
+
+    The browser may filter this exact snapshot, but the date is not taken
+    from its device or from a title. The item/review digest contract is
+    independent of this read-only projection.
+    """
     try:
         with session.lock, session.store.read_db(timeout=0.05) as db:
             now = session.store.clock()
             if not _eligible(session, scope, generation, db, now):
                 return None
+            account = db.execute(
+                "SELECT timezone FROM accounts WHERE id=? AND epoch=?",
+                (session.account_id, session.epoch),
+            ).fetchone()
+            if account is None or not _literal(account["timezone"], 128):
+                return None
+            timezone = account["timezone"]
+            today = datetime.fromtimestamp(now, ZoneInfo(timezone)).date()
+            _, through = _date_bounds("next 7 days", today)
             items = _items(db, session.account_id, now)
             count = sum(item["state"] == "open" for item in items)
             return {
-                "version": VERSION,
+                "version": BROWSE_VERSION,
                 "items": items,
                 "open_count": count,
                 "completed_count": len(items) - count,
                 "more": False,
+                "as_of": utc(now),
+                "timezone": timezone,
+                "planning_day": today.isoformat(),
+                "next_7_days_end": through.isoformat(),
             }
     except _ERRORS:
         return None

@@ -19,3 +19,5 @@
 - Reproduce: with existing local environment `$env:PYTHONPATH='prototype;prototype/tests;ops'`, `python -m unittest test_pilot_calendar_offer_conversation`; `python ops/test_voice_studio_calendar_offer_conversation.py --chrome <existing Chrome> --output <new path>`. No actual provider calls, spend or new consent.
 
 This is not live handset acceptance or a general arbitrary natural-language meeting planner. Cross-channel positive delivery validation, genuinely natural model interpretation of more complex timing and live work remain open; the Activity exact form is a useful fallback.
+
+**Later integration:** [Delivered text continuity](calendar-offer-text-continuity.md) adds the same natural receipt-backed offer through positive same-thread signed synthetic Bandwidth/RCS/strict iMessage evidence and existing independent exact carrier review, including a marked normal Studio Calendar source. Raw Studio form authority remains local. Actual handset delivery remains open.

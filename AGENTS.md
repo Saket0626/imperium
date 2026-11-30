@@ -1,5 +1,21 @@
 # VANCE working agreement
 
+- Text Calendar offer: explicit authenticated same-owner/binding/focus native
+  or Bandwidth follow-up to one complete delivered saved-opening reply,
+  exact ordered provider receipt/digest and delivery strictly before authored
+  input, positive current verified source; one confirmed alias or delivered
+  exact-address question. Separate exact carrier review + authenticated
+  APPROVE with all parts delivered before authored approval, bounded expiry,
+  no generic programmatic approve/route rotation/fuzzy guess/repeat.
+  Positive RCS/strict iMessage/Bandwidth fixture only, no Telegram or live
+  handset claim. Raw Studio forms remain inert on text.
+
+- Exact wording-only draft time edit: immediate full acknowledged explicit
+  no-send draft, same normal/offline session/focus, single literal matching
+  AM/PM time, explicit no-send correction; preserve all other characters,
+  never bind unrelated reviewed work or give model/provider action authority.
+
+
 - Natural Calendar offer: only immediate complete positively displayed/drained
   saved-open-times answer in the same marked normal session/focus; exact count,
   future full openings and source digest. One current exact owner-confirmed

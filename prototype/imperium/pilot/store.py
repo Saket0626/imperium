@@ -1088,7 +1088,28 @@ class Store:
                 requires_clarification as natural_offer_clarification,
             )
 
-            if calendar_offer_form(text) or natural_calendar_offer(text) or natural_offer_clarification(text):
+            from .calendar_offer_conversation import answer_recognizes as calendar_offer_answer
+            from .calendar_offer_text_continuity import answer_lane as text_offer_answer_lane
+
+            natural_text_offer = (
+                natural_calendar_offer(text)
+                or natural_offer_clarification(text)
+                or (
+                    calendar_offer_answer(text)
+                    and text_offer_answer_lane(
+                        db,
+                        account_id,
+                        event_id,
+                        now,
+                        binding=messages_binding,
+                        text=text,
+                        require_fresh=False,
+                    )
+                )
+            )
+            if calendar_offer_form(text) or natural_text_offer:
+                if natural_text_offer:
+                    payload["calendar_offer_text_turn"] = True
                 # The literal Studio-only form is inert on text transports.
                 # It must not bind a correction or contact/preference update.
                 from .presence import bind_turn
@@ -2157,6 +2178,43 @@ class Store:
                 db, account_id, task_id, arguments
             ) or not self.calendar_offer_current(db, account_id, task_id, arguments):
                 return "unavailable"
+            if (
+                type(arguments.get("calendar_offer")) is dict
+                and arguments["calendar_offer"].get("version") == "calendar-offer-text-v1"
+            ):
+                text_proof = arguments["calendar_offer"]
+                expected_transport = text_proof.get("transport")
+                actual_transport = (
+                    source_transport if source_transport is not None else frozen["sms_provider"]
+                )
+                if (
+                    source_local is not None
+                    or source_current is None
+                    or source_event_id is None
+                    or source_messages_binding != text_proof.get("binding")
+                    or actual_transport != expected_transport
+                ):
+                    return "unavailable"
+                from .presence import current_db
+
+                exact_source = db.execute(
+                    "SELECT m.content FROM messages m JOIN receipts r ON r.account_id=m.account_id AND r.event_id=m.event_id "
+                    "JOIN normal_turns n ON n.account_id=m.account_id AND n.event_id=m.event_id "
+                    "WHERE m.account_id=? AND m.event_id=? AND m.role='user'",
+                    (account_id, source_event_id),
+                ).fetchone()
+                approval_command = (
+                    EXACT_REVIEW_COMMAND.fullmatch(exact_source[0].strip())
+                    if exact_source is not None
+                    else None
+                )
+                if (
+                    approval_command is None
+                    or approval_command[1].lower() != "approve"
+                    or approval_command[2].lower() != task_id
+                    or not current_db(db, account_id, source_event_id)
+                ):
+                    return "unavailable"
             provider = frozen["sms_provider"]
             if provider == "local":
                 return "unavailable"
@@ -3130,6 +3188,58 @@ class Store:
         ).fetchall()
 
         proof = arguments.get("calendar_offer")
+        from . import calendar_offer_text_continuity as text_offer
+
+        text_metadata = type(proof) is dict and proof.get("version") == text_offer.VERSION
+        if text_metadata:
+            if (
+                len(sources) != 1
+                or "local_review" in arguments
+                or "calendar_plan" in arguments
+                or "calendar_entry" in arguments
+            ):
+                return False
+            event_id = sources[0]["event_id"]
+            parent_id = identity(account_id, "conversation", event_id)
+            parent = db.execute(
+                "SELECT c.args,c.result,a.parent FROM tasks a JOIN tasks c ON c.id=a.parent AND c.account_id=a.account_id "
+                "WHERE a.id=? AND a.account_id=? AND c.id=? AND c.kind='conversation' AND c.state='verified'",
+                (task_id, account_id, parent_id),
+            ).fetchone()
+            if parent is None:
+                return False
+            try:
+                origin, result = json.loads(parent["args"]), json.loads(parent["result"])
+            except (TypeError, ValueError):
+                return False
+            return (
+                origin.get("calendar_offer_text_turn") is True
+                and origin.get("event_id") == event_id
+                and result.get("action") == task_id
+                and event_id == proof.get("source_event_id")
+                and arguments.get("approval_required") is True
+                and arguments.get("messages_binding")
+                == origin.get("messages_binding")
+                == proof.get("binding")
+                and text_offer.source_current(
+                    db,
+                    account_id,
+                    event_id,
+                    arguments.get("name"),
+                    arguments.get("arguments"),
+                    proof,
+                    self.clock(),
+                    require_fresh=require_fresh,
+                )
+            )
+        # A generic action cannot drop the specialized text marker, including an address-only answer.
+        if db.execute(
+            "SELECT 1 FROM tasks a JOIN tasks c ON c.id=a.parent AND c.account_id=a.account_id "
+            "WHERE a.id=? AND a.account_id=? AND c.kind='conversation' "
+            "AND json_extract(c.args,'$.calendar_offer_text_turn')=1",
+            (task_id, account_id),
+        ).fetchone():
+            return False
         natural_metadata = type(proof) is dict and proof.get("version") == natural_offer.VERSION
 
         def is_form(row):
@@ -3253,6 +3363,7 @@ class Store:
         mail_repair=False,
         canvas_revision=None,
         external_read=None,
+        calendar_offer=None,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
         if name == "tasks.task.reschedule":
@@ -3287,12 +3398,38 @@ class Store:
                 requires_clarification as natural_offer_clarification,
             )
 
-            if (
+            from . import calendar_offer_text_continuity as text_offer
+
+            explicit_offer = (
                 offer_form(source.get("text"))
                 or natural_offer(source.get("text"))
                 or natural_offer_clarification(source.get("text"))
-            ):
-                return False
+                or source.get("calendar_offer_text_turn") is True
+            )
+            if explicit_offer or calendar_offer is not None:
+                from .studio_calendar_offer import unresolved_same
+
+                if not (
+                    type(calendar_offer) is dict
+                    and calendar_offer.get("version") == text_offer.VERSION
+                    and source.get("calendar_offer_text_turn") is True
+                    and not offer_form(source.get("text"))
+                    and not natural_offer_clarification(source.get("text"))
+                    and require_review is True
+                    and revision_id is None
+                    and calendar_plan is None
+                    and mail_contact is None
+                    and not mail_repair
+                    and canvas_revision is None
+                    and external_read is None
+                    and "mail_recipient_answer" not in source
+                    and source.get("messages_binding") == calendar_offer.get("binding")
+                    and text_offer.source_current(
+                        db, task["account_id"], source["event_id"], name, args, calendar_offer, self.clock()
+                    )
+                    and not unresolved_same(db, task["account_id"], args)
+                ):
+                    return False
             mail_literal = self._mail_literal(
                 db,
                 task["account_id"],
@@ -3304,20 +3441,24 @@ class Store:
             )
             answer = "mail_recipient_answer" in source
             contact = (
-                bind_answer(db, task["account_id"], source, name, args, self.clock())
-                if answer
+                {}
+                if calendar_offer is not None
                 else (
-                    {}
-                    if _has_recipient_revision(mail_literal)
-                    else bind(
-                        db,
-                        task["account_id"],
-                        source["event_id"],
-                        name,
-                        args,
-                        mail_contact,
-                        self.clock(),
-                        revision_id=revision_id,
+                    bind_answer(db, task["account_id"], source, name, args, self.clock())
+                    if answer
+                    else (
+                        {}
+                        if _has_recipient_revision(mail_literal)
+                        else bind(
+                            db,
+                            task["account_id"],
+                            source["event_id"],
+                            name,
+                            args,
+                            mail_contact,
+                            self.clock(),
+                            revision_id=revision_id,
+                        )
                     )
                 )
             )
@@ -3363,10 +3504,12 @@ class Store:
                     **({"approval_required": True} if needs_review else {}),
                     **({"review_policy": review_policy} if review_policy else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
+                    **({"calendar_offer": calendar_offer} if calendar_offer is not None else {}),
                 },
                 task["id"],
                 state="waiting" if allowed and not needs_review else "proposed",
                 parent=task["id"],
+                expires=calendar_offer["expires_at"] if calendar_offer is not None else None,
             )
             from .revisions import commit_replacement, link_action
 

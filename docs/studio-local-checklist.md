@@ -24,6 +24,36 @@ import, action, notification, provider, carrier or external work. Deletion
 removes the exact active local checklist record, not backups or external
 copies. This is local data, not a Google Tasks/Microsoft To Do connection.
 
+## Planning filters and search
+
+The saved list now shows its **planning day in your saved timezone** and the
+host observation time. Select **All items**, **Open items**, **Due today**,
+**Overdue**, **Next 7 days**, **Undated**, or **Marked complete**. A title
+search is case-insensitive and applies to the selected filter. Results are
+grouped into overdue, today, upcoming, undated, and owner-marked complete;
+within each group the existing exact saved ordering is preserved. Each filter
+shows its total from the complete bounded list, and the results count shows
+how many items remain visible after both filters. The next seven days include
+the observed planning day plus six following dates (not overdue or completed
+items).
+
+These are filters over one complete host-confirmed list. They do not create
+work, use a model, contact a provider, or send the search text to the host.
+The date does not come from the browser clock, a checklist title, or a new
+timezone inference. **Inspect again** refreshes that exact local snapshot and
+keeps your transient filter/search; **Clear filters** restores all items.
+Closing, changing scope, or ending the session discards the transient view.
+A snapshot does not automatically roll over at midnight; its visible date
+and observation timestamp identify the saved view until it is inspected again.
+
+The closed browse projection uses `studio-local-checklist-browse-v2` with
+`planning_day`, `next_7_days_end`, `timezone`, and `as_of` in the same owner
+read snapshot. The existing exact item and mutation-review v1 digest contract
+is unchanged. Buttons on a prior detached filtered list cannot select a new
+review; a visible item still requires its exact ID/digest and the existing
+separate confirmation. A corrupt/missing anchor refuses the view rather than
+using the device timezone.
+
 ## Ask by text or voice
 
 In normal or Offline Studio, ask **“Show my local checklist”**, **“What
@@ -86,8 +116,22 @@ actual digital presentation, not acoustic comprehension or real owner data.
 Final related source regression (status/CRUD, local voice, Offline owner,
 conversation focus and reference shelf): 76 tests passed in 181.756s.
 
+Planning-filter extension: 25/25 related source tests (25.353s), including
+changed saved IANA timezone, invalid timezone denial, unchanged exact item
+digest, and grouped/date-query/reminder compatibility; nine exact V8 panel
+groups, including closed anchor, all filters, literal case-insensitive title
+search, exact filtered preview, detached target refusal, refresh retention,
+retirement and late-frame safety. Final actual authenticated disposable Chrome
+`.vance/studio-local-checklist-filters-20261201-2/report.json` passed normal and
+390px Offline modes, exact host day, all filters, search/refresh and cancelled
+exact target review. No filter/search wire requests, checklist mutations after
+seed, model calls or provider calls; both owned and shared source pins
+unchanged during proof, strict owned browser closure. Two actual screenshots
+show the grouped filtered view. No real owner data or spending.
+
 ```powershell
 $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest test_pilot_studio_local_checklist test_pilot_studio_reference_shelf test_pilot_studio_conversation_focus
 .\.venv\Scripts\python.exe ops/test_voice_studio_local_checklist.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/local-checklist-NEW
+.\.venv\Scripts\python.exe ops/test_voice_studio_local_checklist_filters.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/local-checklist-filters-NEW
 ```

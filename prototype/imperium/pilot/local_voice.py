@@ -841,6 +841,7 @@ class LocalVoiceSession:
                             answer_recognizes,
                             requires_clarification as natural_offer_clarification,
                         )
+                        from .draft_time_revision import intake_lane as draft_time_intake_lane
                         from .work_status import recheck_task_id
 
                         followup = None
@@ -891,6 +892,14 @@ class LocalVoiceSession:
                             )
                         ):
                             # Form title is inert owner data; never parse its contents as a correction.
+                            bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
+                        elif (
+                            self.local_review_enabled
+                            and browser_request is not None
+                            and draft_time_intake_lane(self, db, self.event_id, text)
+                        ):
+                            # Exact no-send wording edit of a fully displayed prior draft;
+                            # do not bind/cancel unrelated approved work.
                             bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
                         elif (
                             followup is not None

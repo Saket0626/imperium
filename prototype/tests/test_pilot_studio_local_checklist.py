@@ -1,9 +1,12 @@
 """Owner-local checklist review, atomic state and no model/broker authority."""
 
+from datetime import datetime, timedelta
 import json
 import unittest
+from zoneinfo import ZoneInfo
 
 from imperium.pilot import studio_local_checklist as checklist
+from imperium.pilot.store import utc
 import test_pilot_studio_conversation_focus as fixture
 
 
@@ -59,6 +62,35 @@ class StudioLocalChecklistTests(unittest.TestCase):
     @staticmethod
     def target(item):
         return {"id": item["id"], "digest": item["digest"]}
+
+    def test_browse_host_planning_anchor_is_same_read_snapshot_and_not_item_authority(self):
+        self.fixture()
+        created = self.create("Planning title", "2026-11-17")
+        before = self.f.snapshot()
+        page = self.browse()
+        expected = datetime.fromtimestamp(self.base.now, ZoneInfo("America/Chicago")).date()
+        self.assertEqual(page["version"], checklist.BROWSE_VERSION)
+        self.assertEqual(page["planning_day"], expected.isoformat())
+        self.assertEqual(page["next_7_days_end"], (expected + timedelta(days=6)).isoformat())
+        self.assertEqual(page["as_of"], utc(self.base.now))
+        self.assertEqual(page["timezone"], "America/Chicago")
+        original = page["items"][0]
+        # This is a controlled fixture's saved owner IANA setting, not a
+        # browser's timezone. Changing it is not a checklist-item change.
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET timezone='Pacific/Kiritimati' WHERE id=?", (self.owner,))
+        fresh = self.browse()
+        self.assertNotEqual(fresh["planning_day"], page["planning_day"])
+        self.assertEqual(fresh["timezone"], "Pacific/Kiritimati")
+        self.assertEqual(fresh["items"], [original])
+        self.assertEqual(fresh["items"][0]["id"], created["id"])
+        self.assertEqual(self.preview("complete", self.target(original))[1]["before"], original)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET timezone='Invalid/SavedZone' WHERE id=?", (self.owner,))
+        self.assertIsNone(self.browse())
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET timezone='America/Chicago' WHERE id=?", (self.owner,))
+        self.assertEqual(self.f.snapshot(), before)
 
     def test_exact_create_complete_reopen_delete_no_actions_or_memory(self):
         self.fixture()
