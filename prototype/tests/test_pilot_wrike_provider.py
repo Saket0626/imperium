@@ -271,4 +271,3 @@ class WrikeProviderTests(unittest.TestCase):
             with self.fixture(responses) as (_, c):
                 with self.assertRaises(p.ProviderError):
                     c.execute(p.SCHEDULE_GET, ARGS, "fixture", lambda: True)
-
