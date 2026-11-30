@@ -2,6 +2,8 @@
 
 ## Current product checkpoint — actual fast preview replay, optional comparison level, Jira and protected task completion setup
 
+Exact verified `8a8bd1cf06c30aa33c7981da8bd9e53d72620a7c` archive51/51 (39.469s),456 byte-matched runtime paths, wheel SHA256 `c954f04eea3f90cfda57e6a75d68ed47014dbfd70ea2df926b4245149b0ef75c`, report `.vance/archive-preview-level-jira-tasksetup-20261202/report.json` SHA256 `8017bb5e1975466c7c715e7702048f4426140c8cfc465456da027223784aaddc`. Exact 110-panel Showcase browser report SHA256 `9079e513fa627088cb9dfc4fe01480af09618ff40e0b25f83339d9c981c2a2b0`, actual six stages and strict close.
+
 Final integrated source78/78 (61.779s). Actual updated Showcase 03 110 screenshot panels/4 WAVs/32 scoped surfaces; 6 actual Chrome stages incl 390/320px, direct audio fallback and strict closure. $0.
 
 - Current real Studio Pocket renderer caches only completed fixed public reference WAV per admitted stock voice in its own RAM/lifetime (not conversation), current permission/generation/healthy sidecar rechecked before replay, bounded by existing 20-second/stock-bank limits. Default fixture renderers uncached. Actual fresh native/unmuted Windows process digital probe `.vance/studio-stock-render-cache-20261202/report.json` SHA256 `028419b7ec78d3e3c406093353c94d305f14c7b1dfa1e2ffa0bf7d8849afa612`: George click→digital signal1780.7→99.0ms, Alba1475.9→102.3ms, identical per-voice native PCM SHA and length, no additional native stream, actual digital signal/browser completed, strict capture/browser/bank/native/port cleanup, no preference change. One paired sample each, not ordinary conversational latency or hearing. 3 cache +3 prior local speech tests. [Evidence](docs/studio-stock-native-digital-render.md).

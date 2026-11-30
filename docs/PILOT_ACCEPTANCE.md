@@ -2,6 +2,8 @@
 
 ### Exact public preview replay, comparison-only level match, Jira and protected task lifecycle
 
+Exact verified `8a8bd1cf` archive51/51,456 runtime byte matches; integrated source78/78. Updated 110 actual screenshot showcase, 4 WAVs, 32 surfaces and six actual Chrome stages, strict close. $0.
+
 Actual native Pocket/owned Windows render replay George1780.7→99.0ms and Alba1475.9→102.3ms one exact fixed public sample each, same native PCM digest and duration, no new synthesis on replay, no owner conversation cached, no physical hearing. Optional comparison-only level match 45 V8 guards and 9 actual muted Chrome stages, original default and gain isolation. Jira exact independently admitted site/account/issue metadata 13 tests incl15 negatives, five actual browser stages. Protected Google Tasks completion fixture lifecycle 68 related tests +5 actual browser stages; independent credential/CAS/review/revoke/terminal erasure with uncertain duplicate protection; live scope/conditional semantics gated. Prior exact `b5c8d0ce` archive46/46,449 runtime bytes. $0.
 
 ### Channel wording, reviewed fixture task completion, HubSpot and actual stock digital rendering
