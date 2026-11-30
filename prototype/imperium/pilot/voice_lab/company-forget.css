@@ -1,0 +1,8 @@
+.private-forget-panel{border:1px solid #cf9a86;background:#f8f0eb;border-radius:8px;padding:14px;margin:10px 0;}
+.private-forget-panel h4{color:var(--ink);margin:0 0 12px;font-size:15px;}
+.private-forget-panel p{font-size:13px;line-height:1.5;overflow-wrap:anywhere;}
+.private-forget-panel .private-forget-value{white-space:pre-wrap;color:var(--ink);padding:10px;border:1px solid #d9d6cf;background:#fffdf8;}
+.private-forget-panel .private-forget-consent{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:9px;font-size:13px;line-height:1.5;margin:14px 0;}
+.private-forget-panel .private-forget-consent input{margin:4px 0 0;width:18px;height:18px;}
+.private-forget-panel button{min-height:44px;white-space:normal;max-width:100%;overflow-wrap:anywhere;margin:5px 0;}
+@media(max-width:600px){.private-forget-panel button{width:100%;}}

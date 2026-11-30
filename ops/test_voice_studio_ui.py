@@ -47,6 +47,8 @@ FILES = {
     "/company-routine.css": (UI / "company-routine.css", "text/css"),
     "/offline-library-panel.js": (UI / "offline-library-panel.js", "text/javascript; charset=utf-8"),
     "/offline-library.css": (UI / "offline-library.css", "text/css"),
+    "/company-forget-panel.js": (UI / "company-forget-panel.js", "text/javascript; charset=utf-8"),
+    "/company-forget.css": (UI / "company-forget.css", "text/css"),
     "/offline-handoff-panel.js": (UI / "offline_handoff_panel.js", "text/javascript; charset=utf-8"),
     "/private-context-export.js": (UI / "private_context_export.js", "text/javascript; charset=utf-8"),
     "/checkin-schedule-panel.js": (UI / "checkin_schedule_panel.js", "text/javascript; charset=utf-8"),

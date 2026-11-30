@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/human-recovery.css">
   <link rel="stylesheet" href="/company-routine.css">
   <link rel="stylesheet" href="/offline-library.css">
+  <link rel="stylesheet" href="/company-forget.css">
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
   <script src="/calendar-entry.js" defer></script>
@@ -45,6 +46,7 @@
   <script src="/company-quiet-panel.js" defer></script>
   <script src="/company-routine-panel.js" defer></script>
   <script src="/offline-library-panel.js" defer></script>
+  <script src="/company-forget-panel.js" defer></script>
   <script src="/offline-handoff-panel.js" defer></script>
   <script src="/private-context-export.js" defer></script>
   <script src="/checkin-schedule-panel.js" defer></script>
@@ -556,6 +558,7 @@
                   <p class="note">This removes the exact saved fact, clears stored conversation copies for this account (including Company history), and ends the current private session. Other saved facts, external effects, audit records and backups are separate.</p>
                   <div class="controls"><button id="studio-memory-forget-confirm" class="outline-danger" type="button" disabled>Forget and end session</button><button id="studio-memory-forget-cancel" type="button">Cancel</button></div>
                 </section>
+                <section id="studio-private-forget-panel" class="private-forget-panel" hidden></section>
                 <p id="studio-memory-help" class="note"></p>
               </div>
             </section>

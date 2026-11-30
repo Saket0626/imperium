@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    sentry_enabled=False,
+    include_sentry=False,
     planner_enabled=False,
     include_planner=False,
     youtube_enabled=False,
@@ -2237,6 +2239,17 @@ def default_catalog(
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
         ))
+    if sentry_enabled is True or include_sentry is True:
+        from .sentry_provider import CAPABILITIES as SENTRY_CAPABILITIES, ORG_GET, ERROR_COUNT, _FIELDS
+        app = AppContract("sentry", "sentry", "Sentry", ("sentry",))
+        apps = (*apps, app)
+        fields = (*sorted(_FIELDS), "task_epoch")
+        for name, hints in ((ORG_GET, ("metadata for organization id", "organization metadata")), (ERROR_COUNT, ("accepted error count", "error count"))):
+            operations = (*operations, OperationContract.from_capability(
+                name, app, SENTRY_CAPABILITIES[name],
+                ReceiptContract(fields, "Exact reviewed Sentry owner organization or accepted-error ingestion aggregate; temporary display only.", True),
+                hints, implementation="pilot" if sentry_enabled is True else "candidate",
+            ))
     if planner_enabled is True or include_planner is True:
         from .microsoft_planner_provider import CAPABILITIES as PLANNER_CAPABILITIES, PLAN_GET, _FIELDS
         app = AppContract("planner", "microsoft-planner", "Microsoft Planner", ("microsoft planner", "planner"))

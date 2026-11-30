@@ -245,6 +245,7 @@ class LocalVoiceSession:
         self.studio_presentation_enabled = False
         self._studio_presentation_turn = None
         self._tasks_draft_preview = None
+        self._lead_send_intent = None
         self._tasks_draft_question = None
         self._tasks_draft_answer = None
         self._tasks_draft_lane_generation = None
@@ -408,6 +409,7 @@ class LocalVoiceSession:
 
     def interrupt(self, *, preserve_repeat=False):
         with self.lock:
+            self._lead_send_intent = None
             self._studio_presentation_turn = None
             self._tasks_draft_preview = None
             self._tasks_draft_question = None
@@ -796,7 +798,11 @@ class LocalVoiceSession:
                 self.event_id,
                 self.request_id,
             )
+            lead_intent = self._lead_send_intent
+            old_generation = self.generation
             generation = self.interrupt()
+            if lead_intent and text==lead_intent["text"] and browser_request is not None and lead_intent["generation"]==old_generation:
+                self._lead_send_intent=lead_intent
             self.event_id = "local-voice:" + self.id + ":" + str(generation)
             self.request_id = browser_request
             status_intake = None
@@ -861,6 +867,7 @@ class LocalVoiceSession:
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
                         from .studio_mail_drafts import recognizes as draft_review_request
+                        from .studio_lead_send import recognizes as lead_send_request
                         from .studio_reminder_replace import recognizes as reminder_replacement_request
                         from .studio_task_calendar import recognizes as selected_task_calendar
                         from .studio_calendar_task import recognizes as selected_calendar_task
@@ -916,6 +923,7 @@ class LocalVoiceSession:
                             or selected_cancel(text)
                             or cancel_check(text)
                             or draft_review_request(text)
+                            or lead_send_request(text)
                             or reminder_replacement_request(text)
                             or selected_task_calendar(text)
                             or selected_calendar_task(text)
@@ -2518,6 +2526,8 @@ class BrowserVoiceLab:
             "/company-quiet-panel.js": ("company_quiet_panel.js", "text/javascript; charset=utf-8"),
             "/company-routine-panel.js": ("company-routine-panel.js", "text/javascript; charset=utf-8"),
             "/offline-library-panel.js": ("offline-library-panel.js", "text/javascript; charset=utf-8"),
+            "/company-forget-panel.js": ("company-forget-panel.js", "text/javascript; charset=utf-8"),
+            "/company-forget.css": ("company-forget.css", "text/css; charset=utf-8"),
             "/offline-library.css": ("offline-library.css", "text/css; charset=utf-8"),
             "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
@@ -2606,6 +2616,8 @@ class BrowserVoiceLab:
         routine_requests = set()
         library_requests = set()
         library_selected = None
+        private_forget_review = None
+        private_forget_requests = set()
         checkin_schedule_review = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -4670,6 +4682,8 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                if kind not in ("studio-company-fact-forget", "studio-state"):
+                    private_forget_review = None
                 if kind not in ("studio-offline-library", "studio-state"):
                     library_selected = None
                 if kind not in ("studio-checkin-schedule", "studio-state"):
@@ -4958,6 +4972,25 @@ class BrowserVoiceLab:
                     retire_lead_review()
                 elif kind == "studio-lead-lifecycle-retire" and studio and set(value) == {"type"}:
                     retire_lead_lifecycle()
+                elif kind == "studio-lead-followup-propose" and studio and session.local_review_enabled:
+                    from .studio_lead_send import issue
+                    request_id,scope,generation=value.get("request"),value.get("scope"),value.get("generation")
+                    exact,lead_followup_review=lead_followup_review,None
+                    valid=(set(value)=={"type","request","scope","generation","review_request","digest"} and type(request_id) is str and CAPTURE_ID.fullmatch(request_id) and request_id not in captures and len(captures)<256 and type(scope) is int and scope>=0 and type(generation) is int and generation>=0 and type(value.get("review_request")) is str and CAPTURE_ID.fullmatch(value["review_request"]) and value["review_request"]!=request_id and type(value.get("digest")) is str and re.fullmatch(r"[a-f0-9]{64}",value["digest"]))
+                    with work_lock,session.lock:
+                        intent=None
+                        if valid and exact and exact[0]==value["review_request"] and pending_text is None and not worker_busy and not local_work_busy and not listening and finishing_capture is None and not session.busy:
+                            intent=issue(exact[1],session,scope,generation,value["digest"])
+                        if exact:
+                            exact[1].retire()
+                        if valid:
+                            captures.add(request_id)
+                        if intent:
+                            session._lead_send_intent=intent
+                    if intent:
+                        turn(intent["text"],request_id=request_id,expected_context=scope)
+                    else:
+                        send({"type":"error","request":request_id,"code":"lead-review-unavailable","message":"The exact lead draft or Gmail connection changed. Nothing was sent."})
                 elif kind == "studio-lead-followup-retire" and studio and set(value) == {"type"}:
                     retire_lead_followup()
                 elif (
@@ -6534,6 +6567,40 @@ class BrowserVoiceLab:
                     send(
                         {"type": kind, "scope": scope, "offset": offset, "request": request_id, "page": page}
                     )
+                elif kind == "studio-company-fact-forget" and studio and not session.crew_profile:
+                    prior_forget, private_forget_review = private_forget_review, None
+                    request_id, scope, forget_generation, operation = value.get("request"), value.get("scope"), value.get("generation"), value.get("operation")
+                    extras = {"preview": {"name", "digest"}, "confirm": {"token", "confirmed"}, "cancel": set()}
+                    if (
+                        type(operation) is not str or operation not in extras
+                        or set(value) != {"type", "operation", "request", "scope", "generation"} | extras[operation]
+                        or type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int or scope < 0 or type(forget_generation) is not int or forget_generation < 0
+                    ):
+                        continue
+                    from .studio_company_forget import preview as preview_private_forget, confirm as confirm_private_forget
+
+                    result = {"status": "unavailable"}
+                    forgotten_private = False
+                    with work_lock, session.lock:
+                        if request_id not in private_forget_requests and len(private_forget_requests) < 256:
+                            private_forget_requests.add(request_id)
+                            if operation == "cancel":
+                                result = {"status": "cancelled"}
+                            elif pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                                if operation == "preview":
+                                    private_forget_review, result = preview_private_forget(session, scope, forget_generation, value["name"], value["digest"])
+                                else:
+                                    result = confirm_private_forget(session, prior_forget, scope, forget_generation, value["token"], value["confirmed"])
+                                    forgotten_private = result["status"] == "forgotten"
+                    send({"type": "studio-company-fact-forget-result", "request": request_id, "scope": scope, "generation": forget_generation, "result": result})
+                    if forgotten_private:
+                        memory_scope = None
+                        foreground_work = None
+                        session.interrupt()
+                        abandon()
+                        echo_reply = None
+                        publish_context_changed(session)
                 elif kind == "studio-memory-mutate" and studio and not session.crew_profile:
                     request_id, scope = value.get("request"), value.get("scope")
                     if (

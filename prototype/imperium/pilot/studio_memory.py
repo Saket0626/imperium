@@ -99,6 +99,11 @@ def read(session, scope, offset=0):
                     "ORDER BY m.updated DESC,m.name ASC LIMIT ? OFFSET ?",
                     (*args, *_SOURCE_NAMES, PAGE_SIZE + 1, offset),
                 ).fetchall()
+            private_context = None
+            if getattr(session, "owner_offline", False) and space in {"personal", "habitat"}:
+                from .studio_company_forget import current_context as private_forget_context, fact as private_forget_fact
+
+                private_context = private_forget_context(session, db, scope, session.generation)
             result = []
             for row in rows[:PAGE_SIZE]:
                 if (
@@ -113,6 +118,7 @@ def read(session, scope, offset=0):
                     or not 0 <= row["updated"] <= session.store.clock() + 1
                 ):
                     continue
+                exact_private = private_forget_fact(session, db, private_context, row, session.store.clock()) if private_context is not None else None
                 result.append(
                     {
                         "name": row["name"],
@@ -126,6 +132,7 @@ def read(session, scope, offset=0):
                             if not company and not session.crew_profile
                             else {}
                         ),
+                        **({"private_forget_digest": exact_private["digest"]} if exact_private else {}),
                     }
                 )
             return {

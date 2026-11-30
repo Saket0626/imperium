@@ -974,6 +974,8 @@ class Store:
             raise ValueError("studio-reschedule-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and (args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args):
             raise ValueError("calendar-cancellation-dedicated-review-required")
+        if kind == "action" and isinstance(args, dict) and "lead_send_source" in args:
+            raise ValueError("lead-send-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "draft_send_source" in args:
             raise ValueError("draft-send-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "reminder_replace_source" in args:
@@ -1420,6 +1422,12 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def sentry_literal(content):
+            if "sentry" not in content.casefold():
+                return False
+            from .sentry_plan import exact_arguments
+            return any(exact_arguments(content, op) is not None for op in ("sentry.organization.get", "sentry.error_count.get"))
+
         def planner_literal(content):
             if "planner" not in content.casefold():
                 return False
@@ -1644,6 +1652,8 @@ class Store:
                 # Literal titles and protected list IDs are reviewed data, not
                 # model instructions or reusable connection context.
                 content = "I asked Vance to review an exact Google task in Studio."
+            elif for_reasoning and row["role"] == "user" and content.startswith("Prepare exact lead follow-up review "):
+                content = "I asked Vance to prepare an exact lead follow-up review in Studio."
             elif for_reasoning and row["role"] == "user" and content.startswith("Review saved local email draft from exact form "):
                 content = "I asked Vance to review a saved local email draft."
             elif for_reasoning and row["role"] == "user" and content.startswith("Replace scheduled local reminder from exact form "):
@@ -1680,6 +1690,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and sentry_literal(content):
+                content = "I asked Vance to review an exact Sentry organization read in Studio."
             elif for_reasoning and row["role"] == "user" and planner_literal(content):
                 content = "I asked Vance to review exact Microsoft Planner plan metadata in Studio."
             elif for_reasoning and row["role"] == "user" and youtube_literal(content):
@@ -1760,6 +1772,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and sentry_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact Sentry organization read in Studio."
             elif for_reasoning and planner_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Microsoft Planner plan metadata in Studio."
             elif for_reasoning and youtube_literal(current["content"]):
@@ -2546,6 +2560,7 @@ class Store:
                 or not self.combined_day_plan_current(db, account_id, task_id, arguments)
                 or not self.calendar_reschedule_source_current(db, account_id, task_id, arguments)
                 or not self.calendar_reminder_source_current(db, account_id, task_id, arguments)
+                or not self.lead_send_source_current(db,account_id,task_id,arguments)
                 or not self.draft_send_source_current(db,account_id,task_id,arguments)
                 or not self.reminder_replace_source_current(db, account_id, task_id, arguments)
                 or not self.task_calendar_source_current(db, account_id, task_id, arguments)
@@ -3070,6 +3085,7 @@ class Store:
         calendar_reschedule_source=None,
         calendar_reminder_source=None,
         draft_send_source=None,
+        lead_send_source=None,
         reminder_replace_source=None,
         task_calendar_source=None,
         calendar_task_source=None,
@@ -3172,6 +3188,13 @@ class Store:
                     and not mail_repair
                     and selected_cancel_current(db, account_id, event_id, name, args, calendar_cancel_source, self.clock())
                 ):
+                    return None
+            from .studio_lead_send import recognizes as lead_send_request,source_current as lead_send_current,workflow_meta
+            lead_send_requested = form_source is not None and lead_send_request(form_source[0])
+            if lead_send_requested or lead_send_source is not None:
+                if not (lead_send_requested and lead_send_source is not None and local_review is True and source=="voice" and messages_binding is None and
+                        all(v is None for v in (calendar_plan,calendar_entry,calendar_offer,gmail_reply_source,combined_day_plan,calendar_reschedule_source,calendar_reminder_source,gmail_calendar_source,gmail_reminder_source,calendar_cancel_source,calendar_task_source,task_calendar_source,reminder_replace_source,draft_send_source,revision_id,mail_contact,mail_recipient_answer,tasks_create_binding,todo_create_binding)) and not mail_repair and
+                        lead_send_current(db,account_id,event_id,name,args,lead_send_source,self.clock())):
                     return None
             from .studio_mail_drafts import recognizes as draft_review_request, source_current as draft_review_current
             draft_requested = form_source is not None and draft_review_request(form_source[0])
@@ -3467,6 +3490,7 @@ class Store:
                     **({"gmail_reply_source": gmail_reply_source} if gmail_reply_source is not None else {}),
                     **({"combined_day_plan": combined_day_plan} if combined_day_plan is not None else {}),
                     **({"calendar_reminder_source": calendar_reminder_source} if calendar_reminder_source is not None else {}),
+                    **({"lead_send_source":lead_send_source,"lead_workflow":workflow_meta(lead_send_source)} if lead_send_source is not None else {}),
                     **({"draft_send_source": draft_send_source} if draft_send_source is not None else {}),
                     **({"reminder_replace_source": reminder_replace_source} if reminder_replace_source is not None else {}),
                     **({"task_calendar_source": task_calendar_source} if task_calendar_source is not None else {}),
@@ -3485,6 +3509,7 @@ class Store:
                 expires=(
                     calendar_reschedule_source
                     or calendar_reminder_source
+                    or lead_send_source
                     or draft_send_source
                     or reminder_replace_source
                     or task_calendar_source
@@ -3498,6 +3523,9 @@ class Store:
                     or {}
                 ).get("expires_at"),
             )
+            if lead_send_source is not None:
+                from .studio_lead_send import link_review as link_lead_review
+                link_lead_review(db,account_id,event_id,action_id,lead_send_source,self.clock())
             if draft_send_source is not None:
                 from .studio_mail_drafts import link_review
                 link_review(db,account_id,event_id,action_id,draft_send_source)
@@ -3804,6 +3832,21 @@ class Store:
             and "messages_binding" not in arguments
             and source_current(db,account_id,rows[0][0],arguments.get("name"),payload,metadata,self.clock(),require_fresh=require_fresh,exclude=task_id)
         )
+
+    def lead_send_source_current(self,db,account_id,task_id,arguments):
+        from .studio_lead_send import recognizes,source_current,workflow_meta
+        marker=arguments.get("local_review")
+        if arguments.get("name")!="gmail.send" and "lead_send_source" not in arguments:
+            return True
+        forms=db.execute("SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' WHERE l.account_id=? AND l.action_id=?",(account_id,task_id)).fetchall()
+        forms=[f for f in forms if recognizes(f["content"])]
+        if not forms and "lead_send_source" not in arguments:
+            return True
+        try:
+            meta=arguments["lead_send_source"]
+            return (len(forms)==1 and type(marker) is dict and marker["event_id"]==forms[0]["event_id"] and arguments["lead_workflow"]==workflow_meta(meta) and source_current(db,account_id,forms[0]["event_id"],arguments.get("name"),arguments.get("arguments"),meta,self.clock(),action=task_id))
+        except (KeyError,TypeError,ValueError):
+            return False
 
     def draft_send_source_current(self,db,account_id,task_id,arguments):
         from .studio_mail_drafts import recognizes,source_current
@@ -4691,6 +4734,7 @@ class Store:
                         db, task["account_id"], task["id"], task["args"]
                     )
                     or not self.calendar_reminder_source_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.lead_send_source_current(db,task["account_id"],task["id"],task["args"])
                     or not self.draft_send_source_current(db,task["account_id"],task["id"],task["args"])
                     or not self.reminder_replace_source_current(db, task["account_id"], task["id"], task["args"])
                     or not self.task_calendar_source_current(db, task["account_id"], task["id"], task["args"])

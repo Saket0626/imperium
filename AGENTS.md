@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Sentry independently admitted current exact actor/actual org:read, owner-filtered singleton organization and pinned region/project, separate completed-day accepted aggregate only; no issue/trace/event/security settings/secrets, vulnerability inference, raw retained data or live claim.
+- Lead follow-up only explicit exact qualified allowlisted owner-authored current never-linked review, atomic exact linked proposed action with durable original/linked audit and recheck current Lead/route/grant, existing independent Gmail approval and verified executor; no auto outreach, inferred recipient, changed source or uncertain replay.
+- Exact private Offline Company fact Forget uses current positively inspected literal record digest, separate explicit reviewed consequence and transaction, preserves unrelated facts/context/work/notes/routine; no semantic unlearning or external effect.
+
 - Daily briefing schedule time edit exact current verified future normal owner review, immutable old receipt/same ID and append-only CAS; revised future scheduler/child/dispatch route and preference/zone/revision/duplicate fences, queued historical occurrences untouched, no send at confirm.
 - Planner exact independently trusted app/subject/tenant/group and self-created basic plan metadata only under User.Read+Tasks.Read, no To Do credential reuse/task contents/links/writes/live entitlement claim.
 - Offline reference library actual installed pack version/coverage/public source/freshness, stale/untrusted clock no facts, explicit current inspection before saving metadata-only bookmark tied pack/version/digest, scoped local owner only and no live link/model/mission authority.

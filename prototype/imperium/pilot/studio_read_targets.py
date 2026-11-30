@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    SENTRY,
     PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,
@@ -78,6 +79,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        SENTRY.namespace,
         PLANNER.namespace,
         YOUTUBE.namespace,
         SEARCH_CONSOLE.namespace,
@@ -552,6 +554,9 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == SENTRY.namespace:
+        from .sentry_provider import ORG_GET
+        return (SENTRY, "Organization", ((grant.organization_id, ((ORG_GET, "Prepare organization metadata", f'Read Sentry metadata for organization ID "{grant.organization_id}"'),)),))
     if namespace == PLANNER.namespace:
         from .microsoft_planner_provider import PLAN_GET
         return (PLANNER, "Plan", tuple(

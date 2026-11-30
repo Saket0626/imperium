@@ -96,6 +96,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "sentry.organization.get",
+        "sentry.error_count.get",
         "planner.plan.get",
         "youtube.video.get",
         "search-console.property.get",
@@ -294,6 +296,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        sentry_manager=None,
+        sentry_connector=None,
+        sentry_capabilities=None,
         planner_manager=None,
         planner_connector=None,
         planner_capabilities=None,
@@ -412,6 +417,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.sentry_manager, self.sentry_connector = sentry_manager, sentry_connector
+        self.sentry_capabilities = dict(sentry_capabilities or {})
         self.planner_manager, self.planner_connector = planner_manager, planner_connector
         self.planner_capabilities = dict(planner_capabilities or {})
         self.youtube_manager, self.youtube_connector = youtube_manager, youtube_connector
@@ -1144,6 +1151,9 @@ class Pilot:
 
         if selected_cancel(text) or cancel_check(text):
             return self._reply(task,"Use the exact selected event in normal connected Studio. Nothing was removed or retried.")
+        from .studio_lead_send import recognizes as lead_send_request
+        if lead_send_request(text):
+            return self._reply(task,"Open the exact lead in normal Studio. Nothing was sent.")
         from .studio_mail_drafts import recognizes as draft_review_request
         if draft_review_request(text):
             return self._reply(task,"Open the saved local email draft in normal Studio. Nothing was sent.")
@@ -1905,6 +1915,10 @@ class Pilot:
         if args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args:
             from .studio_calendar_cancel import binding_current
 
+            if not binding_current(self,task["account_id"],args):
+                return False
+        if "lead_send_source" in args:
+            from .studio_lead_send import binding_current
             if not binding_current(self,task["account_id"],args):
                 return False
         if "draft_send_source" in args:

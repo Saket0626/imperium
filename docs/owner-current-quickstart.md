@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Review follow-up email and forget one private fact
+
+- **Activity → Lead workflows → Prepare follow-up draft**: for an exact eligible owner-entered qualified allowlisted lead, prepare a separately reviewed Gmail action from the exact literal recipient/subject/body. Existing manual copy remains; no automatic sends. A prior linked action cannot be repeated from this path.
+- In authenticated personal/habitat Offline Company's **Saved facts**, choose the exact fact, inspect the consequence and explicitly confirm Forget. It removes that fact and the current context's saved conversation copies as shown; other facts, contexts, notes, routines/work remain separate.
+- Sentry exact owner organization metadata and separately reviewed accepted aggregate error count require an independently eligible app/account and consent. No raw traces/events/issue content or security access.
+
 ### Start local Studio and browse installed offline references
 
 - **VANCE Studio - Quick start Offline** and regular Quick start now open the private local preparation page immediately, show actual model/voice/workspace gates, and automatically open the Studio when ready. Cancel before handoff closes the owned startup. The Google reconnect shortcut preserves its explicit consent flow. Actual synthetic-owner native test: visible 0.704s; full local readiness30.046s.

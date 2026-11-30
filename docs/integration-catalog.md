@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Sentry
+
+41 independent read families / 66 read operations / 42 scoped directory surfaces including Google action family. [Sentry](sentry-exact-owner-metadata.md) independently fixture-verifies current exact scope/user/owned organization metadata and a separate accepted-error aggregate for one selected project and completed UTC day. Provider-reported accepted count only, not all errors or vulnerability. No traces, issues, raw events, secret/security settings, or live consent.
+
 ### Newest scoped surface: Microsoft Planner
 
 40 independent read families / 64 read operations / 41 scoped directory surfaces including Google action family. [Microsoft Planner](microsoft-planner-exact-plan-metadata.md) independently fixture-verifies exact current organizational subject/tenant/group and pinned self-created basic plan title/UTC creation. No task contents, group URLs, broad membership/ownership inference, To Do token reuse, writes or live consent. Existing eligible organizational account and entitlement required.

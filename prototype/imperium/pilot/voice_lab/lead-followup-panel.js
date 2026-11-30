@@ -1,4 +1,4 @@
-/* Owner-entered follow-up drafting. No message, task, approval or provider API. */
+/* Owner-entered follow-up draft and separate exact Gmail review handoff. */
 (() => {
   'use strict';
   const VERSION='studio-lead-followup-draft-v1',EFFECT='local-draft-only';
@@ -10,7 +10,7 @@
   const subject=v=>typeof v==='string'&&v.trim().length>0&&Array.from(v).length<=200&&!/[\u0000-\u001f]/.test(v);
   const body=v=>typeof v==='string'&&v.trim().length>0&&Array.from(v).length<=16000&&!/[\u0000-\u0008\u000b-\u001f]/.test(v);
 
-  function create({document:doc,send,current,nonce,clipboard,notice,setTimer=setTimeout,clearTimer=clearTimeout}){
+  function create({document:doc,send,current,nonce,clipboard,propose,notice,setTimer=setTimeout,clearTimer=clearTimeout}){
     let active=null,timer=null;
     function node(tag,className,text){const item=doc.createElement(tag);if(className)item.className=className;if(text!==undefined)item.textContent=text;return item;}
     function button(label,className,fn){const b=node('button',className,label);b.type='button';b.onclick=fn;return b;}
@@ -59,7 +59,7 @@
         if(!request(s,'review',{inspect_request:s.inspectRequest,digest:s.digest,subject:s.subject,body:s.body})){fail(s,'Draft review could not be requested.');return;}
         arm(s,'reviewing','The exact review could not be confirmed. No draft was released.');
       });const actions=node('div','controls');actions.append(review,cancel);
-      s.panel.replaceChildren(node('h4','','Prepare follow-up draft'),node('p','task-meta',`${s.workflow_id} · Lead ${s.lead_label}`),node('p','task-meta','To: '+s.recipient),node('p','note','Write the exact message yourself. This is a local draft for manual copying; no message will be sent or saved to a provider.'),field('Subject',input),field('Message',message),feedback,actions);
+      s.panel.replaceChildren(node('h4','','Prepare follow-up draft'),node('p','task-meta',`${s.workflow_id} · Lead ${s.lead_label}`),node('p','task-meta','To: '+s.recipient),node('p','note','Write the exact message yourself. This is a literal local draft. You can copy it or prepare a separate exact Gmail review. No message will be sent or saved to a provider here.'),field('Subject',input),field('Message',message),feedback,actions);
       arm(s,'entry','Draft entry expired. No draft was released.',120000);input.focus();
     }
     function draftText(s){return `To: ${s.recipient}\nSubject: ${s.subject}\n\n${s.body}`;}
@@ -70,8 +70,13 @@
         if(!live(s)||s.phase!=='review')return;s.phase='releasing';s.panel.replaceChildren(node('p','note','Checking the current draft before copying…'),cancel);
         if(!request(s,'release',{review_request:s.reviewRequest,digest:s.digest})){fail(s,'Draft release could not be requested. Nothing was copied by VANCE.');return;}
         arm(s,'releasing','Draft release could not be confirmed. Nothing was copied by VANCE.');
-      });const actions=node('div','controls');actions.append(copy,cancel);
-      s.panel.replaceChildren(node('h4','','Review local follow-up draft'),node('p','task-meta',`${s.workflow_id} · Lead ${s.lead_label} · revision ${s.revision}`),literal(s),node('p','note','Copy includes the To and Subject lines and exact message body. No draft is saved in VANCE or to a provider. Your clipboard may retain copied text after this panel clears.'),actions);
+      });const actions=node('div','controls');actions.append(copy);
+      if(typeof propose==='function')actions.append(button('Prepare Gmail review','secondary',()=>{
+        if(!live(s)||s.phase!=='review')return;
+        if(!propose({scope:s.scope,generation:s.generation,review_request:s.reviewRequest,digest:s.digest},()=>clear(false)))notice('The exact Gmail review could not be opened. Check current Gmail access and finish any existing review first.');
+      }));
+      actions.append(cancel);
+      s.panel.replaceChildren(node('h4','','Review local follow-up draft'),node('p','task-meta',`${s.workflow_id} · Lead ${s.lead_label} · revision ${s.revision}`),literal(s),node('p','note','Copy includes the To and Subject lines and exact message body. Manual copying does not save or send a draft. Preparing a separate Gmail review requires current Gmail access and saves one proposed action for your exact approval. Your clipboard may retain copied text after this panel clears.'),actions);
       arm(s,'review','Draft review expired. Nothing was copied by VANCE.',120000);copy.focus();
     }
     function manual(s,message){

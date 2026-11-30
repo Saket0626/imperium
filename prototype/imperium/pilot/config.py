@@ -48,6 +48,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    SENTRY,
     PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,
@@ -562,6 +563,25 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == SENTRY:
+        from .sentry_provider import resource_id, _CLIENT, REGIONS, _matches
+        try:
+            resource_id(profile.get("expected_subject"))
+            resource_id(profile.get("expected_organization_id"))
+        except ProviderError:
+            raise ValueError(error) from None
+        if (profile.get("account_context") != "oauth-org-scoped"
+            or type(profile.get("region")) is not str or profile["region"] not in REGIONS
+            or not _matches(profile.get("client_id"), _CLIENT)
+            or not re.fullmatch(r"VANCE_SENTRY_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in ("access_token", "refresh_token", "token", "client_secret", "encryption_key"))):
+            raise ValueError(error)
+        for name, peer in config.items():
+            if name == spec.config_key or type(peer) is not dict:
+                continue
+            ref = peer.get("encryption_key_env")
+            if (type(ref) is str and ref.casefold() == key_name.casefold()) or peer.get("client_id") == profile["client_id"]:
+                raise ValueError(error)
     if spec == PLANNER:
         from .microsoft_planner_provider import principal_id, PERSONAL_TENANT
         pins = ("expected_subject", "tenant_id", "expected_group_id", "client_id")
@@ -754,7 +774,7 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
-    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER):
+    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY):
         for name, peer in config.items():
             if name == spec.config_key or type(peer) is not dict:
                 continue
@@ -762,7 +782,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -817,6 +837,8 @@ def _build_independent_read_services(config, store, spec):
             for attr, field in (("subject", "expected_subject"), ("enterprise_id", "expected_enterprise_id"),
                                 ("grant_context", "account_context"))):
             raise ValueError("box-configured-identity-mismatch")
+        if spec == SENTRY and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("organization_id", "expected_organization_id"), ("client_id", "client_id"), ("region", "region"))):
+            raise ValueError("sentry-configured-identity-mismatch")
         if spec == PLANNER and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("tenant_id", "tenant_id"), ("group_id", "expected_group_id"), ("client_id", "client_id"))):
             raise ValueError("microsoft-planner-configured-identity-mismatch")
         if spec == YOUTUBE and (grant.subject != config[spec.config_key]["expected_subject"] or grant.channel_id != config[spec.config_key]["expected_channel_id"]):

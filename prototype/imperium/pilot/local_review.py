@@ -29,6 +29,9 @@ def _read_binding_current(session, args):
         from .studio_calendar_cancel import available, binding_current
 
         return available(session) and binding_current(session.pilot,session.account_id,args)
+    if "lead_send_source" in args:
+        from .studio_lead_send import binding_current
+        return not session.owner_offline and binding_current(session.pilot,session.account_id,args)
     if "draft_send_source" in args:
         from .studio_mail_drafts import grant_ready
         return not session.owner_offline and grant_ready(session.pilot,session.account_id)
@@ -246,6 +249,7 @@ def _row(session, db, action_id, *, require_turn):
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
             or (task["state"] != "verified" and not session.store.calendar_reminder_source_current(db, session.account_id, action_id, args))
+            or (task["state"] != "verified" and not session.store.lead_send_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.draft_send_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.reminder_replace_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.task_calendar_source_current(db,session.account_id,action_id,args))
@@ -334,6 +338,7 @@ def approve(session, action_id, digest):
                 _browser_current(session)
                 and session.generation == marker["generation"]
                 and session.event_id == marker["event_id"]
+                and ("lead_send_source" not in task["args"] or _read_binding_current(session,task["args"]))
             ),
             source_local={"marker": marker, "digest": digest},
         )

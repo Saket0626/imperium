@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+SENTRY = ReadProvider(
+    "sentry-read", "sentry", "sentry", "sentry",
+    "sentry_provider", "SentryConnector", "sentry_connection", "SentryConnectionStore",
+    frozenset({"sentry.organization.get", "sentry.error_count.get"}), (("sentry", "Sentry"),),
+    "Connected Sentry account", ("sentry account",), "sentry", "sentry_subject",
+    ("sentry", "sentry-read"), ("sentry:%", "sentry-read:%"), "sentry_plan",
+    ("subject", "organization_id", "client_id", "region"), metadata_retention="transient-only",
+)
 PLANNER = ReadProvider(
     "microsoft-planner-read", "microsoft-planner", "planner", "microsoft_planner",
     "microsoft_planner_provider", "MicrosoftPlannerConnector", "microsoft_planner_connection", "MicrosoftPlannerConnectionStore",
@@ -725,6 +733,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    SENTRY,
     PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,
