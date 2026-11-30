@@ -41,6 +41,7 @@ from .read_providers import (
     AIRTABLE,
     TODOIST,
     FIGMA,
+    ZOOM,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -428,6 +429,23 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == ZOOM:
+        from .zoom_provider import zoom_id
+
+        try:
+            zoom_id(profile.get("expected_subject"))
+            zoom_id(profile.get("expected_account_id"))
+        except ProviderError:
+            raise ValueError(error) from None
+        if (profile.get("account_context") != "user-managed"
+            or not re.fullmatch(r"VANCE_ZOOM_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in (
+                "access_token", "refresh_token", "token", "client_secret", "encryption_key", "server_to_server_token", "sdk_key",
+            ))
+            or any(name != spec.config_key and type(peer) is dict
+                   and type(peer.get("encryption_key_env")) is str
+                   and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
+            raise ValueError(error)
     if "rbm" in config:
         raise ValueError(spec.error_prefix + "-rbm-profile-not-supported")
     return {name: capabilities[name] for name in operations}
@@ -562,7 +580,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -590,6 +608,9 @@ def _build_independent_read_services(config, store, spec):
             raise ValueError("todoist-configured-identity-mismatch")
         if spec == FIGMA and grant.subject != config[spec.config_key]["expected_subject"]:
             raise ValueError("figma-configured-identity-mismatch")
+        if spec == ZOOM and (grant.subject != config[spec.config_key]["expected_subject"]
+            or grant.zoom_account_id != config[spec.config_key]["expected_account_id"]):
+            raise ValueError("zoom-configured-identity-mismatch")
         return connector_class(
             account_id,
             *(getattr(grant, field) for field in spec.connector_identity_fields),

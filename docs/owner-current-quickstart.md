@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### New workspace and connected planning controls
+
+- **At a glance** shows current local plan, visible reminder notices, inspected checklist and saved work/connection status under current scope. Quick actions can navigate without sending or approving.
+- On a current open checklist row in normal connected Studio, choose **Prepare Calendar event**. Title/date are copied; choose start and end times yourself, inspect the exact separate review, then approve only if correct. Nothing changes the checklist.
+- Zoom Requirements describes the narrow reviewed upcoming-hosted-meetings read; independently eligible registered app and owner consent are still required. [Guide](zoom-self-meeting-metadata.md).
+
 ### Latest local additions
 
 - In normal connected Studio, try **Plan my day tomorrow** to review an exact Calendar read and then view verified events alongside current checklist and reminders. No schedule is automatically changed.

@@ -90,6 +90,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "airtable.records.list",
         "todoist.tasks.list",
         "figma.file.get",
+        "zoom.meetings.list",
     }
 )
 
@@ -262,6 +263,9 @@ class Pilot:
         figma_manager=None,
         figma_connector=None,
         figma_capabilities=None,
+        zoom_manager=None,
+        zoom_connector=None,
+        zoom_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -350,6 +354,8 @@ class Pilot:
         self.todoist_capabilities = dict(todoist_capabilities or {})
         self.figma_manager, self.figma_connector = figma_manager, figma_connector
         self.figma_capabilities = dict(figma_capabilities or {})
+        self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
+        self.zoom_capabilities = dict(zoom_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None

@@ -208,7 +208,7 @@ def run(chrome, output):
                     )
                     screenshot("quick-actions-desktop")
                     js("window.retiredQuickControl=document.querySelector('[data-quick-action=reminder]')")
-                    filter_text("checklist")
+                    filter_text("checklist & plan")
                     assert ids() == ["checklist"]
                     js("window.retiredQuickControl.click()")
                     assert opened() and js("el('studio-reminder-entry-panel').hidden")

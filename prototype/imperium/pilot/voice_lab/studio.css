@@ -285,6 +285,25 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   .quick-actions-list { grid-template-columns:minmax(0,1fr); max-height:205px; }
 }
 .room-grid { display: grid; grid-template-columns: minmax(0,1.9fr) minmax(290px, .95fr); align-items: start; gap: clamp(20px,3vw,42px); }
+.side-panel.studio-overview { border-top:2px solid var(--accent); background:#f7f4ed; }
+.overview-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:12px; }
+.overview-head .eyebrow { margin:0 0 4px; }
+.studio-overview .overview-head h2 { margin:0; font-size:21px; line-height:1.12; letter-spacing:-.024em; }
+.overview-badge { flex:0 0 auto; border:1px solid #d2c5ae; color:#68583d; padding:3px 6px; font-size:10px; line-height:1.4; }
+.overview-section:not([hidden]) { padding:11px 0 0; margin-top:12px; border-top:1px solid var(--line); }
+.overview-section h3 { margin:0 0 5px; font-size:13px; font-weight:600; }
+.overview-note,.overview-facts { margin:4px 0 7px; line-height:1.45; font-size:12px; overflow-wrap:anywhere; }
+.overview-note { color:var(--muted); }.overview-facts { color:var(--ink); }
+.overview-actions { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
+.overview-section button { min-height:44px; max-width:100%; white-space:normal; font-size:12px; line-height:1.25; }
+.overview-section .overview-primary { width:100%; background:#eae3d4; color:var(--ink); border-color:#bca787; text-align:left; }
+.overview-section .overview-primary:not(:disabled):hover { background:#e0d5bd; }
+.overview-section .overview-link { text-decoration:none; color:#61462e; border-color:#d9ceba; padding:7px 10px; background:#fbf8f2; }
+.overview-section .overview-link:disabled,.overview-section .overview-primary:disabled { color:var(--muted); opacity:.52; }
+.overview-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:7px 0 9px; }
+.overview-metrics>div { border:1px solid #ddd3c1; background:#fbf9f4; min-width:0; padding:7px; display:grid; align-content:start; }
+.overview-metrics dt { font-size:10px; color:var(--muted); line-height:1.25; }
+.overview-metrics dd { font-size:18px; line-height:1.2; font-weight:600; margin:3px 0 0; }
 .conversation { border: 1px solid var(--line); background: #fdfcf9; min-width: 0; }
 /* Keep the conversation and its stop/compose controls within reach while
    browsing the long settings rail on tall desktop layouts. The exact active

@@ -2465,6 +2465,7 @@ class BrowserVoiceLab:
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/quick-action-launcher.js": ("quick_action_launcher.js", "text/javascript; charset=utf-8"),
+            "/workspace-overview.js": ("workspace_overview.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/buffered-stock-gain.js": ("buffered-stock-gain.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
@@ -5855,6 +5856,7 @@ class BrowserVoiceLab:
                     kind
                     in {
                         "studio-local-checklist-browse",
+                        "studio-local-checklist-calendar-draft",
                         "studio-local-checklist-preview",
                         "studio-local-checklist-confirm",
                         "studio-local-checklist-cancel",
@@ -5873,6 +5875,7 @@ class BrowserVoiceLab:
                     fields = {"type", "request", "scope", "generation"}
                     extra = {
                         "studio-local-checklist-browse": set(),
+                        "studio-local-checklist-calendar-draft": {"id", "digest"},
                         "studio-local-checklist-preview": {"operation", "fields"},
                         "studio-local-checklist-confirm": {"token", "confirmed"},
                         "studio-local-checklist-cancel": set(),
@@ -5903,6 +5906,14 @@ class BrowserVoiceLab:
                                 studio_local_checklist.browse(session, scope, selected_generation)
                                 if idle
                                 else None
+                            )
+                            response = {"type": kind, **base, "view": view}
+                        elif kind == "studio-local-checklist-calendar-draft":
+                            from .studio_calendar_entry import checklist_draft
+
+                            view = (
+                                checklist_draft(session, scope, selected_generation, value["id"], value["digest"])
+                                if idle and external_execution else None
                             )
                             response = {"type": kind, **base, "view": view}
                         elif kind == "studio-local-checklist-preview":

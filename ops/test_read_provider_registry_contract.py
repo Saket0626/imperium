@@ -54,6 +54,7 @@ CATALOG_FLAGS = {
     "airtable-read": "airtable",
     "todoist-read": "todoist",
     "figma-read": "figma",
+    "zoom-read": "zoom",
 }
 
 

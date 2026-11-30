@@ -593,6 +593,14 @@ FIGMA = ReadProvider(
     ("figma", "figma-read"), ("figma:%", "figma-read:%"), "figma_plan",
     metadata_retention="transient-only",
 )
+ZOOM = ReadProvider(
+    "zoom-read", "zoom", "zoom", "zoom",
+    "zoom_provider", "ZoomConnector", "zoom_connection", "ZoomConnectionStore",
+    frozenset({"zoom.meetings.list"}), (("zoom", "Zoom"),),
+    "Connected Zoom account", ("zoom account",), "zoom", "zoom_subject",
+    ("zoom", "zoom-read"), ("zoom:%", "zoom-read:%"), "zoom_plan",
+    ("subject", "zoom_account_id"), metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -622,6 +630,7 @@ READ_PROVIDERS = (
     AIRTABLE,
     TODOIST,
     FIGMA,
+    ZOOM,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

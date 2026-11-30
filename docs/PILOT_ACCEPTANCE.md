@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Resumed Workspace overview, checklist-to-Calendar and Zoom
+
+Actual authenticated Studio checklist→Calendar exact dated/undated item, explicit edited times and separate review, one verified fixture write, stale/revoked/context gates (27 runtime, 25 V8 source checks), mobile+strict close. Workspace overview and Quick actions: 14 exact V8 guards, 6+8 browser stages, 320px private/offline/crew/priority scope without new provider reads or work effects. Zoom own-hosted reviewed transient one-page metadata (15 tests, five actual browser stages, three fixture GETs). Exact prior package `e36ccf0c` 42/42, 433 runtime byte matches, previous `53434f74` 67/67. Actual startup overlap candidate slower 62.594→67.515s, reverted; both real native probes and closures positive. $0; live account/handset/physical hearing not accepted.
+
 ### Owner-requested pause checkpoint
 
 Combined normal day plan: 20/20 focused/related tests, actual reviewed one-GET synthetic Calendar and current local snapshot with distinct provenance, no writes/model, desktop/mobile and strict closed. Quick actions: 15 isolated guards, eight browser stages and previous navigation regression, no dispatch/approval or wire effects. Figma: 13 focused tests and actual five-stage three-GET reviewed transient metadata browser; eligible live app/consent still gated. See [day plan](studio-combined-day-plan.md), [Quick actions](studio-quick-actions.md), [Figma](figma-exact-file-metadata.md). Previous exact archive `53434f74` 67/67, 428 runtime paths, source 68/68. New checkpoint individually tested; combined exact archive not yet run. No new live account/handset/hearing. Owner pause, $0.

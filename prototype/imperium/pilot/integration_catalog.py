@@ -559,6 +559,8 @@ def default_catalog(
     include_todoist=False,
     figma_enabled=False,
     include_figma=False,
+    zoom_enabled=False,
+    include_zoom=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2093,5 +2095,22 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Figma Design file metadata; temporary display only.", True),
             ("metadata for file key", "file metadata", "metadata"),
             implementation="pilot" if figma_enabled is True else "candidate",
+        ))
+    if zoom_enabled is True or include_zoom is True:
+        from .zoom_provider import CAPABILITIES as ZOOM_CAPABILITIES, MEETINGS_LIST as ZOOM_MEETINGS_LIST
+
+        app = AppContract("zoom", "zoom", "Zoom", ("zoom",))
+        apps = (*apps, app)
+        fields = (
+            "user_id", "max_results", "page", "account_id", "zoom_subject", "zoom_account_id",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content", "identity_before", "identity_after",
+            "page_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            ZOOM_MEETINGS_LIST, app, ZOOM_CAPABILITIES[ZOOM_MEETINGS_LIST],
+            ReceiptContract(fields, "Reviewed exact current Zoom user hosted-meeting metadata; temporary first page only.", True),
+            ("upcoming hosted meetings for user id", "upcoming hosted meetings", "hosted meetings"),
+            implementation="pilot" if zoom_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

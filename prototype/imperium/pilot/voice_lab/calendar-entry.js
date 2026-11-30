@@ -13,6 +13,7 @@
     for(const c of v)if(c!=='\u200c'&&c!=='\u200d'&&/\p{C}/u.test(c))return false;
     return true;
   }
+  const validPrefill=v=>keys(v,'due_date,title')&&summary(v.title)&&(v.due_date===null||date(v.due_date));
   const choiceEqual=(a,b)=>!!a&&!!b&&a.choice===b.choice&&a.instant===b.instant&&a.utc===b.utc;
   function candidate(v,d,t){
     return keys(v,'choice,instant,utc')&&['only','first','second'].includes(v.choice)&&typeof v.instant==='string'&&v.instant.length===25&&v.instant.startsWith(d+'T'+t+':00')&&/^[+-](?:[01]\d|2[0-3]):[0-5]\d$/.test(v.instant.slice(19))&&typeof v.utc==='string'&&v.utc.length===25&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+00:00$/.test(v.utc)&&date(v.utc.slice(0,10))&&Number.isFinite(Date.parse(v.instant))&&Date.parse(v.utc)===Date.parse(v.instant);
@@ -61,18 +62,22 @@
       if(!sent){reset(s);message(s,'Time check is unavailable in this session. No event was submitted.');return;}
       const request=s.request;timer=setTimer(()=>{if(s===active&&s.phase==='checking'&&s.request===request){if(!live(s)){retire();return;}reset(s);message(s,'Could not confirm the local times. Check them again. Nothing was submitted.');}},8000);
     }
-    function open(binding){
+    function open(binding,prefill=null){
+      if(prefill!==null&&(!validPrefill(prefill)||active))return false;
       retire();if(!binding||!bound(binding.scope)||!bound(binding.generation)||!zone(binding.zone)||!root.isConnected||doc.hidden||doc.visibilityState==='hidden')return false;
       const title=node('textarea'),startDate=node('input'),startClock=node('input'),endDate=node('input'),endClock=node('input');
       title.rows=2;title.maxLength=400;title.spellcheck=false;title.autocomplete='off';
       for(const x of [startDate,endDate]){x.type='date';x.min='0001-01-01';x.max='9999-12-31';x.autocomplete='off';}
       for(const x of [startClock,endClock]){x.type='time';x.step=60;x.autocomplete='off';}
+      if(prefill!==null){title.value=prefill.title;startDate.value=prefill.due_date??'';endDate.value=prefill.due_date??'';}
       const entry=node('div','calendar-entry-fields'),result=node('div','reminder-entry-result'),s={scope:binding.scope,generation:binding.generation,zone:binding.zone,title,startDate,startClock,endDate,endClock,entry,result,phase:'entry',checked:null,request:null,view:null};
       result.setAttribute('aria-live','polite');active=s;root.hidden=false;
       const timeGroup=(name,d,t)=>{const group=node('fieldset','calendar-entry-time');group.append(node('legend','',name),field('Date',d),field('Local time',t));return group;};
       const controls=node('div','controls');s.check=button('Check times','primary',()=>checkTimes(s));controls.append(s.check,button('Cancel','text-button',()=>retire()));
       entry.append(field('Event title (up to 200 characters)',title),timeGroup('Start',startDate,startClock),timeGroup('End',endDate,endClock),controls);
-      root.append(node('h3','','New Calendar event'),node('p','task-meta','Saved time zone: '+s.zone),node('p','note','Personal event on your primary Google Calendar. Choose exact local times. No attendees, invitations or notifications are added. Creation requires a separate exact review and approval.'),entry,result);
+      root.append(node('h3','','New Calendar event'),node('p','task-meta','Saved time zone: '+s.zone),node('p','note','Personal event on your primary Google Calendar. Choose exact local times. No attendees, invitations or notifications are added. Creation requires a separate exact review and approval.'));
+      if(prefill!==null)root.append(node('p','note','Draft from the verified current checklist item. The title and optional date are editable; choose both actual local times. No duration or available slot was inferred. Creating this separate event will not change the checklist.'));
+      root.append(entry,result);
       for(const input of [title,startDate,startClock,endDate,endClock]){input.addEventListener('input',()=>reset(s));input.addEventListener('change',()=>reset(s));}
       if(!live(s)){retire();return false;}onState(true);title.focus();return true;
     }
@@ -121,5 +126,5 @@
     }
     return Object.freeze({open,receive,retire,sync(){if(active&&!live(active))retire();},active(){return !!active;}});
   }
-  window.VanceCalendarEntryPanel=Object.freeze({create});
+  window.VanceCalendarEntryPanel=Object.freeze({create,validPrefill});
 })();

@@ -1382,6 +1382,13 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def zoom_literal(content):
+            if "zoom" not in content.casefold():
+                return False
+            from .zoom_plan import exact_arguments
+
+            return exact_arguments(content, "zoom.meetings.list") is not None
+
         def outlook_contact_literal(content):
             if "outlook contact" not in content.casefold():
                 return False
@@ -1530,6 +1537,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and zoom_literal(content):
+                content = "I asked Vance to review my hosted Zoom meeting metadata in Studio."
             elif for_reasoning and row["role"] == "user" and teams_literal(content):
                 content = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and row["role"] == "user" and outlook_contact_literal(content):
@@ -1564,6 +1573,8 @@ class Store:
                 entry["content"] = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and zoom_literal(current["content"]):
+                entry["content"] = "I asked Vance to review my hosted Zoom meeting metadata in Studio."
             elif for_reasoning and teams_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and outlook_contact_literal(current["content"]):

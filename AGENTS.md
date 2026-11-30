@@ -1,5 +1,8 @@
 # VANCE working agreement
 
+- Checklist→Calendar: exact current normal owner open-row digest and current Calendar grant, title/date only, both clocks remain empty, existing exact independent approval/dispatch and no checklist mutation or model authority.
+- At a glance: existing admitted current local/verified saved summaries only, no new provider/hidden reads; context/priority/mute/draft/review protections. Zoom: independently authorized exact self/account/host and two read scopes; bounded transient upcoming hosted meeting metadata only, discard raw join/agenda/identity extras; no participant, recording, write or live connected claim.
+
 - Combined day plan: exact independently approved owner-local-day primary Calendar read plus current local checklist/reminders under current normal session; separate source timestamps/coverage, no inferred availability or new writes.
 - Quick actions only focuses or opens existing admitted controls, no submission/approval, respects mode/mute/busy/review and preserves draft; Figma exact admitted Design metadata read scopes only with independent revocation and no provider payload retention.
 - Owner-requested pause: preserve unfinished voice/cadence and alternate acquisition work, do not restart or download until explicit resume.

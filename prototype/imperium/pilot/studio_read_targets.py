@@ -31,6 +31,7 @@ from .read_providers import (
     AIRTABLE,
     TODOIST,
     FIGMA,
+    ZOOM,
 )
 from .studio_connections import _current
 
@@ -59,6 +60,7 @@ SUPPORTED = frozenset(
         AIRTABLE.namespace,
         TODOIST.namespace,
         FIGMA.namespace,
+        ZOOM.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -528,6 +530,11 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == ZOOM.namespace:
+        from .zoom_provider import MEETINGS_LIST
+
+        return (ZOOM, "Account", ((grant.subject, ((MEETINGS_LIST, "Prepare 5-meeting page",
+            f'Read Zoom upcoming hosted meetings for user ID "{grant.subject}" limit 5'),)),))
     if namespace == FIGMA.namespace:
         from .figma_provider import FILE_GET
 

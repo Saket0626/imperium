@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Zoom
+
+29 independent read families / 51 registered operations, 30 directory surfaces including Google action family. [Zoom](zoom-self-meeting-metadata.md) fixture-verifies exact self/account host identity, bounded scheduled own-meeting first page through two granular read scopes; transient narrow metadata only, no join link/secret or participant/recording retention. Live eligible independently registered app and actual owner consent required.
+
 ### Newest scoped surface: Figma
 
 Registry now includes 28 read families / 50 registered read operations, 29 directory surfaces including Google action family. [Figma](figma-exact-file-metadata.md) is fixture-verified exact admitted Design-file metadata with two independent read scopes and transient projection, no design/content/export/mutation. Live eligible app and consent not established.

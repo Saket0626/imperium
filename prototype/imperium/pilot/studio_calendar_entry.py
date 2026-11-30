@@ -272,9 +272,9 @@ def unresolved_same(db, owner, args):
             "SELECT 1 FROM tasks WHERE account_id=? AND kind='action' "
             "AND json_extract(args,'$.name')=? AND (state='uncertain' OR (state='running' AND stage='issuing') "
             "OR (state IN ('waiting','running') AND epoch=(SELECT epoch FROM accounts WHERE id=tasks.account_id))) "
-        "AND json_extract(args,'$.arguments.summary')=? "
-        "AND julianday(json_extract(args,'$.arguments.start'))=julianday(?) "
-        "AND julianday(json_extract(args,'$.arguments.end'))=julianday(?) "
+            "AND json_extract(args,'$.arguments.summary')=? "
+            "AND julianday(json_extract(args,'$.arguments.start'))=julianday(?) "
+            "AND julianday(json_extract(args,'$.arguments.end'))=julianday(?) "
             "AND COALESCE(json_extract(args,'$.arguments.calendar_id'),'primary')='primary' "
             "AND COALESCE(json_array_length(args,'$.arguments.attendees'),0)=0 LIMIT 1",
             (owner, CREATE, args["summary"], args["start"], args["end"]),
@@ -307,6 +307,36 @@ def available(session):
         and getattr(session, "external_reviews_enabled", True)
         and grant_ready(session.pilot, session.account_id)
     )
+
+
+def checklist_draft(session, scope, generation, item_id, digest):
+    """Resolve one still-open exact checklist row in current connected normal Studio.
+
+    This is read-only draft input, not a Calendar proposal or durable link.
+    The independent Calendar form owns all choices, validation and approval.
+    """
+    from .studio_local_checklist import browse, _selected
+
+    try:
+        if not available(session):
+            return None
+        with session.lock:
+            page = browse(session, scope, generation)
+            if page is None or not available(session):
+                return None
+            item = _selected(page["items"], item_id, digest)
+            if item is None or item["state"] != "open":
+                return None
+            title = _literal(item["title"], MAX_SUMMARY)
+            return {
+                "id": item["id"],
+                "digest": item["digest"],
+                "title": title,
+                "due_date": item["due_date"],
+                "timezone": page["timezone"],
+            }
+    except _ERRORS:
+        return None
 
 
 def check(session, scope, generation, start_date, start_clock, start_choice, end_date, end_clock, end_choice):
