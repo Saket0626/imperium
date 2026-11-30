@@ -75,6 +75,8 @@ _CARDS = {
     "hubspot-read": ("work", "HubSpot", "Exact company · temporary metadata only", "HS"),
     "jira-read": ("work", "Jira", "Exact Cloud issue · temporary metadata only", "JR"),
     "calendly-read": ("work", "Calendly", "Own solo event type · temporary metadata only", "CY"),
+    "miro-read": ("work", "Miro", "Own board · temporary metadata only", "MI"),
+    "monday-read": ("work", "monday.com", "Own private board · temporary metadata only", "MO"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -111,6 +113,8 @@ _SETUP_GUIDES = {
     "hubspot-read": "hubspot",
     "jira-read": "jira",
     "calendly-read": "calendly",
+    "miro-read": "miro",
+    "monday-read": "monday",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -129,6 +133,8 @@ _SETUP_DEPENDENCIES = {
     "hubspot-read": "provider-policy-and-admission",
     "jira-read": "provider-policy-and-admission",
     "calendly-read": "provider-policy-and-admission",
+    "miro-read": "provider-policy-and-admission",
+    "monday-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

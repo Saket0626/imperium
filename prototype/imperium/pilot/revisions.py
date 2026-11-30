@@ -50,6 +50,10 @@ def receipt_matches(original, evidence):
             return False
     except (AttributeError, TypeError, ValueError):
         return False
+    if evidence.operation=="calendar.cancel":
+        from .calendar_cancel_provider import receipt_matches as cancellation_matches
+
+        return cancellation_matches(evidence,args,original["args"].get("calendar_cancel_source",{}))
     if evidence.operation in {"gmail.send", "gmail.reply"}:
         return (
             data.get("status") == "verified-in-sent-mailbox"
@@ -253,7 +257,8 @@ def _protected_mail_target(db, account_id, target):
         "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' "
         "WHEN json_type(args,'$.calendar_reschedule_source') IS NOT NULL THEN 'calendar-reschedule' "
         "WHEN json_type(args,'$.calendar_reminder_source') IS NOT NULL THEN 'calendar-reminder' "
-        "WHEN json_type(args,'$.gmail_reminder_source') IS NOT NULL THEN 'gmail-reminder' END "
+        "WHEN json_type(args,'$.gmail_reminder_source') IS NOT NULL THEN 'gmail-reminder' "
+        "WHEN json_type(args,'$.calendar_cancel_source') IS NOT NULL THEN 'calendar-cancel' END "
         "FROM tasks WHERE id=? AND account_id=? AND kind='action'",
         (target, account_id),
     ).fetchone()
@@ -985,6 +990,10 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
         return None
     state = revision["state"]
     reason = revision.get("error") or ""
+    if reason.startswith("calendar-cancel-"):
+        if reason.endswith("-cancelled-for-review"):
+            return "I cancelled the pending removal before dispatch. Read Calendar again for a fresh exact review."
+        return "Check the saved event removal outcome. This correction didn't remove or restore anything."
     if reason.startswith("gmail-reminder-"):
         if reason.endswith("-cancelled-for-review"):
             return "I cancelled the pending local Gmail reminder before it was scheduled. Read the message again and tell me the new day and time."
@@ -1501,7 +1510,7 @@ def validate_replacement(revision, name, arguments):
     original = revision["original"]
     if any(
         key in original["args"]
-        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source", "gmail_reminder_source")
+        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source", "gmail_reminder_source", "calendar_cancel_source")
     ):
         return False  # Fresh exact receipt proof and review only, never a generic replacement.
     operation = original["args"]["name"]

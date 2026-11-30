@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surfaces: Miro and monday.com
+
+34 independent read families / 56 read operations / 35 directory surfaces including the Google action family. [Miro](miro-exact-board-metadata.md) uses its independently granted exact current user/team and owned board metadata; [monday.com](monday-exact-board-metadata.md) uses independent trusted expiring scope provenance with exact closed GraphQL read queries and current actor/account/sole-owner private board metadata. Both fixture-verified actual disposable HTTP and browser, temporary narrow fields only. No board content, membership payloads, mutation, live enrollment or current account claim.
+
 ### Newest scoped surface: Calendly
 
 32 independent read families / 54 read operations / 33 supported scoped directory surfaces including the Google action family. [Calendly](calendly-exact-event-type-metadata.md) independently fixture-verifies exact current OAuth identity and one admitted owned solo event type, temporary narrow metadata only. No scheduling, invitee data, search, write, or live consent claim.

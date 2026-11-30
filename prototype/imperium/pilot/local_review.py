@@ -20,11 +20,15 @@ from .store import Store, _action_digest, encode
 REVIEW_OPERATIONS = (
     frozenset(CAPABILITIES)
     | READ_OPERATIONS
-    | {"reminder.create", "tasks.task.create", "microsoft.todo.task.create"}
+    | {"reminder.create", "tasks.task.create", "microsoft.todo.task.create", "calendar.cancel"}
 )
 
 
 def _read_binding_current(session, args):
+    if args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args:
+        from .studio_calendar_cancel import available, binding_current
+
+        return available(session) and binding_current(session.pilot,session.account_id,args)
     if "gmail_reminder_source" in args:
         from .gmail_followup_reminder import available
 
@@ -226,6 +230,7 @@ def _row(session, db, action_id, *, require_turn):
             )
             or (task["state"] != "verified" and not session.store.calendar_reminder_source_current(db, session.account_id, action_id, args))
             or (task["state"] != "verified" and not session.store.gmail_reminder_source_current(db, session.account_id, action_id, args))
+            or not session.store.calendar_cancel_source_current(db,session.account_id,action_id,args,require_fresh=require_turn)
             or not session.store.calendar_reschedule_source_current(
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )

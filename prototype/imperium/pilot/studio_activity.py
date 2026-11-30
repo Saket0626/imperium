@@ -208,6 +208,10 @@ def detail(session, action_id, scope):
             args = task["args"]
 
             def connection_current():
+                if args["name"]=="calendar.cancel":
+                    from .studio_calendar_cancel import binding_current
+
+                    return binding_current(session.pilot,session.account_id,args)
                 if args["name"] == "microsoft.todo.task.create":
                     from .studio_todo_create import binding_current
 
@@ -296,6 +300,11 @@ def detail(session, action_id, scope):
                 **({"provider_reference": provider_reference} if provider_reference is not None else {}),
                 **({"receipt_content_erased": True} if receipt_content_erased else {}),
             }
+            if args["name"]=="calendar.cancel" and task["state"]=="uncertain":
+                from .studio_calendar_cancel import recovery_available
+
+                if recovery_available(session.pilot,db,session.account_id,action_id,task["action_digest"]):
+                    value["calendar_cancel_recheck_available"]=True
             if args["name"] == "calendar.create" and task["state"] == "uncertain":
                 from .studio_calendar_recheck import eligible
 

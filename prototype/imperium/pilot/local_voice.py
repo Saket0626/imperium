@@ -201,7 +201,7 @@ class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
     def __init__(
-        self, pilot, account_id, *, lifetime=900, carrier_live=None, browser_live=None, studio_origin=False
+        self, pilot, account_id, *, lifetime=900, carrier_live=None, browser_live=None, studio_origin=False, owner_studio_role=None
     ):
         if type(lifetime) is not int or not 1 <= lifetime <= 1800:
             raise ValueError("local-voice-lifetime")
@@ -267,11 +267,28 @@ class LocalVoiceSession:
             raise ValueError("local-voice-owner-route-not-verified")
         if studio_origin is True and (carrier_live is not None or not callable(browser_live)):
             raise ValueError("studio-origin-requires-authenticated-browser")
+        self.owner_studio_role_claimed = owner_studio_role is not None
+        if owner_studio_role is not None:
+            from .studio_owner_role import OwnerStudioRole
+
+            if (
+                not isinstance(owner_studio_role, OwnerStudioRole)
+                or studio_origin is not True
+                or self.crew_profile
+                or not owner_studio_role.current(self.store, account_id)
+            ):
+                raise ValueError("owner-studio-role-requires-authenticated-browser")
         self.epoch = account["epoch"]
         self.started_at = self.store.clock()
         self.expires = self.started_at + lifetime
         with self.store.db() as db:
             db.executescript(SCHEMA)
+            if owner_studio_role is not None:
+                from .studio_owner_role import SCHEMA as OWNER_ROLE_SCHEMA
+
+                db.executescript(OWNER_ROLE_SCHEMA)
+                db.execute("BEGIN IMMEDIATE")
+                owner_studio_role.retire_prior(db, self, self.store.clock())
             db.execute(
                 "UPDATE local_voice_turns SET reply=NULL,state='interrupted' WHERE state IN ('ready','generating') "
                 "AND session_id IN (SELECT id FROM local_voice_sessions WHERE expires<=?)",
@@ -292,6 +309,8 @@ class LocalVoiceSession:
                 from .offline_owner import mark_session
 
                 mark_session(self.pilot, db, self.id, account_id, self.epoch)
+            if owner_studio_role is not None:
+                owner_studio_role.bind(db, self)
 
     def _valid(self, db=None, *, require_transport=True):
         return self._active_session(db, require_transport=require_transport) is not None
@@ -840,6 +859,7 @@ class LocalVoiceSession:
                         from .studio_gmail_reply import recognizes as gmail_reply_form
                         from .studio_combined_day_plan import recognizes as day_plan_request
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
+                        from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
                         from .studio_calendar_reminder import recognizes as selected_reminder
                         from .gmail_followup_reminder import recognizes as gmail_reminder_request, answer_lane as gmail_reminder_answer, answer_candidate as gmail_reminder_time
                         from .calendar_offer_conversation import (
@@ -888,6 +908,8 @@ class LocalVoiceSession:
                             or gmail_reply_form(text)
                             or day_plan_request(text)
                             or selected_reschedule(text)
+                            or selected_cancel(text)
+                            or cancel_check(text)
                             or selected_reminder(text)
                             or gmail_reminder_request(text)
                             or (self.local_review_enabled and self._carrier_live is None and gmail_reminder_time(text) and gmail_reminder_answer(db, self.account_id, self.event_id, current_normal=False))
@@ -2419,6 +2441,7 @@ class BrowserVoiceLab:
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
+            "/calendar-cancel-panel.js": ("calendar-cancel-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-offer-panel.js": ("calendar-offer-panel.js", "text/javascript; charset=utf-8"),
             "/gmail-reply-panel.js": ("gmail-reply-panel.js", "text/javascript; charset=utf-8"),
             "/speech-boundary-refinements.js": (
@@ -2515,6 +2538,7 @@ class BrowserVoiceLab:
 
         session, acquired = None, False
         profile_lock = None
+        owner_studio_role = None
         draft_scope = None
         owns_session = False
         send_lock = threading.Lock()
@@ -4031,6 +4055,14 @@ class BrowserVoiceLab:
                     connection.close(1013, "Crew profile occupied")
                     return
                 recover_home_link(self.pilot.store, local_account=self.account_id)
+            elif studio:
+                from .studio_owner_role import OwnerStudioRole
+
+                owner_studio_role = OwnerStudioRole(self.pilot.store, self.account_id)
+                profile_lock = owner_studio_role
+                if not owner_studio_role.claim():
+                    connection.close(1013, "Owner Studio occupied")
+                    return
             self._launch_claimed = True
             session = LocalVoiceSession(
                 self.pilot,
@@ -4038,6 +4070,7 @@ class BrowserVoiceLab:
                 lifetime=self.lifetime,
                 browser_live=lambda: connection.state is State.OPEN,
                 studio_origin=studio,
+                owner_studio_role=owner_studio_role,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
             session.studio_presentation_enabled = bool(studio and not session.crew_profile)
@@ -6755,6 +6788,11 @@ class BrowserVoiceLab:
                                         reminder_view = reminder_preview(session, scope, generation, action_id)
                                         if reminder_view is not None:
                                             detail["calendar_reminder"] = reminder_view | {"generation": generation}
+                                        from .studio_calendar_cancel import preview as cancel_preview
+
+                                        cancel_view=cancel_preview(session,scope,generation,action_id)
+                                        if cancel_view is not None:
+                                            detail["calendar_cancel"]=cancel_view | {"generation":generation}
                             if current_detail and detail and reschedule_broker is not None:
                                 with work_lock, session.lock:
                                     correction_idle = not (

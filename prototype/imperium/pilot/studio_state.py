@@ -264,6 +264,11 @@ def snapshot(session, *, external_execution=False):
         )
         for task in tasks:
             operation = task["operation"]
+            if operation=="calendar.cancel":
+                from .studio_calendar_cancel import grant_ready
+
+                task["details_available"]=bool(task["details_available"] and external_execution and visibility=="normal" and grant_ready(session.pilot,session.account_id))
+                continue
             if operation == "microsoft.todo.task.create":
                 task["details_available"] = bool(task["details_available"] and todo_connected)
                 continue
@@ -363,8 +368,10 @@ def snapshot(session, *, external_execution=False):
             ):
                 return None
             from .studio_conversation_lanes import badge
+            from .studio_owner_role import prior_session_wait_seconds
 
             status["lane_badge"] = badge(session, db, context_generation)
+            status["prior_session_wait_seconds"] = prior_session_wait_seconds(db, session, session.store.clock())
         return status
     except (ProviderError, sqlite3.Error, ValueError, KeyError, OSError):
         return None

@@ -199,7 +199,7 @@ def google_write_issuing(task):
         except ValueError:
             return False
     name = args.get("name") if isinstance(args, dict) else None
-    return isinstance(name, str) and name in _GOOGLE_WRITES
+    return isinstance(name, str) and (name in _GOOGLE_WRITES or name=="calendar.cancel")
 
 
 def google_write_rate_limited(task):

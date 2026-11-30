@@ -35,6 +35,8 @@ from .read_providers import (
     HUBSPOT,
     JIRA,
     CALENDLY,
+    MIRO,
+    MONDAY,
 )
 from .studio_connections import _current
 
@@ -67,6 +69,8 @@ SUPPORTED = frozenset(
         HUBSPOT.namespace,
         JIRA.namespace,
         CALENDLY.namespace,
+        MIRO.namespace,
+        MONDAY.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -536,6 +540,20 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == MONDAY.namespace:
+        from .monday_provider import BOARD_GET
+
+        return (MONDAY, "Board", tuple(
+            (target, ((BOARD_GET, "Prepare board metadata", f'Read monday.com metadata for board ID "{target}"'),))
+            for target in grant.targets
+        ))
+    if namespace == MIRO.namespace:
+        from .miro_provider import BOARD_GET
+
+        return (MIRO, "Board", tuple(
+            (target, ((BOARD_GET, "Prepare board metadata", f'Read Miro metadata for board ID "{target}"'),))
+            for target in grant.targets
+        ))
     if namespace == CALENDLY.namespace:
         from .calendly_provider import EVENT_TYPE_GET
 

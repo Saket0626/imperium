@@ -1,8 +1,14 @@
 # Use VANCE now — owner pilot
 
+### Rejoin after a local interruption and new board metadata
+
+- Standard normal or Offline Studio now recovers positively marked abandoned local sessions after an actual application crash, without displacing a live owner session. An older unmarked session might display an explicit wait explanation. Crew priority mute still requires manual resume.
+- Miro and monday.com Requirements describe exact independently reviewed board metadata contracts; eligible independent app, owner consent and grant remain prerequisites.
+- Calendar destructive removal is **not enabled in normal production**; the verified disposable fixture tests explicit selection, removal checkbox and separate review, one conditional DELETE, exact readback and no duplicate on ambiguous response.
+
 ### Hear the alternate voice in three contexts
 
-Open the local **VANCE Voice Lab 02** page in `C:/Users/Aarav/V.A.N.C.E/VANCE Voice Lab 02`. Nine actual samples compare the same scheduling, correction and quiet-company phrases across three independently generated voices. Each context supports Play, direct WAV fallback and a temporary preference. Reveal voices only when ready; nothing changes your saved voice.
+Open Start Menu **VANCE - Voice Lab 02** (installed and target verified), or the local page in `C:/Users/Aarav/V.A.N.C.E/VANCE Voice Lab 02`. Start Menu **VANCE - Product Showcase** opens the updated actual screenshot/audio overview. Both shortcuts point to the real local files. Nine actual samples compare the same scheduling, correction and quiet-company phrases across three independently generated voices. Each context supports Play, direct WAV fallback and a temporary preference. Reveal voices only when ready; nothing changes your saved voice.
 
 ### Follow-ups, offline handoff and setup
 

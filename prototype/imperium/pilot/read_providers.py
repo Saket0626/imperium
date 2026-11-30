@@ -625,6 +625,22 @@ CALENDLY = ReadProvider(
     ("calendly", "calendly-read"), ("calendly:%", "calendly-read:%"), "calendly_plan",
     ("subject", "organization_id", "client_id"), metadata_retention="transient-only",
 )
+MIRO = ReadProvider(
+    "miro-read", "miro", "miro", "miro",
+    "miro_provider", "MiroConnector", "miro_connection", "MiroConnectionStore",
+    frozenset({"miro.board.get"}), (("miro", "Miro"),),
+    "Connected Miro account", ("miro account",), "miro", "miro_subject",
+    ("miro", "miro-read"), ("miro:%", "miro-read:%"), "miro_plan",
+    ("subject", "team_id"), metadata_retention="transient-only",
+)
+MONDAY = ReadProvider(
+    "monday-read", "monday", "monday", "monday",
+    "monday_provider", "MondayConnector", "monday_connection", "MondayConnectionStore",
+    frozenset({"monday.board.get"}), (("monday", "monday.com"),),
+    "Connected monday.com account", ("monday.com account", "monday account"), "monday", "monday_subject",
+    ("monday", "monday-read"), ("monday:%", "monday-read:%"), "monday_plan",
+    ("subject", "monday_account_id"), metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -658,6 +674,8 @@ READ_PROVIDERS = (
     HUBSPOT,
     JIRA,
     CALENDLY,
+    MIRO,
+    MONDAY,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

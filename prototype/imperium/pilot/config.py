@@ -45,6 +45,8 @@ from .read_providers import (
     HUBSPOT,
     JIRA,
     CALENDLY,
+    MIRO,
+    MONDAY,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -503,6 +505,40 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == MIRO:
+        from .miro_provider import subject_id
+
+        try:
+            subject_id(profile.get("expected_subject"))
+            subject_id(profile.get("expected_team_id"))
+        except ProviderError:
+            raise ValueError(error) from None
+        if (profile.get("account_context") != "expiring-user-oauth"
+            or not re.fullmatch(r"VANCE_MIRO_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in (
+                "access_token", "refresh_token", "token", "client_secret", "encryption_key", "personal_access_token",
+            ))
+            or any(name != spec.config_key and type(peer) is dict
+                   and type(peer.get("encryption_key_env")) is str
+                   and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
+            raise ValueError(error)
+    if spec == MONDAY:
+        from .monday_provider import subject_id
+
+        try:
+            subject_id(profile.get("expected_subject"))
+            subject_id(profile.get("expected_monday_account_id"))
+        except ProviderError:
+            raise ValueError(error) from None
+        if (profile.get("account_context") != "oauth-2.1"
+            or not re.fullmatch(r"VANCE_MONDAY_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in (
+                "access_token", "refresh_token", "token", "client_secret", "encryption_key", "personal_access_token", "api_token",
+            ))
+            or any(name != spec.config_key and type(peer) is dict
+                   and type(peer.get("encryption_key_env")) is str
+                   and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
+            raise ValueError(error)
     if "rbm" in config:
         raise ValueError(spec.error_prefix + "-rbm-profile-not-supported")
     return {name: capabilities[name] for name in operations}
@@ -637,7 +673,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -680,6 +716,14 @@ def _build_independent_read_services(config, store, spec):
             for attr, field in (("subject", "expected_subject"), ("organization_id", "expected_organization_id"),
                                 ("client_id", "client_id"))):
             raise ValueError("calendly-configured-identity-mismatch")
+        if spec == MIRO and any(getattr(grant, attr) != config[spec.config_key][field]
+            for attr, field in (("subject", "expected_subject"), ("team_id", "expected_team_id"),
+                                ("grant_context", "account_context"))):
+            raise ValueError("miro-configured-identity-mismatch")
+        if spec == MONDAY and any(getattr(grant, attr) != config[spec.config_key][field]
+            for attr, field in (("subject", "expected_subject"), ("monday_account_id", "expected_monday_account_id"),
+                                ("grant_context", "account_context"))):
+            raise ValueError("monday-configured-identity-mismatch")
         return connector_class(
             account_id,
             *(getattr(grant, field) for field in spec.connector_identity_fields),

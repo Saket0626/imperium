@@ -567,6 +567,10 @@ def default_catalog(
     include_jira=False,
     calendly_enabled=False,
     include_calendly=False,
+    miro_enabled=False,
+    include_miro=False,
+    monday_enabled=False,
+    include_monday=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2169,5 +2173,39 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Calendly own solo event type metadata; temporary display only.", True),
             ("metadata for event type id", "event type metadata", "event type"),
             implementation="pilot" if calendly_enabled is True else "candidate",
+        ))
+    if miro_enabled is True or include_miro is True:
+        from .miro_provider import CAPABILITIES as MIRO_CAPABILITIES, BOARD_GET
+
+        app = AppContract("miro", "miro", "Miro", ("miro",))
+        apps = (*apps, app)
+        fields = (
+            "board_id", "board", "account_id", "miro_subject", "team_id",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content",
+            "identity_before", "identity_after", "board_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            BOARD_GET, app, MIRO_CAPABILITIES[BOARD_GET],
+            ReceiptContract(fields, "Exact reviewed Miro own board metadata; temporary display only.", True),
+            ("metadata for board id", "board metadata", "board"),
+            implementation="pilot" if miro_enabled is True else "candidate",
+        ))
+    if monday_enabled is True or include_monday is True:
+        from .monday_provider import CAPABILITIES as MONDAY_CAPABILITIES, BOARD_GET
+
+        app = AppContract("monday", "monday", "monday.com", ("monday.com", "monday"))
+        apps = (*apps, app)
+        fields = (
+            "board_id", "board", "account_id", "monday_subject", "monday_account_id",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content",
+            "identity_before", "identity_after", "board_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            BOARD_GET, app, MONDAY_CAPABILITIES[BOARD_GET],
+            ReceiptContract(fields, "Exact reviewed monday.com own active private board metadata; temporary display only.", True),
+            ("metadata for board id", "board metadata", "board"),
+            implementation="pilot" if monday_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

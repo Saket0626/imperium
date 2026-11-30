@@ -158,13 +158,17 @@ try {
     if ($vanceJiraConfigured -and ($vanceConfig['jira']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['jira']['account_context'] -cne 'site-restricted')) { throw 'Jira transient-only runtime required' }
     $vanceCalendlyConfigured = -not $Offline -and $vanceConfig['calendly'] -is [Collections.IDictionary] -and $vanceConfig['calendly']['enabled'] -eq $true
     if ($vanceCalendlyConfigured -and ($vanceConfig['calendly']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['calendly']['account_context'] -cne 'scoped-oauth')) { throw 'Calendly transient-only runtime required' }
+    $vanceMiroConfigured = -not $Offline -and $vanceConfig['miro'] -is [Collections.IDictionary] -and $vanceConfig['miro']['enabled'] -eq $true
+    if ($vanceMiroConfigured -and ($vanceConfig['miro']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['miro']['account_context'] -cne 'expiring-user-oauth')) { throw 'Miro transient-only runtime required' }
+    $vanceMondayConfigured = -not $Offline -and $vanceConfig['monday'] -is [Collections.IDictionary] -and $vanceConfig['monday']['enabled'] -eq $true
+    if ($vanceMondayConfigured -and ($vanceConfig['monday']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['monday']['account_context'] -cne 'oauth-2.1')) { throw 'Monday transient-only runtime required' }
     $vanceTeamsConfigured = -not $Offline -and $vanceConfig['microsoft_teams'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_teams']['enabled'] -eq $true
     if ($vanceTeamsConfigured -and $vanceConfig['microsoft_teams']['metadata_retention'] -cne 'transient-only') { throw 'Microsoft Teams transient-only runtime required' }
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceAirtableConfigured -and -not $vanceTodoistConfigured -and -not $vanceFigmaConfigured -and -not $vanceZoomConfigured -and -not $vanceHubSpotConfigured -and -not $vanceJiraConfigured -and -not $vanceCalendlyConfigured -and -not $vanceChatConfigured -and -not $vanceTodoCreateConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceAirtableConfigured -or $vanceTodoistConfigured -or $vanceFigmaConfigured -or $vanceZoomConfigured -or $vanceHubSpotConfigured -or $vanceJiraConfigured -or $vanceCalendlyConfigured -or $vanceChatConfigured -or $vanceTodoCreateConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceAirtableConfigured -and -not $vanceTodoistConfigured -and -not $vanceFigmaConfigured -and -not $vanceZoomConfigured -and -not $vanceHubSpotConfigured -and -not $vanceJiraConfigured -and -not $vanceCalendlyConfigured -and -not $vanceMiroConfigured -and -not $vanceMondayConfigured -and -not $vanceChatConfigured -and -not $vanceTodoCreateConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceAirtableConfigured -or $vanceTodoistConfigured -or $vanceFigmaConfigured -or $vanceZoomConfigured -or $vanceHubSpotConfigured -or $vanceJiraConfigured -or $vanceCalendlyConfigured -or $vanceMiroConfigured -or $vanceMondayConfigured -or $vanceChatConfigured -or $vanceTodoCreateConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -383,6 +387,20 @@ try {
         $vanceProviderKeys[$vanceCalendlyEnv] = Get-VanceProviderSecret $vanceCalendlyEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceCalendlyEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Calendly read key required' }
     }
+    if ($vanceMiroConfigured) {
+        $vanceMiroEnv = $vanceConfig['miro']['encryption_key_env']
+        if ($vanceMiroEnv -cnotmatch '^VANCE_MIRO_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Miro key reference' }
+        $vanceFailure='existing-protected-miro-key-unavailable'
+        $vanceProviderKeys[$vanceMiroEnv] = Get-VanceProviderSecret $vanceMiroEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceMiroEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Miro read key required' }
+    }
+    if ($vanceMondayConfigured) {
+        $vanceMondayEnv = $vanceConfig['monday']['encryption_key_env']
+        if ($vanceMondayEnv -cnotmatch '^VANCE_MONDAY_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Monday key reference' }
+        $vanceFailure='existing-protected-monday-key-unavailable'
+        $vanceProviderKeys[$vanceMondayEnv] = Get-VanceProviderSecret $vanceMondayEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceMondayEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Monday read key required' }
+    }
     if ($vanceTeamsConfigured) {
         $vanceTeamsEnv = $vanceConfig['microsoft_teams']['encryption_key_env']
         if ($vanceTeamsEnv -cnotmatch '^VANCE_MICROSOFT_TEAMS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Microsoft Teams key reference' }
@@ -591,6 +609,46 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Calendly key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceMiroConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'miro-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceMiroEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceMiroEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Miro key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceMondayConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'monday-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceMondayEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceMondayEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Monday key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

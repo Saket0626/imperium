@@ -8,6 +8,7 @@
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
   <script src="/calendar-entry.js" defer></script>
+  <script src="/calendar-cancel-panel.js" defer></script>
   <script src="/conversation-activity-panel.js" defer></script>
   <script src="/recent-dialogue-panel.js" defer></script>
   <script src="/conversation-focus-panel.js" defer></script>
@@ -225,6 +226,7 @@
           <section class="side-panel" aria-labelledby="studio-account-heading">
             <div class="side-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="studio-account-heading">Your session</h2></div><button id="studio-refresh" class="text-button" type="button" disabled>Refresh</button></div>
             <p id="studio-account-note" class="note" role="status">Waiting for account details.</p>
+            <p id="studio-prior-session-wait" class="note" role="status" hidden></p>
             <dl class="state-list"><div><dt>Profile</dt><dd id="studio-profile">Unavailable</dd></div><div><dt>Time zone</dt><dd id="studio-zone">Unavailable</dd></div><div><dt>Messaging</dt><dd id="studio-channel">Unavailable</dd></div></dl>
             <p id="studio-connection-note" class="note"></p>
             <p id="studio-execution" class="note">Action availability depends on the authenticated session.</p>
@@ -311,6 +313,7 @@
               <p class="note">Create one personal event with an exact title and checked local times. No guests or invitations.</p>
               <p id="studio-calendar-entry-status" class="note" role="status"></p>
               <section id="studio-calendar-entry-panel" class="reminder-entry-panel calendar-entry-panel" aria-label="New Calendar event exact form" hidden></section>
+              <section id="studio-calendar-cancel-panel" class="reminder-entry-panel calendar-entry-panel" aria-label="Remove selected Calendar event" hidden></section>
             </section>
             <section id="studio-tasks-create-control" class="lead-queue-control" hidden aria-labelledby="studio-tasks-create-heading">
               <div class="side-heading"><div><p class="eyebrow">REVIEWED WORK</p><h3 id="studio-tasks-create-heading">Google Tasks · create</h3></div><button id="studio-tasks-create-open" type="button" aria-expanded="false" aria-controls="studio-tasks-create-entry-panel" disabled>New Google task</button></div>

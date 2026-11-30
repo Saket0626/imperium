@@ -301,6 +301,8 @@ def source_current(db, owner, event_id, name, args, metadata, now, *, require_fr
 
 
 def conflict(db, owner, args, metadata, *, exclude=None):
+    if db.execute("SELECT 1 FROM tasks WHERE account_id=? AND kind='action' AND json_extract(args,'$.name')='calendar.cancel' AND json_extract(args,'$.arguments.event_id')=? AND (? IS NULL OR id!=?) AND state IN ('proposed','waiting','running','uncertain','verified') LIMIT 1",(owner,args["event_id"],exclude,exclude)).fetchone():
+        return True
     # Do not supersede another approved or uncertain operation. A newer verified
     # event update makes this historical selection stale; read again.
     return (

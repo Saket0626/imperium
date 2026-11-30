@@ -58,6 +58,8 @@ CATALOG_FLAGS = {
     "hubspot-read": "hubspot",
     "jira-read": "jira",
     "calendly-read": "calendly",
+    "miro-read": "miro",
+    "monday-read": "monday",
 }
 
 

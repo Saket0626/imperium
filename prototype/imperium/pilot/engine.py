@@ -93,6 +93,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "hubspot.company.get",
         "jira.issue.get",
         "calendly.event_type.get",
+        "miro.board.get",
+        "monday.board.get",
         "zoom.meetings.list",
     }
 )
@@ -275,6 +277,12 @@ class Pilot:
         calendly_manager=None,
         calendly_connector=None,
         calendly_capabilities=None,
+        miro_manager=None,
+        miro_connector=None,
+        miro_capabilities=None,
+        monday_manager=None,
+        monday_connector=None,
+        monday_capabilities=None,
         zoom_manager=None,
         zoom_connector=None,
         zoom_capabilities=None,
@@ -372,6 +380,10 @@ class Pilot:
         self.jira_capabilities = dict(jira_capabilities or {})
         self.calendly_manager, self.calendly_connector = calendly_manager, calendly_connector
         self.calendly_capabilities = dict(calendly_capabilities or {})
+        self.miro_manager, self.miro_connector = miro_manager, miro_connector
+        self.miro_capabilities = dict(miro_capabilities or {})
+        self.monday_manager, self.monday_connector = monday_manager, monday_connector
+        self.monday_capabilities = dict(monday_capabilities or {})
         self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
         self.zoom_capabilities = dict(zoom_capabilities or {})
         self.owner_offline = owner_offline is True
@@ -1090,6 +1102,10 @@ class Pilot:
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
+
+        if selected_cancel(text) or cancel_check(text):
+            return self._reply(task,"Use the exact selected event in normal connected Studio. Nothing was removed or retried.")
         from .gmail_followup_reminder import recognizes as gmail_reminder_request
 
         if gmail_reminder_request(text):
@@ -1832,6 +1848,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args:
+            from .studio_calendar_cancel import binding_current
+
+            if not binding_current(self,task["account_id"],args):
+                return False
         if "gmail_reminder_source" in args:
             from .gmail_followup_reminder import grant_ready as reminder_grant_ready
 
@@ -1918,6 +1939,12 @@ class Pilot:
         validate_dispatch(self.store, task)
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
+        if name == "calendar.cancel":
+            from .studio_calendar_cancel import execute
+
+            if transient is not None:
+                raise ProviderError("calendar-cancellation-review-required")
+            return execute(self,task)
         if name == "microsoft.todo.task.create":
             from .studio_todo_create import execute
 
@@ -2675,7 +2702,7 @@ class Pilot:
             elif (
                 failure.code == "calendar-version-changed"
                 and task["kind"] == "action"
-                and task["args"]["name"] == "calendar.update"
+                and task["args"]["name"] in {"calendar.update","calendar.cancel"}
             ):
                 message = render_event(
                     "calendar_review_stale", preferences=self.store.account(task["account_id"])["preferences"]

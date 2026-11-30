@@ -363,6 +363,14 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or closing:
             timings["suppress_work_progress"] = True
+    from .studio_calendar_cancel import recognizes as selected_cancel, respond_exact as respond_cancel, recognizes_recheck as cancel_check, respond_recheck as respond_cancel_check
+
+    if selected_cancel(text) or cancel_check(text):
+        if not local_review or local_session is None:
+            return "Use the exact selected event in normal connected Studio. Nothing was removed or retried.",None
+        if cancel_check(text):
+            return respond_cancel_check(local_session,text,current,timings=timings)
+        return respond_cancel(local_session,account,text,event_id,current,timings=timings)
     from .gmail_followup_reminder import recognizes as gmail_reminder_request, respond as respond_gmail_reminder, answer_candidate as gmail_reminder_time
 
     if gmail_reminder_request(text) or (local_review and local_session is not None and gmail_reminder_time(text)):

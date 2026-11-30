@@ -1550,6 +1550,14 @@ window.VanceStudio?.setCalendarEntry?.(value=>{
   else if(Object.keys(form).sort().join(',')!=='end,event_digest,event_id,source_action_id,source_digest,start,timezone'||!studioReviewHex(form.source_action_id,32)||!studioReviewHex(form.source_digest,64)||!studioReviewHex(form.event_digest,64)||typeof form.event_id!=='string'||!/^[A-Za-z0-9_-]{1,1024}$/.test(form.event_id))return false;
   submitText(command);return true;
 });
+window.VanceStudio?.setCalendarCancellation?.((command,selection)=>{
+  const b=calendarEntryBinding(),prefix='Cancel selected Calendar event from exact form ',check='Check Calendar cancellation outcome ';
+  if(!b||!selection||b.scope!==selection.scope||b.generation!==selection.generation||!crewContactCurrent()||typeof command!=='string'||command.length>1800||el('text').value!==''||el('send').disabled)return false;
+  if(command.startsWith(check)){if(command.slice(check.length)!==selection.action_id||!studioReviewHex(selection.action_id,32)||!studioReviewHex(selection.digest,64))return false;}
+  else{if(!command.startsWith(prefix))return false;let f;try{f=JSON.parse(command.slice(prefix.length));}catch{return false;}
+    if(!f||Object.keys(f).sort().join(',')!=='confirmed_removal,event_digest,event_id,source_action_id,source_digest'||f.confirmed_removal!==true||f.source_action_id!==selection.view?.source_action_id||f.source_digest!==selection.view?.source_digest||f.event_id!==selection.event?.event_id||f.event_digest!==selection.event?.event_digest)return false;}
+  submitText(command);return true;
+});
 function calendarOutcomeBinding(){const b=calendarEntryBinding();return b?{scope:b.scope,generation:b.generation}:null;}
 window.VanceStudio?.setCalendarOutcomeCheck?.(value=>{
   const b=calendarOutcomeBinding();
@@ -1574,7 +1582,7 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   if(value.operation==='confirm')window.VanceStudio?.clearTransientRead?.();
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
-const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read','jira-read','calendly-read']);
+const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read','jira-read','calendly-read','miro-read','monday-read']);
 function readTargetBinding(){
   if(!studioReadConnectionControls||studioOwnerOffline||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};
@@ -2470,7 +2478,7 @@ ws.onmessage=({data})=>{
     if(/^company erase[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();}
     if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear|erase)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
     if(/^(priority mute|human channel)[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();suspendSpeech();}
-    generation=value.generation;retireHiddenTasksDraftFollowup(value);confirmWordGameStop(generation);studioActionId=null;studioActionReview=null;studioMessage({type:'turn',generation});heard=0;reply='';presentedReply=null;pending=true;pendingReplyFrame(value,'preparing');currentDialogueOwnerLine={line:entry('You',window.VanceReminderEntryPanel?.ownerLabel(value.text)||window.VanceCalendarEntryPanel?.ownerLabel(value.text)||window.VanceGmailReply?.ownerLabel(value.text)||window.VanceCalendarOffer?.ownerLabel(value.text)||value.text),generation,scope:companyScope,request:value.request??null};el('partial').textContent='';
+    generation=value.generation;retireHiddenTasksDraftFollowup(value);confirmWordGameStop(generation);studioActionId=null;studioActionReview=null;studioMessage({type:'turn',generation});heard=0;reply='';presentedReply=null;pending=true;pendingReplyFrame(value,'preparing');currentDialogueOwnerLine={line:entry('You',window.VanceCalendarCancel?.ownerLabel(value.text)||window.VanceReminderEntryPanel?.ownerLabel(value.text)||window.VanceCalendarEntryPanel?.ownerLabel(value.text)||window.VanceGmailReply?.ownerLabel(value.text)||window.VanceCalendarOffer?.ownerLabel(value.text)||value.text),generation,scope:companyScope,request:value.request??null};el('partial').textContent='';
     endSpeech=endSpeech||performance.now();sample=newSample(generation);samples.push(sample);if(samples.length>100)samples.shift();status(value.replayed===true?'Repeating your last reply…':'Thinking locally…');beginWatch();return;
   }
   if(value.type==='playback-pending'){
@@ -2530,7 +2538,7 @@ function retireSession(notify=false,message='Private session ended. Open a new p
   status(message);
 }
 function endPrivateSession(message){if(!closed){retireSession(false,message);ws.close();}}
-ws.onclose=()=>{retireSession();studioListenPanel?.clear();};
+ws.onclose=event=>{retireSession(false,event.code===1013&&event.reason==='Owner Studio occupied'?'Another owner Studio session is open. Close it before opening a new one. No work was changed.':undefined);studioListenPanel?.clear();};
 // Preserve internal line breaks and an unsent draft when the authenticated
 // transport cannot accept it. Enter is explicit keyboard submission on
 // desktop; touch Return, Shift+Enter and IME composition remain text input.
