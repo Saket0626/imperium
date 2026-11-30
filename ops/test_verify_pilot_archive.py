@@ -6,7 +6,9 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from verify_pilot_archive import archive_paths, extract, parity, _test_environment, fixture_summary
+from verify_pilot_archive import (archive_paths, extract, parity, _test_environment, fixture_summary,
+                                  failed_fixture_summary, prepare_windows_launcher_fixture)
+from types import SimpleNamespace
 
 
 class ArchiveAuditTests(unittest.TestCase):
@@ -54,6 +56,35 @@ class ArchiveAuditTests(unittest.TestCase):
         self.write(self.files | {"imperium/pilot/a.py": b"changed"})
         with self.assertRaisesRegex(ValueError, "byte-mismatch"):
             parity(self.source, self.wheel)
+
+    def test_failed_summary_never_treats_subtest_instances_as_distinct_passes(self):
+        summary = failed_fixture_summary("Ran 5 tests in 12.5s\nFAILED (failures=9, skipped=1)\n")
+        self.assertEqual(summary["tests"], 5)
+        self.assertEqual(summary["failure_instances"], 9)
+        self.assertNotIn("passed_tests", summary)
+        self.assertEqual(summary["skipped_tests"], 1)
+        self.assertIsNone(failed_fixture_summary("Ran 5 tests in 1s\nFAILED (unknown=2)\n"))
+
+    def test_launcher_fixture_copies_only_entry_and_path_only_dependency_pointer(self):
+        source, installed = self.root / "archive-source", self.root / "installed-venv"
+        source.mkdir()
+        (source / "prototype").mkdir()
+        (installed / "Scripts").mkdir(parents=True)
+        (installed / "Lib/site-packages").mkdir(parents=True)
+        exe = installed / "Scripts/python.exe"
+        exe.write_bytes(b"exact-synthetic-entry")
+        (installed / "pyvenv.cfg").write_text("home = fixture", encoding="utf8")
+        with patch("verify_pilot_archive.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="archive launcher interpreter and source verified\n")) as run:
+            result = prepare_windows_launcher_fixture(source, installed)
+        fixture = source / ".venv"
+        self.assertTrue(result["entry_point_byte_match"] and result["exact_archive_source_import"])
+        self.assertFalse(result["dependency_install"])
+        self.assertEqual((fixture / "Scripts/python.exe").read_bytes(), exe.read_bytes())
+        self.assertEqual((fixture / "Lib/site-packages/vance-archive-dependencies.pth").read_text().strip(),
+                         str((installed / "Lib/site-packages").resolve()))
+        self.assertEqual(run.call_args.kwargs["env"]["PYTHONPATH"], str(source / "prototype"))
+        with self.assertRaisesRegex(ValueError, "launcher-fixture-environment-unavailable"):
+            prepare_windows_launcher_fixture(source, installed)
 
     def test_archive_aliases_and_escape_rejected_before_any_extraction(self):
         archive_paths(["a/", "a/b.py", "b.py"])

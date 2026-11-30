@@ -12,7 +12,9 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
+import sys
 import subprocess
 import time
 from zipfile import ZipFile
@@ -63,6 +65,30 @@ def fixture_summary(log):
         return None
     return {"tests": count, "passed_tests": passed, "skipped_tests": skipped,
             "expected_failures": expected, "fixture_test_seconds": seconds}
+
+
+def failed_fixture_summary(log):
+    """Report actual failed-run aggregates without inventing a pass count.
+
+    unittest failure/error totals include subtest instances, so subtracting
+    them from testsRun is not a count of distinct successful test methods.
+    """
+    counts = re.findall(r"^Ran (\d+) tests? in (\d+(?:\.\d+)?)s$", log, flags=re.MULTILINE)
+    statuses = re.findall(r"^FAILED \(([^\r\n]+)\)$", log, flags=re.MULTILINE)
+    if len(counts) != 1 or len(statuses) != 1:
+        return None
+    categories = {}
+    keys = {"failures": "failure_instances", "errors": "error_instances", "skipped": "skipped_tests",
+            "expected failures": "expected_failures", "unexpected successes": "unexpected_successes"}
+    for field in statuses[0].split(", "):
+        match = re.fullmatch(r"([a-z ]+)=(\d+)", field)
+        if match is None or match[1] not in keys or match[1] in categories:
+            return None
+        categories[match[1]] = int(match[2])
+    if not any(categories.get(k, 0) for k in ("failures", "errors", "unexpected successes")):
+        return None
+    return {"tests": int(counts[0][0]), "fixture_test_seconds": float(counts[0][1]),
+            **{label: categories.get(key, 0) for key, label in keys.items()}}
 
 
 def archive_paths(names):
@@ -143,6 +169,50 @@ def _test_environment(wheel, source):
     return env
 
 
+_LAUNCHER_TESTS = {"test_pilot_windows_launcher", "test_pilot_provider_secrets"}
+
+
+def prepare_windows_launcher_fixture(source, installed_venv):
+    """Recreate only the archived launcher's expected interpreter entry point.
+
+    The package/archive source stays immutable. Use the already installed
+    dependency directory, not a copy of the working-tree source or credentials.
+    The standard archived launcher itself supplies archived prototype
+    PYTHONPATH to its real child. No change to production launcher or grants.
+    """
+    source = Path(source).resolve()
+    installed_venv = Path(installed_venv).resolve()
+    fixture = source / ".venv"
+    original_exe = installed_venv / "Scripts/python.exe"
+    original_cfg = installed_venv / "pyvenv.cfg"
+    dependencies = installed_venv / "Lib/site-packages"
+    if fixture.exists() or not original_exe.is_file() or not original_cfg.is_file() or not dependencies.is_dir():
+        raise ValueError("launcher-fixture-environment-unavailable")
+    (fixture / "Scripts").mkdir(parents=True)
+    site_packages = fixture / "Lib/site-packages"
+    site_packages.mkdir(parents=True)
+    executable = fixture / "Scripts/python.exe"
+    shutil.copyfile(original_exe, executable)
+    shutil.copyfile(original_cfg, fixture / "pyvenv.cfg")
+    # A path-only .pth points at the installed dependencies, not executable
+    # code or any private provider configuration.
+    (site_packages / "vance-archive-dependencies.pth").write_text(str(dependencies) + "\n", encoding="utf8")
+    env = _test_environment(source / "prototype", source)
+    env["PYTHONPATH"] = str(source / "prototype")
+    check = (
+        "import os, sys, pathlib, cryptography.fernet, requests; import imperium.pilot.engine as e; "
+        "assert pathlib.Path(sys.prefix).resolve()==pathlib.Path(sys.argv[1]).resolve(); "
+        "assert pathlib.Path(e.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[2]).resolve()); "
+        "print('archive launcher interpreter and source verified')"
+    )
+    proved = subprocess.run([str(executable), "-c", check, str(fixture), str(source / "prototype")],
+                            cwd=source, env=env, capture_output=True, text=True, timeout=30, check=False)
+    if proved.returncode != 0 or proved.stdout.strip() != "archive launcher interpreter and source verified":
+        raise RuntimeError("archive-launcher-interpreter-proof-failed")
+    return {"prepared": True, "entry_point_byte_match": executable.read_bytes() == original_exe.read_bytes(),
+            "exact_archive_source_import": True, "dependency_install": False}
+
+
 def verify(revision, output, tests, *, verbose=False):
     if not _REVISION.fullmatch(revision) or not tests or any(not _MODULE.fullmatch(test) for test in tests):
         raise ValueError("exact-revision-and-fixture-modules-required")
@@ -187,6 +257,11 @@ def verify(revision, output, tests, *, verbose=False):
         wheel = packed[0]
         report.update(wheel_bytes=wheel.stat().st_size, wheel_sha256=sha256(wheel.read_bytes()).hexdigest(),
                       runtime_byte_matches=parity(source, wheel))
+        if sys.platform == "win32" and _LAUNCHER_TESTS.intersection(tests):
+            report["launcher_fixture_environment"] = prepare_windows_launcher_fixture(source, ROOT / ".venv")
+            if not report["launcher_fixture_environment"]["entry_point_byte_match"]:
+                raise RuntimeError("archive-launcher-interpreter-byte-mismatch")
+            record()
         env = _test_environment(wheel, source)
         # Import verify before unittest in the same interpreter which will run
         # fixtures. A path leak from the current mutable checkout fails closed.
@@ -205,6 +280,10 @@ def verify(revision, output, tests, *, verbose=False):
         report.update(fixture_exit=code, fixture_wall_seconds=elapsed, exact_wheel_import=exact_import)
         if summary is not None:
             report.update(summary)
+        elif code != 0:
+            failure_summary = failed_fixture_summary(log)
+            if failure_summary is not None:
+                report.update(failure_summary)
         report["complete"] = bool(code == 0 and exact_import and summary is not None)
         if not report["complete"]:
             raise RuntimeError("archive-fixture-suite-failed")
