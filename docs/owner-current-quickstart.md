@@ -1,5 +1,13 @@
 # Use VANCE now — owner pilot
 
+### Talk to the experimental alternate voice now
+
+1. Close standard VANCE Studio first. If you independently have the warm model running, use the existing **VANCE - Stop warm local model** shortcut before trying this experiment.
+2. Open Start Menu **VANCE Studio - Experimental alternate voice**. Actual verified shortcut, 15-minute local trial. The model may take about 47–52 seconds to prepare.
+3. Follow or skip the familiar onboarding. Use your microphone or type. The UI says VANCE / TRIAL. The current experimental engine is separate from saved settings and cannot send connected email or perform work. End the session when finished; a successful normal exit removes that disposable state.
+
+The alternative is not the default or a live provider/phone session. Start Menu **VANCE - Voice Lab 02** lets you audition nine actual matched samples without starting a model.
+
 ### Rejoin after a local interruption and new board metadata
 
 - Standard normal or Offline Studio now recovers positively marked abandoned local sessions after an actual application crash, without displacing a live owner session. An older unmarked session might display an explicit wait explanation. Crew priority mute still requires manual resume.

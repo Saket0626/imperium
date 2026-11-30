@@ -1,6 +1,12 @@
 # VANCE project state
 
+## Owner-started experimental native voice conversation
+
+Actual installed Start Menu **VANCE Studio - Experimental alternate voice**, separate disposable local profile, real pinned Qwen/Vosk/Flash, visible trial UI, no connected accounts/work/default change. Final E six actual authenticated Chrome stages, readiness46.9s, real generated/native-played answer, unsupported email correctly refused and zero tasks/schedules, explicit Leave and strict child/port/URL/new disposable state/browser closure. Report SHA256 `b97719978220725e65c4569a7ba21df2416dd960ccd76039fa4f0d8a4dbc540e`, two lifecycle tests and PlanOnly shortcut target proof. Prior lifecycle race and fixture-held SQLite lock diagnosed/fixed, synthetic failed trial directories remain after automatic deletion review rejection; no owner data. No physical hearing/live caller claim. [Details](docs/tontaube-flash-native-lab.md). $0.
+
 ## Current product checkpoint — two board connectors, exact Calendar cancellation fixture, owner crash recovery and native spoken correction
+
+Updated standalone Product Showcase 03 includes 134 actual screenshot panels, four actual embedded WAVs and 35 scoped surfaces; six actual Chrome stages incl mobile 320/390, exact audio fallback and strict close, report SHA256 `29ec5e1ea3f1f8e24040b55b68b038d843b9f2090ebbb0dff08459c27d817a09`. Visually inspected current latest overview. Start Menu Product Showcase target matches this file.
 
 Exact pushed product `d854f69738c0cb790187ed2b296f60876b9d5e72`: archive 201/201, 475 runtime byte matches, no skips, 61.593s fixture, wheel SHA256 `5ad37b41ebd18d3d6ec0570358e822da7e42bdeb054e39be16a8aec20600a940`, report `.vance/archive-miro-monday-cancel-owner-reboot-20261202/report.json` SHA256 `04aff2250c308d2567b0634f19c580dc5e82e33813d13188525c2921300961f2`.
 
