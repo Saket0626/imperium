@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Microsoft Lists
+
+42 independent read families / 68 operations / 43 scoped directory surfaces including Google action family. [Microsoft Lists](microsoft-lists-exact-item-title.md) independently fixture-verifies exact organizational target list metadata and separate selected literal item Title/UTC dates, with immutable item ID and current subject/tenant/site. No scan, other fields, attachment, membership inference, writes or live consent. Existing eligible organizational entitlement required.
+
 ### Newest scoped surface: Sentry
 
 41 independent read families / 66 read operations / 42 scoped directory surfaces including Google action family. [Sentry](sentry-exact-owner-metadata.md) independently fixture-verifies current exact scope/user/owned organization metadata and a separate accepted-error aggregate for one selected project and completed UTC day. Provider-reported accepted count only, not all errors or vulnerability. No traces, issues, raw events, secret/security settings, or live consent.

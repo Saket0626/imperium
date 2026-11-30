@@ -1,0 +1,11 @@
+.home-discard-panel{margin:12px 0;}
+.home-discard-panel .home-discard-review{margin:8px 0;padding:14px;background:#f8f0eb;border:1px solid #cf9a86;border-radius:8px;}
+.home-discard-panel h4{font-size:16px;color:var(--ink);margin:0 0 8px;}
+.home-discard-panel p{font-size:13px;line-height:1.5;overflow-wrap:anywhere;}
+.home-discard-panel dl{display:grid;grid-template-columns:1fr;gap:4px;}
+.home-discard-panel dt{font-weight:600;color:var(--muted);font-size:12px;}
+.home-discard-panel dd{margin:0 0 10px;padding:9px;border:1px solid #d9d6cf;background:#fffdf8;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;}
+.home-discard-panel .home-discard-consent{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:9px;margin:12px 0;font-size:13px;line-height:1.45;}
+.home-discard-panel .home-discard-consent input{width:18px;height:18px;margin:3px 0 0;}
+.home-discard-panel button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin:5px 5px 5px 0;}
+@media(max-width:600px){.home-discard-panel button{width:100%;margin-right:0;}}

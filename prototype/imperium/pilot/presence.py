@@ -103,6 +103,10 @@ CREATE TABLE IF NOT EXISTS home_drafts (
  UNIQUE(account_id,id)
 );
 CREATE INDEX IF NOT EXISTS home_draft_reviews ON home_drafts(account_id,review_id);
+CREATE TABLE IF NOT EXISTS home_draft_retired (
+ account_id TEXT NOT NULL REFERENCES accounts(id), context TEXT NOT NULL,
+ id TEXT NOT NULL, retired_at REAL NOT NULL, PRIMARY KEY(account_id,context,id)
+);
 """
 INSTRUCTION = (
     "Company is explicitly enabled in this private retrieval context. You are the same Vance assistant. "
@@ -862,8 +866,14 @@ def _validate_payload(value):
     return value
 
 
+def _home_draft_retired(db, account_id, context, draft_id):
+    return db.execute("SELECT 1 FROM home_draft_retired WHERE account_id=? AND context=? AND id=?",(account_id,context,draft_id)).fetchone() is not None
+
+
 def _save_home_draft(db, account_id, context, event_id, payload, now):
     draft_id = identity(account_id, "home-draft", event_id)
+    if _home_draft_retired(db,account_id,context,draft_id):
+        return None
     db.execute(
         "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch) "
         "SELECT ?,id,?,?,'queued-local',?,epoch FROM accounts WHERE id=? AND enabled=1",
@@ -936,6 +946,8 @@ def browser_home_drafts(store, account_id, command, live):
                 (account_id, context, offset),
             ).fetchall()
             return {"drafts": [dict(row) for row in rows[:20]], "more": len(rows) > 20}
+        if draft_id is not None and _home_draft_retired(db,account_id,context,draft_id):
+            raise ValueError("home-draft-unavailable")
         if creating:
             origin = None
             if operation == "copy":
@@ -951,6 +963,8 @@ def browser_home_drafts(store, account_id, command, live):
                 draft_id = identity(account_id, context, "browser-home-draft-copy", draft_id, request)
             else:
                 draft_id = identity(account_id, context, "browser-home-draft", request)
+            if _home_draft_retired(db,account_id,context,draft_id):
+                raise ValueError("home-draft-unavailable")
             db.execute(
                 "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch,copy_origin) "
                 "VALUES(?,?,?,?,'queued-local',?,?,?)",
@@ -1338,6 +1352,8 @@ def respond(
             _assert_current(store, db, account, event_id, live)
             # Existing text journals and typed voice turns can still be waiting to save.
             draft_id = _save_home_draft(db, account_id, context, event_id, payload, store.clock())
+        if draft_id is None:
+            return "That local home draft was discarded. Nothing was restored or sent. Create a new draft if needed.", None
         if local_profile:
             return f"Saved home draft {draft_id} on this device.", None
         return (
@@ -1355,7 +1371,7 @@ def respond(
                 "SELECT * FROM home_drafts WHERE id=? AND account_id=? AND context=?",
                 (review[1], account_id, context),
             ).fetchone()
-            if not draft:
+            if not draft or _home_draft_retired(db,account_id,context,review[1]):
                 return "That home draft isn't available in this context.", None
             if draft["epoch"] != account["epoch"]:
                 return (

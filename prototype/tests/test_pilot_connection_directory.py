@@ -124,6 +124,7 @@ class ConnectionDirectoryTests(unittest.TestCase):
                 "miro-read": "provider-policy-and-admission",
                 "monday-read": "provider-policy-and-admission",
                 "box-read": "provider-policy-and-admission",
+                "microsoft-lists-read": "provider-policy-and-admission",
                 "sentry-read": "provider-policy-and-admission",
                 "microsoft-planner-read": "provider-policy-and-admission",
                 "youtube-read": "provider-policy-and-admission",

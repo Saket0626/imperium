@@ -61,6 +61,7 @@ CATALOG_FLAGS = {
     "miro-read": "miro",
     "monday-read": "monday",
     "box-read": "box",
+    "microsoft-lists-read": "microsoft_lists",
     "sentry-read": "sentry",
     "microsoft-planner-read": "planner",
     "youtube-read": "youtube",

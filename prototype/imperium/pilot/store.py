@@ -1422,6 +1422,12 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def microsoft_lists_literal(content):
+            if "microsoft lists" not in content.casefold():
+                return False
+            from .microsoft_lists_plan import exact_arguments
+            return any(exact_arguments(content, op) is not None for op in ("microsoft-lists.list.get", "microsoft-lists.item.get"))
+
         def sentry_literal(content):
             if "sentry" not in content.casefold():
                 return False
@@ -1690,6 +1696,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and microsoft_lists_literal(content):
+                content = "I asked Vance to review an exact Microsoft Lists read in Studio."
             elif for_reasoning and row["role"] == "user" and sentry_literal(content):
                 content = "I asked Vance to review an exact Sentry organization read in Studio."
             elif for_reasoning and row["role"] == "user" and planner_literal(content):
@@ -1772,6 +1780,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and microsoft_lists_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact Microsoft Lists read in Studio."
             elif for_reasoning and sentry_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact Sentry organization read in Studio."
             elif for_reasoning and planner_literal(current["content"]):

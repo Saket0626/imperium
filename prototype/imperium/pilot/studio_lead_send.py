@@ -193,7 +193,9 @@ def _saved_source(db, owner, meta, now, args, *, action=None, pending_action=Non
     return True
 
 
-def source_current(db, owner, event, name, args, meta, now, *, action=None, pending_action=None):
+def source_current(
+    db, owner, event, name, args, meta, now, *, action=None, pending_action=None, require_fresh=True
+):
     try:
         if (
             name != OP
@@ -217,7 +219,7 @@ def source_current(db, owner, event, name, args, meta, now, *, action=None, pend
                 "expires_at",
             }
             or meta["version"] != VERSION
-            or now >= meta["expires_at"]
+            or (require_fresh and now >= meta["expires_at"])
             or _payload(args) != args
             or _hash(args) != meta["payload_digest"]
             or _route(db, owner) != meta["route_digest"]

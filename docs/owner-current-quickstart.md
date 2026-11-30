@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Record a real follow-up receipt and discard an unused home draft
+
+- After a separately verified lead Gmail fixture send, **Activity → Lead workflows** can offer **Record verified follow-up**. Check the exact independently stored sent receipt and approve only the local status change. It never sends again or claims recipient delivery; real access remains separate.
+- In an eligible private Company or separate crew rehearsal, inspect and explicitly discard an independent unused saved local Home draft. This does not cancel outside work or delete other drafts, and old saves cannot recreate that identity after restart.
+- Connections includes independent Microsoft Lists exact known list metadata and separate selected item Title; requires eligible organizational access and consent, not broad list scans.
+
 ### Review follow-up email and forget one private fact
 
 - **Activity → Lead workflows → Prepare follow-up draft**: for an exact eligible owner-entered qualified allowlisted lead, prepare a separately reviewed Gmail action from the exact literal recipient/subject/body. Existing manual copy remains; no automatic sends. A prior linked action cannot be repeated from this path.

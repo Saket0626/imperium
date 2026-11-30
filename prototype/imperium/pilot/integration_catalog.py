@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    microsoft_lists_enabled=False,
+    include_microsoft_lists=False,
     sentry_enabled=False,
     include_sentry=False,
     planner_enabled=False,
@@ -2239,6 +2241,17 @@ def default_catalog(
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
         ))
+    if microsoft_lists_enabled is True or include_microsoft_lists is True:
+        from .microsoft_lists_provider import CAPABILITIES as LISTS_CAPABILITIES, LIST_GET, ITEM_GET, _FIELDS
+        app = AppContract("microsoft-lists", "microsoft-lists", "Microsoft Lists", ("microsoft lists",))
+        apps = (*apps, app)
+        fields = (*sorted(_FIELDS), "task_epoch")
+        for name, hints in ((LIST_GET, ("metadata for list id", "list metadata")), (ITEM_GET, ("item title", "selected item title"))):
+            operations = (*operations, OperationContract.from_capability(
+                name, app, LISTS_CAPABILITIES[name],
+                ReceiptContract(fields, "Exact reviewed Microsoft Lists metadata or selected literal Title only; temporary display only.", True),
+                hints, implementation="pilot" if microsoft_lists_enabled is True else "candidate",
+            ))
     if sentry_enabled is True or include_sentry is True:
         from .sentry_provider import CAPABILITIES as SENTRY_CAPABILITIES, ORG_GET, ERROR_COUNT, _FIELDS
         app = AppContract("sentry", "sentry", "Sentry", ("sentry",))

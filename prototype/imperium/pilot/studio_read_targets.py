@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    LISTS,
     SENTRY,
     PLANNER,
     YOUTUBE,
@@ -79,6 +80,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        LISTS.namespace,
         SENTRY.namespace,
         PLANNER.namespace,
         YOUTUBE.namespace,
@@ -554,6 +556,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == LISTS.namespace:
+        from .microsoft_lists_provider import LIST_GET, ITEM_GET
+        commands = ((LIST_GET, "Prepare list metadata", f'Read Microsoft Lists metadata for list ID "{grant.list_id}"'),) + tuple(
+            (ITEM_GET, f"Prepare saved item {number} title", f'Read Microsoft Lists item title for list ID "{grant.list_id}" item ID "{item.item_id}"')
+            for number, item in enumerate(grant.items, 1)
+        )
+        return (LISTS, "List", ((grant.list_id, commands),))
     if namespace == SENTRY.namespace:
         from .sentry_provider import ORG_GET
         return (SENTRY, "Organization", ((grant.organization_id, ((ORG_GET, "Prepare organization metadata", f'Read Sentry metadata for organization ID "{grant.organization_id}"'),)),))

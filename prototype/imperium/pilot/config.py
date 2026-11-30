@@ -48,6 +48,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    LISTS,
     SENTRY,
     PLANNER,
     YOUTUBE,
@@ -563,6 +564,24 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == LISTS:
+        from .microsoft_lists_provider import principal_id, site_id, PERSONAL_TENANT
+        pins = ("expected_subject", "tenant_id", "expected_list_id", "client_id")
+        try:
+            if any(principal_id(profile.get(field)) != profile[field] for field in pins) or site_id(profile.get("expected_site_id")) != profile["expected_site_id"]:
+                raise ValueError(error)
+        except ProviderError:
+            raise ValueError(error) from None
+        if (profile["tenant_id"] == PERSONAL_TENANT or profile.get("account_context") != "work-school-delegated"
+            or not re.fullmatch(r"VANCE_MICROSOFT_LISTS_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in ("access_token", "refresh_token", "token", "client_secret", "encryption_key"))):
+            raise ValueError(error)
+        for name, peer in config.items():
+            if name == spec.config_key or type(peer) is not dict:
+                continue
+            ref, client = peer.get("encryption_key_env"), peer.get("client_id")
+            if (type(ref) is str and ref.casefold() == key_name.casefold()) or (type(client) is str and client.casefold() == profile["client_id"]):
+                raise ValueError(error)
     if spec == SENTRY:
         from .sentry_provider import resource_id, _CLIENT, REGIONS, _matches
         try:
@@ -774,7 +793,7 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
-    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY):
+    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS):
         for name, peer in config.items():
             if name == spec.config_key or type(peer) is not dict:
                 continue
@@ -782,7 +801,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -837,6 +856,8 @@ def _build_independent_read_services(config, store, spec):
             for attr, field in (("subject", "expected_subject"), ("enterprise_id", "expected_enterprise_id"),
                                 ("grant_context", "account_context"))):
             raise ValueError("box-configured-identity-mismatch")
+        if spec == LISTS and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("tenant_id", "tenant_id"), ("site_id", "expected_site_id"), ("list_id", "expected_list_id"), ("client_id", "client_id"))):
+            raise ValueError("microsoft-lists-configured-identity-mismatch")
         if spec == SENTRY and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("organization_id", "expected_organization_id"), ("client_id", "client_id"), ("region", "region"))):
             raise ValueError("sentry-configured-identity-mismatch")
         if spec == PLANNER and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("tenant_id", "tenant_id"), ("group_id", "expected_group_id"), ("client_id", "client_id"))):

@@ -2467,6 +2467,7 @@ class BrowserVoiceLab:
             "/human-recovery-panel.js": ("human-recovery-panel.js", "text/javascript; charset=utf-8"),
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
+            "/lead-outcome-panel.js": ("lead-outcome-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
             "/calendar-cancel-panel.js": ("calendar-cancel-panel.js", "text/javascript; charset=utf-8"),
@@ -2527,6 +2528,8 @@ class BrowserVoiceLab:
             "/company-routine-panel.js": ("company-routine-panel.js", "text/javascript; charset=utf-8"),
             "/offline-library-panel.js": ("offline-library-panel.js", "text/javascript; charset=utf-8"),
             "/company-forget-panel.js": ("company-forget-panel.js", "text/javascript; charset=utf-8"),
+            "/home-discard-panel.js": ("home-discard-panel.js", "text/javascript; charset=utf-8"),
+            "/home-discard.css": ("home-discard.css", "text/css; charset=utf-8"),
             "/company-forget.css": ("company-forget.css", "text/css; charset=utf-8"),
             "/offline-library.css": ("offline-library.css", "text/css; charset=utf-8"),
             "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
@@ -2598,6 +2601,7 @@ class BrowserVoiceLab:
         lead_review = None
         lead_lifecycle_review = None
         lead_followup_review = None
+        lead_outcome_review = None
         dialogue_erase_review = None
         conversation_focus_review = None
         conversation_lanes_review = None
@@ -2618,6 +2622,8 @@ class BrowserVoiceLab:
         library_selected = None
         private_forget_review = None
         private_forget_requests = set()
+        home_discard_review = None
+        home_discard_requests = set()
         checkin_schedule_review = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -2717,7 +2723,14 @@ class BrowserVoiceLab:
             if old is not None:
                 old[1].retire()
 
+        def retire_lead_outcome():
+            nonlocal lead_outcome_review
+            old,lead_outcome_review=lead_outcome_review,None
+            if old is not None:
+                old[1].retire()
+
         def retire_lead_followup():
+            retire_lead_outcome()
             nonlocal lead_followup_review
             old, lead_followup_review = lead_followup_review, None
             if old is not None:
@@ -4502,6 +4515,12 @@ class BrowserVoiceLab:
                                 "generation": prior[3],
                             }
                         )
+                if lead_outcome_review is not None and time.monotonic() >= next_lead_poll:
+                    next_lead_poll=time.monotonic()+0.5
+                    if lead_outcome_review[1].view() is None:
+                        prior=lead_outcome_review
+                        retire_lead_outcome()
+                        send({"type":"studio-lead-outcome-retired","request":prior[0],"scope":prior[2],"generation":prior[3]})
                 if lead_followup_review is not None and time.monotonic() >= next_lead_poll:
                     next_lead_poll = time.monotonic() + 0.5
                     if lead_followup_review[1].view() is None:
@@ -4682,6 +4701,8 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                if kind not in ("studio-home-discard", "studio-state"):
+                    home_discard_review = None
                 if kind not in ("studio-company-fact-forget", "studio-state"):
                     private_forget_review = None
                 if kind not in ("studio-offline-library", "studio-state"):
@@ -4972,6 +4993,34 @@ class BrowserVoiceLab:
                     retire_lead_review()
                 elif kind == "studio-lead-lifecycle-retire" and studio and set(value) == {"type"}:
                     retire_lead_lifecycle()
+                elif kind=="studio-lead-outcome-retire" and studio and set(value)=={"type"}:
+                    retire_lead_outcome()
+                elif kind in {"studio-lead-outcome-preview","studio-lead-outcome-confirm"} and studio and session.local_review_enabled:
+                    from . import studio_lead_outcome as outcome
+                    request_id,scope,generation=value.get("request"),value.get("scope"),value.get("generation")
+                    preview=kind.endswith("-preview")
+                    extras={"workflow_id","lead_label","updated_at","task_label"} if preview else {"preview_request","digest"}
+                    exact,lead_outcome_review=lead_outcome_review,None
+                    valid=(set(value)=={"type","request","scope","generation"}|extras and type(request_id) is str and CAPTURE_ID.fullmatch(request_id) and type(scope) is int and scope>=0 and type(generation) is int and generation>=0 and (preview or (type(value.get("preview_request")) is str and CAPTURE_ID.fullmatch(value["preview_request"]) and value["preview_request"]!=request_id and type(value.get("digest")) is str and re.fullmatch(r"[a-f0-9]{64}",value["digest"]))))
+                    with work_lock,session.lock:
+                        idle=pending_text is None and not worker_busy and not local_work_busy and not listening and finishing_capture is None and not session.busy
+                        base={"request":request_id,"scope":scope,"generation":generation}
+                        if preview:
+                            retire_lead_review()
+                            retire_lead_lifecycle()
+                            retire_lead_followup()
+                            slot=outcome.prepare(session,scope,generation,value["workflow_id"],value["lead_label"],value["updated_at"],value["task_label"]) if valid and idle else None
+                            view=slot.view() if slot else None
+                            if view is not None:
+                                lead_outcome_review=(request_id,slot,scope,generation)
+                            response={"type":kind,**base,"view":view}
+                        else:
+                            status=exact[1].confirm(session,scope,generation,value["digest"]) if valid and idle and exact and exact[0]==value["preview_request"] else "unavailable"
+                            response={"type":"studio-lead-outcome-result",**base,"status":status}
+                        if exact:
+                            exact[1].retire()
+                    if valid:
+                        send(response)
                 elif kind == "studio-lead-followup-propose" and studio and session.local_review_enabled:
                     from .studio_lead_send import issue
                     request_id,scope,generation=value.get("request"),value.get("scope"),value.get("generation")
@@ -8016,6 +8065,27 @@ class BrowserVoiceLab:
                         )
                     else:
                         observe_priority(signal_path)
+                elif kind == "studio-home-discard" and studio:
+                    prior_discard, home_discard_review = home_discard_review, None
+                    request_id, scope, discard_generation, operation = value.get("request"), value.get("scope"), value.get("generation"), value.get("operation")
+                    fields = {"preview": {"id", "version"}, "confirm": {"token", "confirmed"}, "cancel": set()}
+                    if type(operation) is not str or operation not in fields or set(value)!={"type","operation","request","scope","generation"}|fields[operation] or type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id) or type(scope) is not int or scope<0 or type(discard_generation) is not int or discard_generation<0:
+                        continue
+                    from .studio_home_discard import preview as discard_preview, confirm as discard_confirm
+
+                    result = {"status":"unavailable"}
+                    with work_lock, session.lock:
+                        if request_id not in home_discard_requests and len(home_discard_requests)<256:
+                            home_discard_requests.add(request_id)
+                            priority = cleared_priority if session.crew_profile else None
+                            if operation=="cancel":
+                                result={"status":"cancelled"}
+                            elif pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                                if operation=="preview":
+                                    home_discard_review,result=discard_preview(session,scope,discard_generation,value["id"],value["version"],priority)
+                                else:
+                                    result=discard_confirm(session,prior_discard,scope,discard_generation,value["token"],value["confirmed"],priority)
+                    send({"type":"studio-home-discard-result","request":request_id,"scope":scope,"generation":discard_generation,"result":result})
                 elif kind == "home-drafts":
                     from .presence import browser_home_drafts
 
@@ -8040,6 +8110,13 @@ class BrowserVoiceLab:
                                 session.store, db, self.account_id
                             ):
                                 raise ValueError("home-priority-mute-pending")
+                            if studio and "draft" in data:
+                                from .studio_home_discard import discardable
+                                from .store import identity as home_version_identity
+
+                                context = db.execute("SELECT context FROM company_state WHERE account_id=?",(session.account_id,)).fetchone()
+                                selected = discardable(db,session.account_id,context[0],session.epoch,data["draft"]["id"]) if context else None
+                                data["draft"]["discardable"] = bool(selected and data["draft"]["version"]==home_version_identity("home-draft-edit",selected["id"],selected["edit_revision"]))
                     except (ValueError, sqlite3.OperationalError) as exc:
                         code = str(exc) if isinstance(exc, ValueError) else "home-drafts-busy"
                         if code == "home-priority-mute-pending":

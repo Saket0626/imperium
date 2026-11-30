@@ -166,6 +166,8 @@ try {
     if ($vanceBoxConfigured -and ($vanceConfig['box']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['box']['account_context'] -cne 'oauth-user')) { throw 'Box transient-only runtime required' }
     $vanceSentryConfigured = -not $Offline -and $vanceConfig['sentry'] -is [Collections.IDictionary] -and $vanceConfig['sentry']['enabled'] -eq $true
     if ($vanceSentryConfigured -and ($vanceConfig['sentry']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['sentry']['account_context'] -cne 'oauth-org-scoped')) { throw 'Sentry transient-only runtime required' }
+    $vanceListsConfigured = -not $Offline -and $vanceConfig['microsoft_lists'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_lists']['enabled'] -eq $true
+    if ($vanceListsConfigured -and ($vanceConfig['microsoft_lists']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['microsoft_lists']['account_context'] -cne 'work-school-delegated')) { throw 'Lists transient-only runtime required' }
     $vancePlannerConfigured = -not $Offline -and $vanceConfig['microsoft_planner'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_planner']['enabled'] -eq $true
     if ($vancePlannerConfigured -and ($vanceConfig['microsoft_planner']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['microsoft_planner']['account_context'] -cne 'work-school-delegated')) { throw 'Planner transient-only runtime required' }
     $vanceYouTubeConfigured = -not $Offline -and $vanceConfig['youtube'] -is [Collections.IDictionary] -and $vanceConfig['youtube']['enabled'] -eq $true
@@ -428,6 +430,13 @@ try {
         $vanceFailure='existing-protected-sentry-key-unavailable'
         $vanceProviderKeys[$vanceSentryEnv] = Get-VanceProviderSecret $vanceSentryEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceSentryEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Sentry read key required' }
+    }
+    if ($vanceListsConfigured) {
+        $vanceListsEnv = $vanceConfig['microsoft_lists']['encryption_key_env']
+        if ($vanceListsEnv -cnotmatch '^VANCE_MICROSOFT_LISTS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Lists key reference' }
+        $vanceFailure='existing-protected-microsoft-lists-key-unavailable'
+        $vanceProviderKeys[$vanceListsEnv] = Get-VanceProviderSecret $vanceListsEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceListsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Lists read key required' }
     }
     if ($vancePlannerConfigured) {
         $vancePlannerEnv = $vanceConfig['microsoft_planner']['encryption_key_env']
@@ -752,6 +761,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Sentry key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceListsConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'microsoft-lists-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceListsEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceListsEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Lists key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

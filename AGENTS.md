@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Microsoft Lists independently trusted app/User.Read+Sites.Read.All org subject/tenant/site/list and exact item numeric+immutable unique ID, visible self-created generic list plus separate literal selected Title/time only; no broad fields/scanning/attachments/ownership inference/writes/live claim.
+- Verified lead outcome local exact status CAS only after current independently stored verified Gmail receipt/source/audit and explicit owner review; no new provider/requery/send or delivery claim, original link/task/receipt unchanged, stale/corrupt/revoked/duplicate fenced.
+- Independent exact queued-local home draft discard only explicit current literal payload/version review and checked confirm, atomic local deletion + minimal replay tombstone; no reviewed/frozen/linked/uncertain/other-context/external authority. Preserve typed queue/manual copy and crew priority.
+
 - Sentry independently admitted current exact actor/actual org:read, owner-filtered singleton organization and pinned region/project, separate completed-day accepted aggregate only; no issue/trace/event/security settings/secrets, vulnerability inference, raw retained data or live claim.
 - Lead follow-up only explicit exact qualified allowlisted owner-authored current never-linked review, atomic exact linked proposed action with durable original/linked audit and recheck current Lead/route/grant, existing independent Gmail approval and verified executor; no auto outreach, inferred recipient, changed source or uncertain replay.
 - Exact private Offline Company fact Forget uses current positively inspected literal record digest, separate explicit reviewed consequence and transaction, preserves unrelated facts/context/work/notes/routine; no semantic unlearning or external effect.

@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+LISTS = ReadProvider(
+    "microsoft-lists-read", "microsoft-lists", "microsoft_lists", "microsoft_lists",
+    "microsoft_lists_provider", "MicrosoftListsConnector", "microsoft_lists_connection", "MicrosoftListsConnectionStore",
+    frozenset({"microsoft-lists.list.get", "microsoft-lists.item.get"}), (("microsoft-lists", "Microsoft Lists"),),
+    "Connected Microsoft Lists account", ("microsoft lists account",), "microsoft-lists", "microsoft_subject",
+    ("microsoft-lists", "microsoft-lists-read"), ("microsoft-lists:%", "microsoft-lists-read:%"), "microsoft_lists_plan",
+    ("subject", "tenant_id", "site_id", "list_id", "client_id"), metadata_retention="transient-only",
+)
 SENTRY = ReadProvider(
     "sentry-read", "sentry", "sentry", "sentry",
     "sentry_provider", "SentryConnector", "sentry_connection", "SentryConnectionStore",
@@ -733,6 +741,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    LISTS,
     SENTRY,
     PLANNER,
     YOUTUBE,

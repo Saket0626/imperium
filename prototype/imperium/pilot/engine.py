@@ -96,6 +96,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "microsoft-lists.list.get",
+        "microsoft-lists.item.get",
         "sentry.organization.get",
         "sentry.error_count.get",
         "planner.plan.get",
@@ -296,6 +298,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        microsoft_lists_manager=None,
+        microsoft_lists_connector=None,
+        microsoft_lists_capabilities=None,
         sentry_manager=None,
         sentry_connector=None,
         sentry_capabilities=None,
@@ -417,6 +422,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.microsoft_lists_manager, self.microsoft_lists_connector = microsoft_lists_manager, microsoft_lists_connector
+        self.microsoft_lists_capabilities = dict(microsoft_lists_capabilities or {})
         self.sentry_manager, self.sentry_connector = sentry_manager, sentry_connector
         self.sentry_capabilities = dict(sentry_capabilities or {})
         self.planner_manager, self.planner_connector = planner_manager, planner_connector
