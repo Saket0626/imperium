@@ -1,5 +1,9 @@
 # Use VANCE now — owner pilot
 
+### Hume protected local readiness
+
+Open Start Menu **VANCE - Hume readiness** to separately check existing protected Expression Measurement and Audio Decisions credential references. It performs no external request or upload. Actual latest local check found neither key configured; free media entitlement, consent and retention remain unverified. [Hume setup boundary](hume-integration.md).
+
 ### Connected planning and quieter contact
 
 - After an exact verified Gmail message is displayed, you can say “Create a calendar event from that email.” Provide the literal event title, date, exact clock, duration and time zone; review and approve separately. It never guesses a time or invites the sender automatically. Actual connected prerequisites still apply.

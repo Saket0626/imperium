@@ -1,5 +1,11 @@
 # Pilot acceptance evidence
 
+### Protected Hume readiness
+
+Exact pushed product `79b23393e830236d5a4fe60c6fea5c414281fff4`: clean archive 172/172, 481 runtime byte matches, no skips, 54.838s fixture, wheel SHA256 `e1a098ad9f2005d5dafbf740861dfd835700cb2e34df1c8e03423c5e6c7aede5`, report `.vance/archive-box-gmail-calendar-quiet-quick-trial-20261202/report.json` SHA256 `1ff5605c0871b3d8fada803b542813d65f1c466371ecef1f47643fc306d6fd8a`.
+
+New existing protected local Hume readiness command and actual Start Menu shortcut, independent fixed DPAPI names, no ambient-key reuse, local-only stripped Python child, 7/7 actual synthetic DPAPI and canonical tests. Actual current protected keys both absent, each media entitlement unverified, zero provider requests/audio/spend; no live integration claim. [Details](hume-integration.md).
+
 ### Box, contextual Gmail to Calendar, quiet hours, faster experimental launch
 
 Integrated source 353/353 in 139.086s; separately 51/51 quiet/contact/state regression and six lifecycle/public-seed tests. $0.

@@ -321,3 +321,18 @@ materials locally. Account inspection remains outstanding, not a completed gate.
 
 
 Current local-only `python -m imperium.pilot.cli hume-readiness` recheck: Expression Measurement and Audio Decisions independently not configured, media access unverified, no audio transmitted and free media eligibility unverified. No provider metadata request or consent attempted.
+
+
+## Protected local product readiness and setup boundary
+
+New Start Menu **VANCE - Hume readiness** (verified actual target) invokes `ops/vance-hume-readiness.ps1 -Interactive`. It checks the two separately named existing Windows CurrentUser DPAPI protected credentials outside the checkout and displays only local status categories. `-PlanOnly` checks presence without decryption/child/network. Normal local check decrypts only the selected fixed existing protected names, never silently uses ambient env keys, starts a stripped-environment existing Python child with exactly `hume-readiness` (no `--check-provider`), and renders only the closed sanitized categories. No provider call, audio, free-media or entitlement claim, no creation of a secret/account. Three actual synthetic DPAPI launcher tests plus four existing canonical readiness tests passed (7/7). Actual owner local plan and local check independently show both protected references absent, both not configured, `provider_requests=0`, `audio_transmitted=false`, `free_media_verified=false`, spend0.
+
+If the owner later obtains eligible product-specific keys under independently confirmed $0 terms, use the existing protected secret helper's secure local prompt rather than chat or a command-line literal:
+
+```powershell
+.\ops\vance-provider-secrets.ps1 -Name VANCE_HUME_EXPRESSION_API_KEY
+.\ops\vance-provider-secrets.ps1 -Name VANCE_HUME_AUDIO_DECISIONS_API_KEY
+.\ops\vance-hume-readiness.ps1
+```
+
+These are separate local references, not proof of a key's product access. Existing environment-only readiness CLI remains available separately. The new protected command intentionally performs no remote check; account-specific entitlement, $0 access, explicit consent, data retention/deletion and live media verification remain separate gates. Do not obtain or forward a real token just to fill a connection tile; no real Hume access/consent occurred. Default voice, existing fixture analysis and independent local operation unchanged.
