@@ -186,6 +186,7 @@ def review_text(
     *,
     review_destination=False,
     legacy_json=False,
+    review_format=None,
 ):
     """Presentation surrounds the exact proposed payload; it cannot alter it."""
     from .profiles import render_event
@@ -220,7 +221,14 @@ def review_text(
     }.get(name, name)
     if queued:
         return render_event("queued", label + ".", preferences=preferences)
-    details = None if legacy_json else review_details(name, arguments)
+    if review_format is not None:
+        from .native_mail_review import VERSION, details as native_details
+
+        details = native_details(name, arguments)
+        if review_format != VERSION or legacy_json or details is None:
+            raise ValueError("invalid-native-mail-review-format")
+    else:
+        details = None if legacy_json else review_details(name, arguments)
     exact = label + ":\n" + (details or encode(arguments))
     if source:
         exact += "\nRequested by " + source + "."
@@ -230,13 +238,116 @@ def review_text(
     return render_event("proposed", exact, preferences=preferences)
 
 
+def _native_review_format(db, account_id, source, name, args):
+    """Select a version only for a timestamped authenticated native text turn."""
+    from .native_mail_review import VERSION, details
+    from .provider_time import fresh_provider_time
+
+    binding = source.get("messages_binding")
+    event = source.get("event_id")
+    if (
+        not isinstance(binding, str)
+        or re.fullmatch(r"(?:[a-f0-9]{32}|[a-f0-9]{64}):[a-f0-9]{64}", binding) is None
+        or not isinstance(event, str)
+        or not isinstance(source.get("text"), str)
+        or details(name, args) is None
+    ):
+        return {}
+    receipt = db.execute(
+        "SELECT created,digest,rcs_sent_at,imessage_sent_at,bandwidth_created_at,telegram_sent_at "
+        "FROM receipts WHERE account_id=? AND event_id=?",
+        (account_id, event),
+    ).fetchone()
+    if receipt is None or receipt["digest"] != _reply_digest(source["text"]):
+        return {}
+    if receipt["bandwidth_created_at"] is not None or receipt["telegram_sent_at"] is not None:
+        return {}
+    times = [
+        (prefix, receipt[column])
+        for prefix, column in (("rcs:", "rcs_sent_at"), ("imessage:", "imessage_sent_at"))
+        if receipt[column] is not None
+    ]
+    if (
+        len(times) != 1
+        or not event.startswith(times[0][0])
+        or not fresh_provider_time(times[0][1], receipt["created"])
+    ):
+        return {}
+    return {"review_format": VERSION}
+
+
+def _native_review_matches(db, account_id, action_id, envelope):
+    """Require the exact versioned review and its original native conversation."""
+    from .native_mail_review import VERSION
+    from .profiles import PRESETS
+
+    if envelope.get("review_format") != VERSION:
+        return None
+    origin = db.execute(
+        "SELECT p.id,p.args,p.result,p.epoch FROM tasks a JOIN tasks p ON p.id=a.parent "
+        "WHERE a.account_id=? AND a.id=? AND p.account_id=a.account_id AND p.epoch=a.epoch "
+        "AND p.kind='conversation' AND p.state='verified'",
+        (account_id, action_id),
+    ).fetchone()
+    if origin is None:
+        return None
+    source, result = json.loads(origin["args"]), json.loads(origin["result"] or "null")
+    name, args = envelope.get("name"), envelope.get("arguments")
+    binding = envelope.get("messages_binding")
+    if (
+        not isinstance(result, dict)
+        or result.get("action") != action_id
+        or source.get("messages_binding") != binding
+        or _native_review_format(db, account_id, source, name, args) != {"review_format": VERSION}
+    ):
+        return None
+    reply = result.get("reply")
+    if not isinstance(reply, str) or not any(
+        reply
+        == review_text(
+            name,
+            args,
+            action_id,
+            False,
+            {"communication": {"wording_profile": profile}},
+            review_destination=envelope.get("review_policy") == "owner-mail-destination-v1",
+            review_format=VERSION,
+        )
+        for profile in PRESETS
+    ):
+        return None
+    journal = db.execute(
+        "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='assistant'",
+        (account_id, origin["id"]),
+    ).fetchone()
+    parts = db.execute(
+        "SELECT id,parent,sms_previous,epoch,args FROM tasks "
+        "WHERE account_id=? AND sms_review_action=? AND kind='sms'",
+        (account_id, action_id),
+    ).fetchall()
+    if journal is None or journal[0] != reply or len(parts) != 1:
+        return None
+    part = parts[0]
+    payload = json.loads(part["args"])
+    if (
+        part["id"] != identity(account_id, "sms", origin["id"] + ":reply")
+        or part["parent"] != action_id
+        or part["sms_previous"] is not None
+        or part["epoch"] != origin["epoch"]
+        or payload.get("messages_binding") != binding
+        or payload.get("body") != reply
+    ):
+        return None
+    return "RCS" if source["event_id"].startswith("rcs:") else "iMessage"
+
+
 def _legacy_review_matches(db, proposal, arguments):
     """Compare the proposal to its original persisted review before binding approval."""
     from .profiles import PRESETS
 
     action_id, account_id = proposal["id"], proposal["account_id"]
     name, payload = arguments.get("name"), arguments.get("arguments")
-    if type(name) is not str or type(payload) is not dict:
+    if type(name) is not str or type(payload) is not dict or "review_format" in arguments:
         return False
     if len(name + encode(payload)) > 1000:
         return False
@@ -2148,6 +2259,12 @@ class Store:
                 return "unavailable"
             if not approval_matches_review(arguments, source_messages_binding):
                 return "unavailable"
+            if "review_format" in arguments and (
+                source_messages_binding is None
+                or source_transport not in {"RCS", "iMessage"}
+                or _native_review_matches(db, account_id, task_id, arguments) != source_transport
+            ):
+                return "unavailable"
             if self._google_change_blocks(db, account_id, arguments.get("name")):
                 return "unavailable"
             if not self.canvas_action_current(db, account_id, arguments) or not self.canvas_source_current(
@@ -3491,6 +3608,11 @@ class Store:
                 )
                 return False
             needs_review = bool(revision_id or review_policy or require_review or mail_repair or answer)
+            review_format = (
+                _native_review_format(db, task["account_id"], source, name, args)
+                if (not allowed or needs_review) and source_current is not None
+                else {}
+            )
             action_id = self._enqueue(
                 db,
                 task["account_id"],
@@ -3501,6 +3623,7 @@ class Store:
                     **canvas_binding,
                     **contact,
                     **mail_literal,
+                    **review_format,
                     **({"approval_required": True} if needs_review else {}),
                     **({"review_policy": review_policy} if review_policy else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
@@ -3529,6 +3652,7 @@ class Store:
                 queued,
                 preferences,
                 review_destination=review_policy == "owner-mail-destination-v1",
+                review_format=exact.get("review_format"),
             )
             db.execute(
                 "UPDATE tasks SET state='verified',result=?,lease=NULL WHERE id=?",
@@ -4033,6 +4157,8 @@ class Store:
             return "work-notice-stale"
         args = json.loads(proposal["args"])
         if proposal["action_digest"] not in (None, _action_digest(account_id, review_action, args)):
+            return "work-notice-stale"
+        if "review_format" in args and _native_review_matches(db, account_id, review_action, args) is None:
             return "work-notice-stale"
         if _has_recipient_revision(args) and not self._mail_literal_valid(
             db, account_id, review_action, args

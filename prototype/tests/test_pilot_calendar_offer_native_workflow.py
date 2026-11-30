@@ -7,7 +7,7 @@ import unittest
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from imperium.pilot import local_review
+from imperium.pilot import local_review, native_mail_review
 from imperium.pilot.google import CALENDAR_URL
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.store import identity
@@ -118,6 +118,11 @@ class CalendarOfferNativeWorkflowTests(unittest.TestCase):
         self.assertIn("10:00 AM", args["body"])
         review_id, body = self.output(f, transport)[-1]
         self.assertEqual(f.store.task(review_id)["sms_review_action"], action)
+        self.assertEqual(task["args"]["review_format"], native_mail_review.VERSION)
+        rendered = native_mail_review.details("gmail.send", args)
+        self.assertIsNotNone(rendered)
+        self.assertIn(rendered, body)
+        self.assertEqual(native_mail_review.recover_details("gmail.send", rendered), args)
         self.assertIn("APPROVE " + action, body)
         self.assertEqual(f.http.calls, before)
         self.assertEqual(len(f.model_inputs), model_count)

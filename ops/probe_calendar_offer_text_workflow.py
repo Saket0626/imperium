@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from imperium.pilot.store import identity
+from imperium.pilot.native_mail_review import VERSION as NATIVE_REVIEW_VERSION, details as native_details
 import test_pilot_calendar_offer_carrier_workflow as bw_test
 import test_pilot_calendar_offer_native_workflow as native_test
 
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PATHS = (
     "prototype/imperium/pilot/calendar_offer_text_continuity.py",
     "prototype/imperium/pilot/store.py",
+    "prototype/imperium/pilot/native_mail_review.py",
     "prototype/imperium/pilot/engine.py",
     "prototype/imperium/pilot/privacy.py",
     "prototype/imperium/pilot/voice_conversation.py",
@@ -101,6 +103,14 @@ def evidence(f, source, action, transport):
         "state": saved["state"],
     }
     assert {k: verified[k] for k in ("to", "subject", "body")} == exact
+    review_format = saved["args"].get("review_format")
+    if transport in {"RCS", "iMessage"}:
+        assert review_format == NATIVE_REVIEW_VERSION
+        review_parts = [m for m in messages if m.get("review_action") == action]
+        assert len(review_parts) == 1
+        assert native_details("gmail.send", exact) in review_parts[0]["body"]
+    else:
+        assert review_format is None
     final_parts = [m for m in messages if m.get("parent") == action and m.get("review_action") is None]
     assert final_parts and all(
         m["state"] == "delivered" and m["callback_delivery"] == "delivered" for m in final_parts
@@ -113,6 +123,7 @@ def evidence(f, source, action, transport):
         "offer_action_id": action,
         "source_state": source_task["state"],
         "outcome": verified,
+        "review_format": review_format or "legacy",
         "messages": messages,
         "fixture_gmail_sends": 1,
         "final_reply_delivered_fixture": True,

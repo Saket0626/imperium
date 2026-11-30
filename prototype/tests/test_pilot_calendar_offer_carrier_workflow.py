@@ -3,7 +3,7 @@
 from copy import deepcopy
 import unittest
 
-from imperium.pilot.store import identity, encode
+from imperium.pilot.store import bandwidth_sms_parts, identity, encode, review_text
 from imperium.pilot.service import Application
 import test_pilot_studio_calendar_offer as studio_fixture
 import test_pilot_bandwidth_integration as carrier_fixture
@@ -103,6 +103,7 @@ class CalendarOfferCarrierWorkflowTests(unittest.TestCase):
         self.assertEqual(saved["state"], "proposed")
         self.assertTrue(saved["args"]["approval_required"])
         self.assertEqual(saved["args"]["calendar_offer"]["version"], "calendar-offer-text-v1")
+        self.assertNotIn("review_format", saved["args"])
         args = saved["args"]["arguments"]
         self.assertEqual(args["to"], "joe@example.test")
         self.assertEqual(args["subject"], "Meeting time options")
@@ -112,6 +113,17 @@ class CalendarOfferCarrierWorkflowTests(unittest.TestCase):
         review = self.drain(deliver=False)
         self.assertGreaterEqual(len(review), 2)
         self.assertEqual(set(review), set(self.review_parts(action)))
+        original = review_text(
+            "gmail.send",
+            args,
+            action,
+            False,
+            self.store.account("owner")["preferences"],
+            review_destination=saved["args"].get("review_policy") == "owner-mail-destination-v1",
+        )
+        self.assertEqual(
+            [self.store.task(part)["args"]["body"] for part in review], bandwidth_sms_parts(original)
+        )
         for part in review[:-1]:
             self.deliver(part)
         first = self.receive("natural-early-approve", "APPROVE " + action)

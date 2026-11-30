@@ -556,9 +556,9 @@ class RbmTests(unittest.TestCase):
         self.assertIn(reply, transcript)
         self.assertIn(command, transcript)
         self.assertIn(f"Reply APPROVE {action}", reply)
-        rendered_draft = next(content for content in context if 'Subject: "Arrival"' in content)
-        self.assertIn(f'To: "{second}"', rendered_draft)
-        self.assertIn('Message: "Ten minutes late."', rendered_draft)
+        rendered_draft = next(content for content in context if "Subject: Arrival" in content)
+        self.assertIn(f"To: {second}", rendered_draft)
+        self.assertIn("Message:\n> Ten minutes late.", rendered_draft)
         self.assertFalse(any(action in content for content in context))
 
         question = "What subject did you put on that email draft?"
@@ -1420,11 +1420,12 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(task["state"], "proposed")
         self.assertEqual(task["args"]["arguments"], pay)
         lines = body.splitlines()
-        self.assertIn(f'To: "{pay["to"]}"', lines)
-        self.assertIn(f'Subject: "{pay["subject"]}"', lines)
+        self.assertIn(f"To: {pay['to']}", lines)
+        self.assertIn(f"Subject: {pay['subject']}", lines)
         self.assertIn("Message:", lines)
         self.assertEqual(
-            "\n".join(json.loads(line[2:]) for line in lines if line.startswith("> ")), pay["body"]
+            "\n".join(line[2:] if line.startswith("> ") else "" for line in lines if line.startswith(">")),
+            pay["body"],
         )
         self.assertFalse(any(line.startswith("APPROVE") for line in lines))
         self.assertEqual(sum(line.startswith(f"Reply APPROVE {action}") for line in lines), 1)
