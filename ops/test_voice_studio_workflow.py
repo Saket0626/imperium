@@ -93,7 +93,7 @@ def _startup_devtools_port(path):
 
 
 @contextmanager
-def _owned_browser_profile(chrome, output, profile_prefix):
+def _owned_browser_profile(chrome, output, profile_prefix, *, mute_audio=True, on_root=None):
     if type(profile_prefix) is not str or not re.fullmatch(r"vance-[a-z0-9-]{1,64}-", profile_prefix):
         raise ValueError("invalid fixture profile prefix")
     output = Path(output)
@@ -118,7 +118,7 @@ def _owned_browser_profile(chrome, output, profile_prefix):
             "--no-first-run",
             "--disable-background-networking",
             "--disable-component-update",
-            "--mute-audio",
+            *(["--mute-audio"] if mute_audio else []),
             "--remote-debugging-port=0",
             f"--user-data-dir={profile}",
             "about:blank",
@@ -129,6 +129,8 @@ def _owned_browser_profile(chrome, output, profile_prefix):
             process = owned_process(command)
             report.update(root_pid=process.pid, state="running", body_state="running")
             record()
+            if on_root is not None:
+                on_root(process.pid)
             yield profile
             report["body_state"] = "completed"
         except BaseException as error:
@@ -169,8 +171,8 @@ def _owned_browser_profile(chrome, output, profile_prefix):
 
 
 @contextmanager
-def browser(chrome, output, *, profile_prefix="vance-workflow-chrome-"):
-    with _owned_browser_profile(chrome, output, profile_prefix) as profile:
+def browser(chrome, output, *, profile_prefix="vance-workflow-chrome-", mute_audio=True, on_root=None):
+    with _owned_browser_profile(chrome, output, profile_prefix, mute_audio=mute_audio, on_root=on_root) as profile:
         try:
             port_file = Path(profile) / "DevToolsActivePort"
             # A cold Chromium start on a loaded Windows host can exceed the

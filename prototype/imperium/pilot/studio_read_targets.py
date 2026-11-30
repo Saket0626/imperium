@@ -32,6 +32,7 @@ from .read_providers import (
     TODOIST,
     FIGMA,
     ZOOM,
+    HUBSPOT,
 )
 from .studio_connections import _current
 
@@ -61,6 +62,7 @@ SUPPORTED = frozenset(
         TODOIST.namespace,
         FIGMA.namespace,
         ZOOM.namespace,
+        HUBSPOT.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -530,6 +532,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == HUBSPOT.namespace:
+        from .hubspot_provider import COMPANY_GET
+
+        return (HUBSPOT, "Company", tuple(
+            (target, ((COMPANY_GET, "Prepare company metadata", f'Read HubSpot metadata for company ID "{target}"'),))
+            for target in grant.targets
+        ))
     if namespace == ZOOM.namespace:
         from .zoom_provider import MEETINGS_LIST
 

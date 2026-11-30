@@ -72,6 +72,7 @@ _CARDS = {
     "todoist-read": ("work", "Todoist", "Exact private project · one temporary active-task page", "TD"),
     "figma-read": ("work", "Figma", "Exact Design file · temporary metadata only", "FG"),
     "zoom-read": ("work", "Zoom", "Own hosted meetings · temporary first page", "ZM"),
+    "hubspot-read": ("work", "HubSpot", "Exact company · temporary metadata only", "HS"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -105,6 +106,7 @@ _SETUP_GUIDES = {
     "todoist-read": "todoist",
     "figma-read": "figma",
     "zoom-read": "zoom",
+    "hubspot-read": "hubspot",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -120,6 +122,7 @@ _SETUP_DEPENDENCIES = {
     "todoist-read": "provider-policy-and-admission",
     "figma-read": "provider-policy-and-admission",
     "zoom-read": "provider-policy-and-admission",
+    "hubspot-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

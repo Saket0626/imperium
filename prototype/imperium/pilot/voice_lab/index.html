@@ -28,6 +28,7 @@
   <script src="/airtable-transient.js" defer></script>
   <script src="/action-review-deadline.js" defer></script>
   <script src="/tasks-date-correction-panel.js" defer></script>
+  <script src="/tasks-completion-panel.js" defer></script>
   <script src="/calendar-offer-panel.js" defer></script>
   <script src="/gmail-reply-panel.js" defer></script>
   <script src="/quick-action-launcher.js" defer></script>
@@ -38,6 +39,7 @@
   <script src="/company-letter-panel.js" defer></script>
   <script src="/setup-voice-audition.js" defer></script>
   <script src="/stock-voice-comparison.js" defer></script>
+  <script src="/channel-wording-panel.js" defer></script>
   <script src="/studio-listen-panel.js" defer></script>
   <script src="/studio-finish-wait.js" defer></script>
   <script src="/speech-boundary-refinements.js" defer></script>
@@ -351,6 +353,7 @@
             <section id="studio-gmail-reply" class="task-detail calendar-offer-panel" aria-label="Reply to verified Gmail message" hidden></section>
             <section id="studio-calendar-offer" class="task-detail calendar-offer-panel" aria-label="Offer saved Calendar meeting times" hidden></section>
             <section id="studio-tasks-date-correction" class="task-detail date-correction-panel" aria-label="Google Tasks date correction" hidden></section>
+            <section id="studio-tasks-completion" class="task-detail date-correction-panel" aria-label="Google Tasks completion" hidden></section>
             <section id="studio-briefing-control" class="lead-queue-control" hidden aria-labelledby="studio-briefing-heading">
               <div class="side-heading"><div><p class="eyebrow">SCHEDULES</p><h3 id="studio-briefing-heading">Daily briefing</h3></div><button id="studio-briefing-open" type="button" aria-expanded="false" aria-controls="studio-briefing-panel" disabled>Inspect</button></div>
               <p class="note">Inspect saved daily briefing schedules and explicitly stop future runs. No new briefing is sent here.</p>
@@ -395,9 +398,10 @@
           </section>
                     <section class="side-panel" aria-labelledby="studio-wording-heading">
             <p class="eyebrow">PERSONALITY</p><h2 id="studio-wording-heading">Your assistant's style</h2>
-            <p class="note">Wording style and spoken voice are independent preferences. Preview a style before applying it.</p>
+            <p class="note">Wording and spoken voice are independent. Apply style sets your default and removes the current speaking override; Reset style restores Friend and clears both wording overrides. Voice settings are preserved.</p>
             <label class="stacked-label">Wording profile <select id="studio-wording"><option value="butler">Butler</option><option value="robotic">Robotic</option><option value="friend">Friend</option></select></label>
             <div class="controls"><button id="studio-style-preview" type="button" disabled>Preview</button><button id="studio-style-apply" type="button" disabled>Apply style</button><button id="studio-style-reset" type="button" disabled>Reset style</button></div>
+            <section id="studio-channel-wording" class="channel-wording-panel" hidden></section>
           </section>
           <details class="side-panel settings-panel" open>
             <summary>Voice</summary>

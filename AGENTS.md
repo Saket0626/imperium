@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Channel wording UI: exact current normal/Offline owner CAS per existing SMS/voice channel, preview reference fixtures and explicit save/reset only; separate voice identity/rate/locale/expression, no send/model or private/crew/revoke authority.
+- HubSpot independent exact installation identity/app/client/HUB and company pin, two documented introspections and one exact metadata GET, transient narrow company literal only. No contact/recipient/import/search/writes/live claims.
+- Google Tasks completion only independently injected fixture admission and exact verified ordinary VANCE-created task/version/status under normal owner review, conditional status-only update/readback and GET-only uncertain reconciliation; no production admission/duplicate/other fields.
+- Native digital render proof is process-scoped only, no mic/system capture/PCM retention, no physical hearing or automatic gain claim.
+
 - Quick start public seed: only fixed exact locally verified public synthetic canary report/seed binding and Vulkan/4096/6 matching recipe on existing cold fallback; no owner prompt/cache, no warm/default cold change. Independently verified protected restore and unchanged full no-action + speech proof; absent/incompatible/restore failure normal cold, per-launch copy retired.
 
 - Selected Calendar time-only update: same current normal exact verified complete primary personal owner-organized timed nonrecurring no-guest event ID/ETag/source hash, fixed title, user picks new times, separately reviewed conditional PATCH and independent readback. No title/attendee changes, no duplicate/conflicting or uncertain retry; fail closed on exact stale/source drift.

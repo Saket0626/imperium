@@ -38,6 +38,8 @@ _FIELDS = {
 
 
 class TaskRescheduleJournal:
+    _FILENAME = "google-tasks-reschedule-operations.sqlite3"
+
     def __init__(self, directory, key):
         try:
             self._cipher = Fernet(key.encode("ascii") if type(key) is str else key)
@@ -50,7 +52,7 @@ class TaskRescheduleJournal:
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             if os.name != "nt":
                 directory.chmod(0o700)
-            self.path = directory / "google-tasks-reschedule-operations.sqlite3"
+            self.path = directory / self._FILENAME
             if self.path.is_symlink():
                 raise OSError()
             with self._db() as db:
@@ -272,6 +274,19 @@ class TaskRescheduleJournal:
             value = self._decode(approval, row)
             return {field: value[field] for field in _FIELDS - {"binding"}}
 
+    @staticmethod
+    def _binding_approval(raw):
+        preview = dict(raw["preview"])
+        if preview.pop("namespace") != p.NAMESPACE or preview.pop("operation") != p.RESCHEDULE:
+            raise ValueError()
+        source = p.TaskSource(**preview.pop("source"))
+        return p.TaskRescheduleApproval(
+            raw["operation_id"],
+            p.ReschedulePreview(source=source, **preview),
+            raw["approved_at"],
+            raw["expires_at"],
+        )
+
     def recover(self, account_id, operation_id):
         """Exact original review recovery only; no authority or resend."""
         if not read._matches(account_id, read._ACCOUNT):
@@ -290,16 +305,7 @@ class TaskRescheduleJournal:
                 if type(row[5]) is not bytes or len(row[5]) > 24576:
                     raise ValueError()
                 raw = json.loads(self._cipher.decrypt(row[5]))["binding"]
-                preview = dict(raw["preview"])
-                if preview.pop("namespace") != p.NAMESPACE or preview.pop("operation") != p.RESCHEDULE:
-                    raise ValueError()
-                source = p.TaskSource(**preview.pop("source"))
-                approval = p.TaskRescheduleApproval(
-                    raw["operation_id"],
-                    p.ReschedulePreview(source=source, **preview),
-                    raw["approved_at"],
-                    raw["expires_at"],
-                )
+                approval = self._binding_approval(raw)
                 if approval.account_id != account_id or approval.operation_id != operation_id:
                     raise ValueError()
                 self._decode(approval, row)

@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: HubSpot
+
+30 independent read families / 52 registered operations, 31 supported directory surfaces including Google action family. [HubSpot](hubspot-company-metadata.md) is independently scoped fixture-verified exact installation identity and selected company metadata (name/industry/timestamps), temporary literal display; no contact or recipient authority, writes, retention or live OAuth setup claim.
+
 ### Newest scoped surface: Zoom
 
 29 independent read families / 51 registered operations, 30 directory surfaces including Google action family. [Zoom](zoom-self-meeting-metadata.md) fixture-verifies exact self/account host identity, bounded scheduled own-meeting first page through two granular read scopes; transient narrow metadata only, no join link/secret or participant/recording retention. Live eligible independently registered app and actual owner consent required.

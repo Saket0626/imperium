@@ -282,7 +282,9 @@ def snapshot(session, *, external_execution=False):
         if external_execution and visibility == "normal":
             from .studio_tasks_reschedule import activities as correction_activities
 
-            extra = correction_activities(session, context_generation)
+            from .studio_tasks_completion import activities as completion_activities
+
+            extra = correction_activities(session, context_generation) + completion_activities(session, context_generation)
             if extra:
                 merged = {task["id"]: task for task in tasks}
                 merged.update({task["id"]: task for task in extra})
@@ -291,6 +293,8 @@ def snapshot(session, *, external_execution=False):
                 )[:_TASK_LIMIT]
         # A local owner lab may read an existing route mapping, but no handset
         # delivery is implied and it may not have an available channel adapter.
+        from .studio_channel_wording import projection as _wording_channels
+
         status = {
             "protocol": PROTOCOL,
             "context_generation": context_generation,
@@ -301,6 +305,11 @@ def snapshot(session, *, external_execution=False):
             "provisioned": bool(account["provisioned"]),
             "time_zone": account["timezone"],
             "wording_profile": effective_profile(preferences, "voice"),
+            **(
+                {"wording_channels": _wording_channels(communication, context_generation)}
+                if normal_scope and not session.crew_profile
+                else {}
+            ),
             "voice": voice,
             "google": connection_info,
             **{

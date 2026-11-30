@@ -2455,6 +2455,7 @@ class BrowserVoiceLab:
             "/action-review-deadline.js": ("action-review-deadline.js", "text/javascript; charset=utf-8"),
             "/studio-listen-panel.js": ("studio-listen-panel.js", "text/javascript; charset=utf-8"),
             "/studio-finish-wait.js": ("studio-finish-wait.js", "text/javascript; charset=utf-8"),
+            "/tasks-completion-panel.js": ("tasks-completion-panel.js", "text/javascript; charset=utf-8"),
             "/tasks-date-correction-panel.js": (
                 "tasks-date-correction-panel.js",
                 "text/javascript; charset=utf-8",
@@ -2467,6 +2468,7 @@ class BrowserVoiceLab:
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/stock-voice-comparison.js": ("stock_voice_comparison.js", "text/javascript; charset=utf-8"),
+            "/channel-wording-panel.js": ("channel_wording_panel.js", "text/javascript; charset=utf-8"),
             "/quick-action-launcher.js": ("quick_action_launcher.js", "text/javascript; charset=utf-8"),
             "/workspace-overview.js": ("workspace_overview.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
@@ -2521,6 +2523,9 @@ class BrowserVoiceLab:
         reschedule_broker = None
         reschedule_selected = None
         reschedule_claim = None
+        completion_broker = None
+        completion_selected = None
+        completion_claim = None
         lead_review = None
         lead_lifecycle_review = None
         lead_followup_review = None
@@ -5175,6 +5180,51 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-wording-channel-change" and studio and not session.crew_profile:
+                    request_id, scope, setting_generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    if (
+                        set(value)
+                        != {"type", "request", "scope", "generation", "channel", "profile", "expected"}
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(setting_generation) is not int
+                        or setting_generation < 0
+                    ):
+                        continue
+                    from .studio_channel_wording import change as channel_wording_change
+
+                    with work_lock, session.lock:
+                        result = {"status": "unavailable"}
+                        if (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        ):
+                            result = channel_wording_change(
+                                session,
+                                scope,
+                                setting_generation,
+                                value["channel"],
+                                value["profile"],
+                                value["expected"],
+                            )
+                    send(
+                        {
+                            "type": "studio-wording-channel-result",
+                            "request": request_id,
+                            "scope": scope,
+                            "generation": setting_generation,
+                            "result": result,
+                        }
+                    )
                 elif kind == "studio-saved-briefing" and studio:
                     request_id, scope, generation = (
                         value.get("request"),
@@ -6571,7 +6621,15 @@ class BrowserVoiceLab:
                     detail = None
                     tasks_recovery_offer = None
                     reschedule_selected = None
-                    from . import studio_tasks_reschedule as correction
+                    completion_selected = None
+                    from . import studio_tasks_reschedule as correction, studio_tasks_completion as completion
+
+                    if completion_broker is None and completion.service(self.pilot) is not None:
+                        completion_broker = completion.Broker(session)
+                    if completion_broker is not None:
+                        completion_broker.clear()
+                        if completion_claim is not None and completion_claim[1] == "preview":
+                            completion_claim = None
 
                     if reschedule_broker is None and correction.service(self.pilot) is not None:
                         reschedule_broker = correction.Broker(session)
@@ -6589,6 +6647,14 @@ class BrowserVoiceLab:
                             )
                             if detail is None:
                                 detail = studio_activity.detail(session, action_id, scope)
+                            if completion_broker is not None:
+                                completion_detail = completion.detail(session, action_id, scope)
+                                if completion_detail is not None:
+                                    if detail and completion_detail.get("operation") == "tasks.task.create":
+                                        if "tasks_completion" in completion_detail:
+                                            detail["tasks_completion"] = completion_detail["tasks_completion"]
+                                    else:
+                                        detail = completion_detail
                             if (
                                 current_detail
                                 and detail
@@ -6709,6 +6775,59 @@ class BrowserVoiceLab:
                                             )
                                     else:
                                         detail.pop("tasks_date_correction", None)
+                            if current_detail and detail and completion_broker is not None:
+                                with work_lock, session.lock:
+                                    completion_idle = not (
+                                        pending_text is not None
+                                        or listening
+                                        or finishing_capture is not None
+                                        or local_work_busy
+                                        or worker_busy
+                                        or session.busy
+                                    )
+                                    generation = session.generation
+                                    if (
+                                        completion_idle
+                                        and detail.get("tasks_completion", {}).get("mode") == "complete"
+                                    ):
+                                        detail["tasks_completion"] = {
+                                            "mode": "complete",
+                                            "generation": generation,
+                                        }
+                                        completion_selected = (
+                                            action_id,
+                                            detail["digest"],
+                                            scope,
+                                            generation,
+                                            "complete",
+                                        )
+                                    elif (
+                                        completion_idle
+                                        and detail.get("operation") == "tasks.task.complete"
+                                        and detail.get("state") == "uncertain"
+                                    ):
+                                        token = completion_broker.recovery_offer(
+                                            action_id,
+                                            detail["digest"],
+                                            scope,
+                                            generation,
+                                            lambda: connection.state is State.OPEN and not handler_done,
+                                        )
+                                        if token is not None:
+                                            detail["tasks_completion"] = {
+                                                "mode": "reconcile",
+                                                "generation": generation,
+                                                "token": token,
+                                            }
+                                            completion_selected = (
+                                                action_id,
+                                                detail["digest"],
+                                                scope,
+                                                generation,
+                                                "reconcile",
+                                            )
+                                    else:
+                                        detail.pop("tasks_completion", None)
                             if (
                                 current_detail
                                 and detail
@@ -6990,6 +7109,223 @@ class BrowserVoiceLab:
 
                     self.local_review_worker = threading.Thread(
                         target=run_correction, name="vance-studio-tasks-date-correction", daemon=False
+                    )
+                    self.local_review_worker.start()
+                elif (
+                    kind
+                    in {
+                        "studio-tasks-completion-preview",
+                        "studio-tasks-completion-confirm",
+                        "studio-tasks-completion-cancel",
+                        "studio-tasks-completion-reconcile",
+                    }
+                    and studio
+                    and session.local_review_enabled
+                ):
+                    from . import studio_tasks_completion as completion
+
+                    operation = kind.removeprefix("studio-tasks-completion-")
+                    base = {"type", "request", "scope", "generation", "action_id", "digest"}
+                    extra = {
+                        "preview": set(),
+                        "confirm": {"token", "review_digest", "confirmed"},
+                        "cancel": {"token", "review_digest"},
+                        "reconcile": {"token"},
+                    }[operation]
+                    request, scope, generation, action_id, digest = (
+                        value.get(key) for key in ("request", "scope", "generation", "action_id", "digest")
+                    )
+                    token, review_digest = (value.get(key) for key in ("token", "review_digest"))
+                    if (
+                        set(value) != base | extra
+                        or type(request) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request)
+                        or type(action_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{32}", action_id)
+                        or type(digest) is not str
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                        or (
+                            operation in {"confirm", "reconcile"}
+                            and (type(token) is not str or not re.fullmatch(r"[a-f0-9]{32}", token))
+                        )
+                        or (
+                            operation == "confirm"
+                            and (
+                                value.get("confirmed") is not True
+                                or type(review_digest) is not str
+                                or not re.fullmatch(r"[a-f0-9]{64}", review_digest)
+                            )
+                        )
+                        or (
+                            operation == "cancel"
+                            and not (
+                                (token is None and review_digest is None)
+                                or (
+                                    type(token) is str
+                                    and re.fullmatch(r"[a-f0-9]{32}", token)
+                                    and type(review_digest) is str
+                                    and re.fullmatch(r"[a-f0-9]{64}", review_digest)
+                                )
+                            )
+                        )
+                    ):
+                        continue
+                    expected = (
+                        action_id,
+                        digest,
+                        scope,
+                        generation,
+                        "reconcile" if operation == "reconcile" else "complete",
+                    )
+                    if operation == "cancel":
+                        with work_lock:
+                            if completion_selected == expected and completion_broker is not None:
+                                completion_broker.cancel(
+                                    action_id, digest, token, review_digest, scope, generation
+                                )
+                                if completion_claim is not None and completion_claim[1] == "preview":
+                                    completion_claim = None
+                        continue
+                    fields = {
+                        "type": "studio-tasks-completion-preview-result"
+                        if operation == "preview"
+                        else "studio-tasks-completion-result",
+                        "request": request,
+                        "scope": scope,
+                        "generation": generation,
+                        "action_id": action_id,
+                        "digest": digest,
+                    }
+                    with work_lock, session.lock:
+                        valid = bool(
+                            completion_broker is not None
+                            and completion.service(self.pilot) is not None
+                            and completion_selected == expected
+                            and scope == session.context_generation()
+                            and generation == session.generation
+                        )
+                        idle = not (
+                            pending_text is not None
+                            or listening
+                            or finishing_capture is not None
+                            or local_work_busy
+                            or worker_busy
+                            or session.busy
+                        )
+                        if valid and idle:
+                            claim = (object(), operation)
+                            completion_claim = claim
+                            local_work_busy = True
+                    if not valid or not idle:
+                        send(
+                            fields
+                            | {"status": "unavailable"}
+                            | ({"review": None} if operation == "preview" else {})
+                        )
+                        continue
+
+                    def run_completion(
+                        selected_operation=operation,
+                        selected_scope=scope,
+                        selected_generation=generation,
+                        selected_action=action_id,
+                        selected_digest=digest,
+                        selected_token=token,
+                        selected_review_digest=review_digest,
+                        response=fields,
+                        selected_claim=claim,
+                        selected_key=expected,
+                    ):
+                        nonlocal local_work_busy, completion_claim, completion_selected
+                        deadline = time.monotonic() + 45
+
+                        def work_current():
+                            return (
+                                completion_claim is selected_claim
+                                and not handler_done
+                                and connection.state is State.OPEN
+                                and time.monotonic() < deadline
+                                and session.context_generation() == selected_scope
+                                and session._valid()
+                            )
+
+                        def current():
+                            return (
+                                work_current()
+                                and session.generation == selected_generation
+                                and (selected_operation != "preview" or completion_selected == selected_key)
+                            )
+
+                        try:
+                            if selected_operation == "preview":
+                                status, review = completion_broker.preview(
+                                    selected_action,
+                                    selected_digest,
+                                    selected_scope,
+                                    selected_generation,
+                                    current,
+                                )
+                                result = {"status": status, "review": review}
+                            elif selected_operation == "confirm":
+                                status, completion_id = completion_broker.confirm(
+                                    selected_action,
+                                    selected_digest,
+                                    selected_token,
+                                    selected_review_digest,
+                                    selected_scope,
+                                    selected_generation,
+                                    True,
+                                    current,
+                                    work_authorized=work_current,
+                                )
+                                result = {
+                                    "status": status,
+                                    **({"completion_id": completion_id} if completion_id else {}),
+                                }
+                            else:
+                                status, completion_id = completion_broker.reconcile(
+                                    selected_action,
+                                    selected_digest,
+                                    selected_token,
+                                    selected_scope,
+                                    selected_generation,
+                                    current,
+                                    work_authorized=work_current,
+                                )
+                                result = {
+                                    "status": status,
+                                    **({"completion_id": completion_id} if completion_id else {}),
+                                }
+                            if current():
+                                send(response | result)
+                        except Exception:
+                            with suppress(ConnectionClosed, sqlite3.Error, ProviderError, OSError):
+                                if current():
+                                    send(
+                                        response
+                                        | {"status": "unavailable"}
+                                        | ({"review": None} if selected_operation == "preview" else {})
+                                    )
+                        finally:
+                            with work_lock:
+                                if completion_claim is selected_claim:
+                                    completion_claim = None
+                                    if selected_operation != "preview":
+                                        completion_selected = None
+                                local_work_busy = False
+                                if (
+                                    handler_done
+                                    and not worker_busy
+                                    and (recognizer is None or recognizer.done.is_set())
+                                ):
+                                    self.idle.set()
+
+                    self.local_review_worker = threading.Thread(
+                        target=run_completion, name="vance-studio-tasks-completion", daemon=False
                     )
                     self.local_review_worker.start()
                 elif (

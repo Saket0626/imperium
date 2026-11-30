@@ -246,9 +246,9 @@ def _source_fence(db, pilot, approval):
 def _source_pending(db, owner, source):
     return (
         db.execute(
-            "SELECT 1 FROM tasks WHERE account_id=? AND kind='action' AND json_extract(args,'$.name')=? "
+            "SELECT 1 FROM tasks WHERE account_id=? AND kind='action' AND json_extract(args,'$.name') IN ('tasks.task.reschedule','tasks.task.complete') "
             "AND json_extract(args,'$.arguments.source_operation_id')=? AND state IN ('proposed','waiting','running','uncertain','verified') LIMIT 1",
-            (owner, _OPERATION, source),
+            (owner, source),
         ).fetchone()
         is not None
     )

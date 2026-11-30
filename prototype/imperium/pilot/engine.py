@@ -90,6 +90,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "airtable.records.list",
         "todoist.tasks.list",
         "figma.file.get",
+        "hubspot.company.get",
         "zoom.meetings.list",
     }
 )
@@ -263,6 +264,9 @@ class Pilot:
         figma_manager=None,
         figma_connector=None,
         figma_capabilities=None,
+        hubspot_manager=None,
+        hubspot_connector=None,
+        hubspot_capabilities=None,
         zoom_manager=None,
         zoom_connector=None,
         zoom_capabilities=None,
@@ -354,6 +358,8 @@ class Pilot:
         self.todoist_capabilities = dict(todoist_capabilities or {})
         self.figma_manager, self.figma_connector = figma_manager, figma_connector
         self.figma_capabilities = dict(figma_capabilities or {})
+        self.hubspot_manager, self.hubspot_connector = hubspot_manager, hubspot_connector
+        self.hubspot_capabilities = dict(hubspot_capabilities or {})
         self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
         self.zoom_capabilities = dict(zoom_capabilities or {})
         self.owner_offline = owner_offline is True
@@ -1870,7 +1876,7 @@ class Pilot:
         from .presence import COMPANY_CAPABILITIES
 
         name, args = task["args"]["name"], task["args"]["arguments"]
-        if name == "tasks.task.reschedule":
+        if name in {"tasks.task.reschedule", "tasks.task.complete"}:
             raise ProviderError("studio-reschedule-dedicated-review-required")
         if name in INTERNAL_READ_CAPABILITIES or name in COMPANY_CAPABILITIES:
             raise ProviderError("internal-read-not-dispatchable")

@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Channel wording, reviewed fixture task completion, HubSpot and actual stock digital rendering
+
+Actual independent SMS/voice settings in authenticated normal/Offline Studio, seven Chrome stages/16 exact V8 guards/40 related Python tests, no carrier or voice-setting coupling. HubSpot exact admitted company transient metadata, 13 tests incl16 negatives and five actual browser stages. Exact Google ordinary VANCE-created task completion fixture only, seven focused +22 related tests and five Chrome stages, separate conditional status-only review and GET-only uncertainty reconciliation; no production admission/live provider claim. Actual fresh native George/Alba A/B digital Windows process output both nonzero with tone control and strict closure; no physical hearing, raw saved audio or automatic gain. Final integrated source78/78. $0.
+
 ### Actual quicker local Studio readiness
 
 Exact pushed `b942effa` archive 40/40, 441 byte-matched runtime paths; preceding exact `db4ddb0c` product package 79/79, 441 byte matches. Actual Showcase 03 100 screenshot panels, 4 WAVs, 30 surfaces; six Chrome stages with 390/320px and strict closure.

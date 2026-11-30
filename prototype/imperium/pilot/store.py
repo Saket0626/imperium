@@ -958,7 +958,7 @@ class Store:
             return row[0] if row else None
 
     def enqueue(self, account_id, kind, args, key, **kwargs):
-        if kind == "action" and isinstance(args, dict) and args.get("name") == "tasks.task.reschedule":
+        if kind == "action" and isinstance(args, dict) and args.get("name") in {"tasks.task.reschedule", "tasks.task.complete"}:
             raise ValueError("studio-reschedule-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "calendar_reschedule_source" in args:
             raise ValueError("selected-calendar-reschedule-dedicated-review-required")
@@ -1384,6 +1384,13 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def hubspot_literal(content):
+            if "hubspot" not in content.casefold():
+                return False
+            from .hubspot_plan import exact_arguments
+
+            return exact_arguments(content, "hubspot.company.get") is not None
+
         def zoom_literal(content):
             if "zoom" not in content.casefold():
                 return False
@@ -1539,6 +1546,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and hubspot_literal(content):
+                content = "I asked Vance to review exact HubSpot company metadata in Studio."
             elif for_reasoning and row["role"] == "user" and zoom_literal(content):
                 content = "I asked Vance to review my hosted Zoom meeting metadata in Studio."
             elif for_reasoning and row["role"] == "user" and teams_literal(content):
@@ -1577,6 +1586,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and hubspot_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact HubSpot company metadata in Studio."
             elif for_reasoning and zoom_literal(current["content"]):
                 entry["content"] = "I asked Vance to review my hosted Zoom meeting metadata in Studio."
             elif for_reasoning and teams_literal(current["content"]):
@@ -2115,6 +2126,8 @@ class Store:
     def canvas_action_current(db, account_id, arguments):
         # Compatibility entry point: both old Canvas and new external bindings.
         name = arguments.get("name")
+        if name == "tasks.task.complete" or {"tasks_completion_binding", "studio_completion_review"}.intersection(arguments):
+            return False
         if name == "tasks.task.reschedule":
             from .tasks_reschedule_admission import current
 
@@ -2273,7 +2286,7 @@ class Store:
             if not home_review_context_current(db, account_id, task_id, source_event_id=source_event_id):
                 return "unavailable"
             arguments = json.loads(frozen["args"])
-            if arguments.get("name") == "tasks.task.reschedule":
+            if arguments.get("name") in {"tasks.task.reschedule", "tasks.task.complete"}:
                 return "unavailable"
             digest = _action_digest(account_id, task_id, arguments)
             if frozen["action_digest"] not in (None, digest):
@@ -2516,7 +2529,7 @@ class Store:
 
     def _cancel(self, db, account_id, task_id):
         if db.execute(
-            "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' AND json_extract(args,'$.name')='tasks.task.reschedule'",
+            "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' AND json_extract(args,'$.name') IN ('tasks.task.reschedule','tasks.task.complete')",
             (task_id, account_id),
         ).fetchone():
             return False
@@ -2824,7 +2837,7 @@ class Store:
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
-        if name == "tasks.task.reschedule":
+        if name in {"tasks.task.reschedule", "tasks.task.complete"}:
             return None
         spec = BY_OPERATION.get(name)
         if name == "microsoft.todo.task.create":
@@ -3728,7 +3741,7 @@ class Store:
         calendar_offer=None,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
-        if name == "tasks.task.reschedule":
+        if name in {"tasks.task.reschedule", "tasks.task.complete"}:
             return False
         spec = BY_OPERATION.get(name)
         if spec is not None and spec.metadata_retention == "transient-only":
@@ -3998,7 +4011,7 @@ class Store:
 
             expired = db.execute(
                 "UPDATE tasks SET state=CASE WHEN stage='issuing' AND rcs_submit_phase='reserved' THEN 'failed' "
-                "WHEN stage='issuing' THEN 'uncertain' WHEN json_extract(args,'$.name')='tasks.task.reschedule' THEN 'failed' WHEN attempts>=3 THEN 'failed' ELSE 'waiting' END,"
+                "WHEN stage='issuing' THEN 'uncertain' WHEN json_extract(args,'$.name') IN ('tasks.task.reschedule','tasks.task.complete') THEN 'failed' WHEN attempts>=3 THEN 'failed' ELSE 'waiting' END,"
                 "error=CASE WHEN stage='issuing' AND rcs_submit_phase='reserved' THEN 'rcs-request-not-started' "
                 "ELSE 'worker-interrupted' END,lease=NULL "
                 "WHERE state='running' AND lease_until<=:now"
@@ -4057,7 +4070,7 @@ class Store:
                 "AND json_type(t.args,'$.local_review') IS NULL "
                 "AND (t.kind!='action' OR (json_extract(t.args,'$.name') IS NOT 'tasks.task.create' "
                 "AND json_extract(t.args,'$.name') IS NOT 'microsoft.todo.task.create' "
-                "AND json_extract(t.args,'$.name') IS NOT 'tasks.task.reschedule')) "
+                "AND json_extract(t.args,'$.name') IS NOT 'tasks.task.reschedule' AND json_extract(t.args,'$.name') IS NOT 'tasks.task.complete')) "
                 + (
                     "AND t.account_id=:scope_account AND COALESCE(t.approval_binding,json_extract(t.args,'$.messages_binding'))=:scope_binding "
                     if scoped

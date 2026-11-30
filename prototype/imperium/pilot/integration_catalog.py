@@ -561,6 +561,8 @@ def default_catalog(
     include_figma=False,
     zoom_enabled=False,
     include_zoom=False,
+    hubspot_enabled=False,
+    include_hubspot=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2112,5 +2114,22 @@ def default_catalog(
             ReceiptContract(fields, "Reviewed exact current Zoom user hosted-meeting metadata; temporary first page only.", True),
             ("upcoming hosted meetings for user id", "upcoming hosted meetings", "hosted meetings"),
             implementation="pilot" if zoom_enabled is True else "candidate",
+        ))
+    if hubspot_enabled is True or include_hubspot is True:
+        from .hubspot_provider import CAPABILITIES as HUBSPOT_CAPABILITIES, COMPANY_GET
+
+        app = AppContract("hubspot", "hubspot", "HubSpot", ("hubspot",))
+        apps = (*apps, app)
+        fields = (
+            "company_id", "company", "account_id", "hubspot_subject", "portal_id", "app_id", "client_id",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content", "identity_before", "identity_after",
+            "company_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            COMPANY_GET, app, HUBSPOT_CAPABILITIES[COMPANY_GET],
+            ReceiptContract(fields, "Exact reviewed HubSpot company metadata; temporary display only.", True),
+            ("metadata for company id", "company metadata", "company"),
+            implementation="pilot" if hubspot_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

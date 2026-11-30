@@ -1,5 +1,9 @@
 # Use VANCE now — owner pilot
 
+### Texting and speaking can have different wording
+
+In normal/Offline Studio Settings, **Wording by channel** previews the exact reference phrase and lets you separately save or follow default for SMS and voice. Voice identity and speaking settings are independent. [Guide](studio-channel-wording.md). HubSpot read-only Requirements are available, but eligible independently authorized app and exact company binding are still needed. Google Tasks completion UI remains fixture-admitted only until its independent live scope and conditional provider semantics are validated.
+
 ### Faster Quick start with the verified local cache
 
 Use the same installed **VANCE Studio - Quick start** or **Quick start Offline**. If no matching warm host is held, the exact admitted local Vulkan/4096 public synthetic startup cache can shorten readiness without dropping validation. Actual matched ephemeral run 44.7s→25.7s and first correct ordinary reply roughly 6.8s both. Other recipes, missing/changed assets and failed restore fall back to standard cold startup. [Details](studio-public-canary-quick-start.md).

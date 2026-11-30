@@ -453,6 +453,11 @@ class GoogleTasksRescheduleConnector:
         self._remaining(deadline)
         return current_source, current_grant
 
+    def _patch_spec(self, args, approval, recovery):
+        if type(approval) is not TaskRescheduleApproval or recovery:
+            raise ProviderError("tasks-reschedule-unsupported-request")
+        return _etag(approval.preview.expected_etag), canonical_body(args)
+
     def _request(self, kind, args, source, grant, authorized, deadline, *, approval=None, recovery=False):
         self._checkpoint(
             args, authorized, deadline, source=source, grant=grant, approval=approval, recovery=recovery
@@ -474,10 +479,11 @@ class GoogleTasksRescheduleConnector:
             url, params = API + "/users/@me/lists/" + list_id, {"fields": read.METADATA_FIELDS}
         elif kind == "task":
             url = task_url
-        elif kind == "patch" and type(approval) is TaskRescheduleApproval and not recovery:
+        elif kind == "patch":
+            etag, body = self._patch_spec(args, approval, recovery)
             url, method = task_url, "PATCH"
-            headers["If-Match"] = _etag(approval.preview.expected_etag)
-            kwargs = {"json": canonical_body(args)}
+            headers["If-Match"] = etag
+            kwargs = {"json": body}
         else:
             raise ProviderError("tasks-reschedule-unsupported-request")
         response = None

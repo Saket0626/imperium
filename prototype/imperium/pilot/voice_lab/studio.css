@@ -452,6 +452,19 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .side-panel .eyebrow { font-size: 10px; margin: 0 0 5px; }
 .side-panel h2 { margin: 0; font-size: 19px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
 .side-panel .note { margin: 8px 0; overflow-wrap: anywhere; }
+.channel-wording-panel:not([hidden]) { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; }
+.channel-wording-panel h3 { font-size:15px; margin:0 0 5px; }
+.channel-wording-default { font-size:12px; font-weight:600; color:#6d5739; margin:9px 0; }
+.channel-wording-cards { display:grid; gap:9px; }
+.channel-wording-card { border:1px solid #ded3bf; padding:10px; background:#f8f4ec; min-width:0; }
+.channel-wording-card h4 { font-size:13px; margin:0; }
+.channel-wording-saved { font-size:12px; font-weight:600; line-height:1.4; margin:5px 0 9px; }
+.channel-wording-card .stacked-label { margin:0 0 7px; }
+.channel-wording-card select { width:100%; min-width:0; min-height:44px; }
+.channel-wording-buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.channel-wording-buttons button { min-height:44px; font-size:12px; white-space:normal; padding:6px 8px; line-height:1.25; }
+.channel-wording-buttons button:last-child { grid-column:1/-1; color:#725638; }
+.channel-wording-sample:not([hidden]) { margin:9px 0 0; padding:9px 10px; border-left:2px solid var(--accent); background:#eee7d9; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
 .side-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .state-list { margin: 14px 0 0; padding: 0; }
 .state-list > div { display: grid; grid-template-columns: minmax(75px,.7fr) minmax(0,1.3fr); gap: 8px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); }

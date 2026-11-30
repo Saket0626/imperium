@@ -152,13 +152,15 @@ try {
     if ($vanceFigmaConfigured -and $vanceConfig['figma']['metadata_retention'] -cne 'transient-only') { throw 'Figma transient-only runtime required' }
     $vanceZoomConfigured = -not $Offline -and $vanceConfig['zoom'] -is [Collections.IDictionary] -and $vanceConfig['zoom']['enabled'] -eq $true
     if ($vanceZoomConfigured -and ($vanceConfig['zoom']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['zoom']['account_context'] -cne 'user-managed')) { throw 'Zoom transient-only runtime required' }
+    $vanceHubSpotConfigured = -not $Offline -and $vanceConfig['hubspot'] -is [Collections.IDictionary] -and $vanceConfig['hubspot']['enabled'] -eq $true
+    if ($vanceHubSpotConfigured -and ($vanceConfig['hubspot']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['hubspot']['account_context'] -cne 'oauth-installation')) { throw 'HubSpot transient-only runtime required' }
     $vanceTeamsConfigured = -not $Offline -and $vanceConfig['microsoft_teams'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_teams']['enabled'] -eq $true
     if ($vanceTeamsConfigured -and $vanceConfig['microsoft_teams']['metadata_retention'] -cne 'transient-only') { throw 'Microsoft Teams transient-only runtime required' }
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceAirtableConfigured -and -not $vanceTodoistConfigured -and -not $vanceFigmaConfigured -and -not $vanceZoomConfigured -and -not $vanceChatConfigured -and -not $vanceTodoCreateConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceAirtableConfigured -or $vanceTodoistConfigured -or $vanceFigmaConfigured -or $vanceZoomConfigured -or $vanceChatConfigured -or $vanceTodoCreateConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceAirtableConfigured -and -not $vanceTodoistConfigured -and -not $vanceFigmaConfigured -and -not $vanceZoomConfigured -and -not $vanceHubSpotConfigured -and -not $vanceChatConfigured -and -not $vanceTodoCreateConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceAirtableConfigured -or $vanceTodoistConfigured -or $vanceFigmaConfigured -or $vanceZoomConfigured -or $vanceHubSpotConfigured -or $vanceChatConfigured -or $vanceTodoCreateConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -356,6 +358,13 @@ try {
         $vanceProviderKeys[$vanceZoomEnv] = Get-VanceProviderSecret $vanceZoomEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceZoomEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Zoom read key required' }
     }
+    if ($vanceHubSpotConfigured) {
+        $vanceHubSpotEnv = $vanceConfig['hubspot']['encryption_key_env']
+        if ($vanceHubSpotEnv -cnotmatch '^VANCE_HUBSPOT_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid HubSpot key reference' }
+        $vanceFailure='existing-protected-hubspot-key-unavailable'
+        $vanceProviderKeys[$vanceHubSpotEnv] = Get-VanceProviderSecret $vanceHubSpotEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceHubSpotEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing HubSpot read key required' }
+    }
     if ($vanceTeamsConfigured) {
         $vanceTeamsEnv = $vanceConfig['microsoft_teams']['encryption_key_env']
         if ($vanceTeamsEnv -cnotmatch '^VANCE_MICROSOFT_TEAMS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Microsoft Teams key reference' }
@@ -504,6 +513,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Zoom key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceHubSpotConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'hubspot-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceHubSpotEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceHubSpotEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'HubSpot key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

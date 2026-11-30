@@ -55,6 +55,7 @@ CATALOG_FLAGS = {
     "todoist-read": "todoist",
     "figma-read": "figma",
     "zoom-read": "zoom",
+    "hubspot-read": "hubspot",
 }
 
 

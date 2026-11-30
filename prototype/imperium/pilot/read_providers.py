@@ -601,6 +601,14 @@ ZOOM = ReadProvider(
     ("zoom", "zoom-read"), ("zoom:%", "zoom-read:%"), "zoom_plan",
     ("subject", "zoom_account_id"), metadata_retention="transient-only",
 )
+HUBSPOT = ReadProvider(
+    "hubspot-read", "hubspot", "hubspot", "hubspot",
+    "hubspot_provider", "HubSpotConnector", "hubspot_connection", "HubSpotConnectionStore",
+    frozenset({"hubspot.company.get"}), (("hubspot", "HubSpot"),),
+    "Connected HubSpot account", ("hubspot account",), "hubspot", "hubspot_subject",
+    ("hubspot", "hubspot-read"), ("hubspot:%", "hubspot-read:%"), "hubspot_plan",
+    ("subject", "portal_id", "app_id", "client_id"), metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -631,6 +639,7 @@ READ_PROVIDERS = (
     TODOIST,
     FIGMA,
     ZOOM,
+    HUBSPOT,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
