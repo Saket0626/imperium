@@ -245,15 +245,15 @@ def latest_target(db, account_id, target, *, before_message_id=None):
     return None
 
 
-def _calendar_offer_target(db, account_id, target):
-    """An exact Calendar-to-mail offer cannot become a generic mail revision."""
-    return bool(
-        db.execute(
-            "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' "
-            "AND json_type(args,'$.calendar_offer') IS NOT NULL",
-            (target, account_id),
-        ).fetchone()
-    )
+def _protected_mail_target(db, account_id, target):
+    """Receipt-bound mail cannot become a generic model-selected revision."""
+    row = db.execute(
+        "SELECT CASE WHEN json_type(args,'$.gmail_reply_source') IS NOT NULL THEN 'gmail-reply' "
+        "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' END "
+        "FROM tasks WHERE id=? AND account_id=? AND kind='action'",
+        (target, account_id),
+    ).fetchone()
+    return row[0] if row else None
 
 
 def _calendar_offer_material(explicit, repair):
@@ -611,7 +611,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                 # An ambiguous correction after home review must not fall back to older, unrelated work.
                 private_boundary = True
                 break
-            if match and _calendar_offer_target(db, account_id, match[0]):
+            if match and _protected_mail_target(db, account_id, match[0]):
                 # Even a cancelled exact offer is a correction boundary.
                 # Never leap over it to an older unrelated ordinary action.
                 protected_offer_boundary = True
@@ -688,7 +688,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         target = latest_target(db, account_id, target, before_message_id=boundary)
         if target is None:
             target, targets = None, []
-    if any(_calendar_offer_target(db, account_id, candidate) for candidate in {*targets, target}):
+    if any(_protected_mail_target(db, account_id, candidate) for candidate in {*targets, target}):
         # A receipt-bound offer has its own source, selection and review
         # contract. Do not turn a correction into a generic replacement.
         # A material correction to one explicit/immediately bound offer
@@ -698,11 +698,15 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         exact = target
         if not exact and material and protected_offer_immediate and len(targets) == 1:
             exact = targets[0]  # Direct named recipient edit, no inferred address.
-        reason = "calendar-offer-fresh-review"
+        kind = _protected_mail_target(db, account_id, exact)
+        if not kind:
+            protected = {_protected_mail_target(db, account_id, candidate) for candidate in targets} - {None}
+            kind = next(iter(protected)) if len(protected) == 1 else "receipt-mail"
+        reason = kind + "-fresh-review"
         if (
             material
             and (explicit or protected_offer_immediate)
-            and _calendar_offer_target(db, account_id, exact)
+            and _protected_mail_target(db, account_id, exact)
         ):
             original = db.execute(
                 "SELECT state,stage FROM tasks WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
@@ -715,7 +719,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                         "SELECT state,stage FROM tasks WHERE id=? AND account_id=?", (exact, account_id)
                     ).fetchone()
                     if after and after["state"] == "cancelled" and after["stage"] == "ready":
-                        reason = "calendar-offer-cancelled-for-review"
+                        reason = kind + "-cancelled-for-review"
                         db.execute(
                             "UPDATE tasks SET approved_until=NULL,error='superseded-by-owner-correction' WHERE id=? AND account_id=?",
                             (exact, account_id),
@@ -730,9 +734,9 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                             ),
                         )
                 elif original["state"] in {"verified", "failed", "cancelled"}:
-                    reason = "calendar-offer-existing-result"
+                    reason = kind + "-existing-result"
                 else:
-                    reason = "calendar-offer-outcome-unconfirmed"
+                    reason = kind + "-outcome-unconfirmed"
         db.execute(
             "INSERT INTO action_revisions VALUES(?,?,?,?,?,?,'clarification',?,NULL,?)",
             (
@@ -741,7 +745,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                 event_id,
                 hashlib.sha256(text.encode()).hexdigest(),
                 account["epoch"],
-                exact if _calendar_offer_target(db, account_id, exact) else None,
+                exact if _protected_mail_target(db, account_id, exact) else None,
                 store.clock(),
                 reason,
             ),
@@ -976,6 +980,32 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
     if not revision:
         return None
     state = revision["state"]
+    reason = revision.get("error") or ""
+    if reason.startswith(("gmail-reply-", "receipt-mail-")):
+        source = (
+            "the verified Gmail message"
+            if reason.startswith("gmail-reply-")
+            else "the original verified result"
+        )
+        if reason.endswith("-cancelled-for-review"):
+            return (
+                "I cancelled the original pending reply before dispatch. No revised email was sent. "
+                f"Open {source} in Activity and prepare a fresh exact review."
+            )
+        if reason.endswith("-outcome-unconfirmed"):
+            return (
+                "The original mail may have reached the provider. I haven't cancelled or changed an external effect. "
+                f"Check its outcome in Activity before opening {source} for a new review."
+            )
+        if reason.endswith("-existing-result"):
+            return (
+                "That mail already has a saved outcome. This correction hasn't changed it or sent a new email. "
+                f"Check Activity before opening {source} for another exact review."
+            )
+        return (
+            "That receipt-bound email requires its own review. I haven't changed or cancelled any work. "
+            f"Cancel separately if it is pending, then open {source} in Activity for a fresh review."
+        )
     if revision.get("error") == "calendar-offer-cancelled-for-review":
         return (
             "I cancelled the original pending Calendar availability offer before dispatch. No revised email was sent. "
@@ -1449,8 +1479,8 @@ def canonical_replacement(revision, name, arguments, text):
 
 def validate_replacement(revision, name, arguments):
     original = revision["original"]
-    if "calendar_offer" in original["args"]:
-        return False  # Fresh exact Calendar proof and review only, never a generic replacement.
+    if "calendar_offer" in original["args"] or "gmail_reply_source" in original["args"]:
+        return False  # Fresh exact receipt proof and review only, never a generic replacement.
     operation = original["args"]["name"]
     current_event = revision.get("current_event")
     if current_event is not None:
@@ -1736,8 +1766,18 @@ def reconcile(pilot, job):
             raise ProviderError("revision-connection-not-configured")
         with pilot.connected(job["account_id"]) as connector:
             try:
+                exact_reply = original["args"].get("gmail_reply_source")
+                if exact_reply is not None:
+                    from .google import GoogleConnector
+
+                    if not isinstance(connector, GoogleConnector):
+                        raise ProviderError("reply-source-connector-unavailable")
                 evidence = connector.reconcile(
-                    original["args"]["name"], original["args"]["arguments"], original["id"], current
+                    original["args"]["name"],
+                    original["args"]["arguments"],
+                    original["id"],
+                    current,
+                    **({"expected_reply_source": exact_reply} if exact_reply is not None else {}),
                 )
             except ProviderError as error:
                 from .google import GoogleConnector

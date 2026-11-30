@@ -555,6 +555,8 @@ def default_catalog(
     include_microsoft_teams=False,
     airtable_enabled=False,
     include_airtable=False,
+    todoist_enabled=False,
+    include_todoist=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2057,4 +2059,21 @@ def default_catalog(
                 implementation="pilot" if airtable_enabled is True else "candidate",
             ),
         )
+    if todoist_enabled is True or include_todoist is True:
+        from .todoist_provider import CAPABILITIES as TODOIST_CAPABILITIES, TASKS_LIST as TODOIST_TASKS_LIST
+
+        app = AppContract("todoist", "todoist", "Todoist", ("todoist",))
+        apps = (*apps, app)
+        fields = (
+            "project_id", "max_results", "project", "page", "account_id", "todoist_subject",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content", "identity_before", "identity_after",
+            "project_before", "project_after", "page_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            TODOIST_TASKS_LIST, app, TODOIST_CAPABILITIES[TODOIST_TASKS_LIST],
+            ReceiptContract(fields, "Exact admitted private project bounded active tasks; temporary display only.", True),
+            ("active tasks for project id", "active tasks", "tasks"),
+            implementation="pilot" if todoist_enabled is True else "candidate",
+        ))
     return IntegrationCatalog(apps, operations)

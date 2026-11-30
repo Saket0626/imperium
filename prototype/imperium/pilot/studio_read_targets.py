@@ -29,6 +29,7 @@ from .read_providers import (
     OUTLOOK_CONTACTS,
     TEAMS,
     AIRTABLE,
+    TODOIST,
 )
 from .studio_connections import _current
 
@@ -55,6 +56,7 @@ SUPPORTED = frozenset(
         OUTLOOK_CONTACTS.namespace,
         TEAMS.namespace,
         AIRTABLE.namespace,
+        TODOIST.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -524,6 +526,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == TODOIST.namespace:
+        from .todoist_provider import TASKS_LIST
+
+        return (TODOIST, "Project", tuple(
+            (target, ((TASKS_LIST, "Prepare 5-task page", f'Read Todoist active tasks for project ID "{target}" limit 5'),))
+            for target in grant.targets
+        ))
     if namespace == AIRTABLE.namespace:
         from .airtable_provider import RECORDS_LIST
 

@@ -960,6 +960,8 @@ class Store:
     def enqueue(self, account_id, kind, args, key, **kwargs):
         if kind == "action" and isinstance(args, dict) and args.get("name") == "tasks.task.reschedule":
             raise ValueError("studio-reschedule-dedicated-review-required")
+        if kind == "action" and isinstance(args, dict) and "gmail_reply_source" in args:
+            raise ValueError("studio-gmail-reply-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "calendar_offer" in args:
             raise ValueError("studio-calendar-offer-dedicated-review-required")
         with self.db() as db:
@@ -1364,6 +1366,13 @@ class Store:
 
             return exact_arguments(content, "airtable.records.list") is not None
 
+        def todoist_literal(content):
+            if "todoist" not in content.casefold():
+                return False
+            from .todoist_plan import exact_arguments
+
+            return exact_arguments(content, "todoist.tasks.list") is not None
+
         def outlook_contact_literal(content):
             if "outlook contact" not in content.casefold():
                 return False
@@ -1508,6 +1517,8 @@ class Store:
                 content = "I asked Vance to review exact Google Chat space metadata in Studio."
             elif for_reasoning and row["role"] == "user" and airtable_literal(content):
                 content = "I asked Vance to review an exact selected Airtable record page in Studio."
+            elif for_reasoning and row["role"] == "user" and todoist_literal(content):
+                content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and teams_literal(content):
                 content = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and row["role"] == "user" and outlook_contact_literal(content):
@@ -1538,6 +1549,8 @@ class Store:
                 entry["content"] = "I asked Vance to review exact Google Chat space metadata in Studio."
             elif for_reasoning and airtable_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact selected Airtable record page in Studio."
+            elif for_reasoning and todoist_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and teams_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and outlook_contact_literal(current["content"]):
@@ -2291,9 +2304,11 @@ class Store:
                     validate_dispatch(self, self.task(task_id))
                 except ProviderError:
                     return "unavailable"
-            if not self.calendar_entry_current(
-                db, account_id, task_id, arguments
-            ) or not self.calendar_offer_current(db, account_id, task_id, arguments):
+            if (
+                not self.calendar_entry_current(db, account_id, task_id, arguments)
+                or not self.calendar_offer_current(db, account_id, task_id, arguments)
+                or not self.gmail_reply_source_current(db, account_id, task_id, arguments)
+            ):
                 return "unavailable"
             if (
                 type(arguments.get("calendar_offer")) is dict
@@ -2361,6 +2376,8 @@ class Store:
             )
             if "calendar_offer" in arguments:
                 deadline = min(deadline, arguments["calendar_offer"]["expires_at"])
+            if "gmail_reply_source" in arguments:
+                deadline = min(deadline, arguments["gmail_reply_source"]["expires_at"])
                 if deadline <= now:
                     return "unavailable"
             if "lead_workflow" in arguments:
@@ -2767,6 +2784,7 @@ class Store:
         todo_create_binding=None,
         calendar_entry=None,
         calendar_offer=None,
+        gmail_reply_source=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -2856,6 +2874,31 @@ class Store:
                 )
             )
             offer_requested = form_source is not None and (offer_form(form_source[0]) or natural_requested)
+            from .studio_gmail_reply import (
+                recognizes as reply_form,
+                source_current as reply_current,
+                unresolved_same as unresolved_reply,
+            )
+
+            reply_requested = form_source is not None and reply_form(form_source[0])
+            if reply_requested or gmail_reply_source is not None:
+                if not (
+                    reply_requested
+                    and gmail_reply_source is not None
+                    and local_review is True
+                    and source == "voice"
+                    and messages_binding is None
+                    and calendar_plan is None
+                    and calendar_entry is None
+                    and calendar_offer is None
+                    and revision_id is None
+                    and mail_contact is None
+                    and not mail_repair
+                    and mail_recipient_answer is None
+                    and reply_current(db, account_id, event_id, name, args, gmail_reply_source, self.clock())
+                    and not unresolved_reply(db, account_id, args)
+                ):
+                    return None
             proof_current = natural_offer.source_current if natural_requested else offer_form_current
             if offer_requested or calendar_offer is not None:
                 if not (
@@ -2995,10 +3038,11 @@ class Store:
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                     **({"calendar_entry": calendar_entry} if calendar_entry is not None else {}),
                     **({"calendar_offer": calendar_offer} if calendar_offer is not None else {}),
+                    **({"gmail_reply_source": gmail_reply_source} if gmail_reply_source is not None else {}),
                 },
                 source + ":" + event_id,
                 state="proposed",
-                expires=calendar_offer["expires_at"] if calendar_offer is not None else None,
+                expires=(gmail_reply_source or calendar_offer or {}).get("expires_at"),
             )
             saved = json.loads(db.execute("SELECT args FROM tasks WHERE id=?", (action_id,)).fetchone()[0])
             from .revisions import commit_replacement, link_action
@@ -3290,6 +3334,39 @@ class Store:
             )
         )
 
+    def gmail_reply_source_current(self, db, account_id, task_id, arguments, *, require_fresh=True):
+        """Reject stripped or changed exact reply provenance."""
+        from .studio_gmail_reply import recognizes, source_current
+
+        if arguments.get("name") != "gmail.reply" and "gmail_reply_source" not in arguments:
+            return True
+        rows = db.execute(
+            "SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m "
+            "ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' "
+            "WHERE l.account_id=? AND l.action_id=?",
+            (account_id, task_id),
+        ).fetchall()
+        forms = [row for row in rows if recognizes(row["content"])]
+        if not forms and "gmail_reply_source" not in arguments:
+            return True
+        marker = arguments.get("local_review")
+        return (
+            len(rows) == len(forms) == 1
+            and type(marker) is dict
+            and marker.get("event_id") == forms[0]["event_id"]
+            and "messages_binding" not in arguments
+            and source_current(
+                db,
+                account_id,
+                forms[0]["event_id"],
+                arguments.get("name"),
+                arguments.get("arguments"),
+                arguments.get("gmail_reply_source"),
+                self.clock(),
+                require_fresh=require_fresh,
+            )
+        )
+
     def calendar_offer_current(self, db, account_id, task_id, arguments, *, require_fresh=True):
         """No marker stripping or substitution of the exact saved availability provenance."""
         from .studio_calendar_offer import recognizes, source_current
@@ -3509,6 +3586,10 @@ class Store:
             from .google import validate_mail_destination
 
             source = json.loads(active[0])
+            from .studio_gmail_reply import recognizes as reply_form
+
+            if reply_form(source.get("text")):
+                return False
             from .studio_calendar_offer import recognizes as offer_form
             from .calendar_offer_conversation import (
                 recognizes as natural_offer,
@@ -3941,6 +4022,7 @@ class Store:
                     or not self._mail_literal_valid(db, task["account_id"], task["id"], task["args"])
                     or not self.calendar_entry_current(db, task["account_id"], task["id"], task["args"])
                     or not self.calendar_offer_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.gmail_reply_source_current(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
             row = db.execute(

@@ -41,6 +41,7 @@ FILES = {
     "/": (UI / "index.html", "text/html"),
     "/studio.js": (UI / "studio.js", "text/javascript"),
     "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
+    "/company-letter-panel.js": (UI / "company_letter_panel.js", "text/javascript; charset=utf-8"),
     "/lead-followup-panel.js": (UI / "lead-followup-panel.js", "text/javascript; charset=utf-8"),
     "/reminder-entry-panel.js": (UI / "reminder-entry-panel.js", "text/javascript; charset=utf-8"),
     "/calendar-entry.js": (UI / "calendar-entry.js", "text/javascript; charset=utf-8"),

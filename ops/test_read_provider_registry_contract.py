@@ -52,6 +52,7 @@ CATALOG_FLAGS = {
     "microsoft-teams-read": "microsoft_teams",
     "google-chat-read": "chat",
     "airtable-read": "airtable",
+    "todoist-read": "todoist",
 }
 
 

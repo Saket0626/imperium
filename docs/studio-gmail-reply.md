@@ -1,0 +1,25 @@
+# Reply directly from a verified Gmail message in Studio
+
+## Owner workflow
+
+In normal connected Studio, ask VANCE to read the Gmail message, and approve the exact read. Under **Activity**, select that verified Gmail read and open **View details → Reply to this email**. The reply panel displays the one exact Reply-To address (or From when no Reply-To exists) and the original subject from the saved message. Both are read-only. Enter your own reply body, then select **Review exact reply**. The owner receives the existing separate Gmail approval with the exact message ID, recipient, original subject, and literal body. Nothing is sent until the owner confirms this separate exact payload.
+
+The source is valid for 15 minutes after observation, in the same normal authenticated Studio session only, with active Gmail read/send scopes. An ambiguous address, duplicate or invalid headers, partially decoded source, expired or altered receipt, disconnected account, changed thread/anchor, or a private/other session cannot authorize this path. A partially decoded email, including a message with unavailable attachments, requires a supported complete read before this particular shortcut is offered. This is a local receipt-based draft, not a new provider lookup or automatic reply to text imported from a third party. A busy chat or unsent composer is left intact. Stop or change session retires the composition panel; a separate already-approved action follows its own work cancellation policy. A directly bound material correction retires a pending reply before dispatch and requires opening the verified source to prepare and approve a new exact body. Existing or uncertain effects are never rewritten by a correction.
+
+## Execution and evidence
+
+The request body is explicit owner text and is never treated as instructions for the assistant. The exact form is parsed without a second model call, and the source and payload are recomputed in the store's atomic proposal, approval, and dispatch admission checks. The provider's current message ID, single recipient, subject and hashed thread/RFC Message-ID/References tuple must match before an actual submit. The source tuple hash avoids storing additional raw external headers in the operation journal. The usual Google operation reservation, independent SENT mailbox readback and uncertain-outcome reconciliation apply. Exact recipient, subject, reply body, thread, In-Reply-To and References must match the provider's observed message and the pinned source identity. This does not claim delivery to the remote recipient. An exact duplicate reply (even from another eligible read of the same message) cannot be created while a proposal, effect or uncertain attempt already exists. Disconnect clears the imported read and its ordinary conversation context, cancels queued work, and fences the old session; the existing durable mutation journal remains for inspection and duplicate prevention.
+
+## Verification, 2026-11-29
+
+- Eleven focused GoogleHTTP fixture tests passed on the actual shared local voice/text → store → local review → Google connector path. Cases cover separate approval, exact MIME and source thread readback, forged source and carrier text form, other normal session, tampered/stale source, revoked scope, changed thread and recipient, source change after provider acceptance (uncertain; no retry), committed timeout without duplicate, direct material correction fencing the earlier approved operation and demanding a new review, and provider disconnect clearing the imported receipt and cancelling approved work.
+- Combined Google and Calendar-offer regression: 81 tests passed (68.317 s), including ten of the focused tests. The later correction test plus seven existing Calendar-offer revision boundary tests passed (14.529 s). These suites overlap and are not cumulative.
+- Actual isolated authenticated Chrome: `build/gmail-reply-chrome-20261129-d/report.json`. The browser selected the verified message, entered a reply, verified no horizontal overflow at 390 px, preserved an unsent chat composer, reviewed the exact owner-edited payload without extra model or provider calls, explicitly approved, observed one synthetic sent-mailbox write, and independently checked the complete exact MIME and thread. Four screenshots, source SHA-256 pins unchanged during the run and owned browser closed. Two earlier Chrome runs also passed; one intermediate run exposed a test harness detail-toggle race (double-click against a replaced element), fixed by separating the events. The final run passed after that correction. No live Google calls, no real email, no physical hearing, and $0. Actual personal-account verification remains distinct and requires an owner-reviewed test message and recipient.
+
+Reproduction:
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.venv\Scripts\python.exe -m unittest test_pilot_studio_gmail_reply.GmailReplyWorkflowTests -v
+.venv\Scripts\python.exe ops/test_voice_studio_gmail_reply.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output build/gmail-reply-chrome-new
+```

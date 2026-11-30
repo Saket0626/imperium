@@ -965,6 +965,7 @@ class GoogleConnector:
         *,
         before_write: Callable[[], None] | None = None,
         before_submit: Callable[[], None] | None = None,
+        expected_reply_source=None,
     ):
         if operation not in CAPABILITIES:
             raise ProviderError("unsupported-capability")
@@ -993,14 +994,18 @@ class GoogleConnector:
         if operation == "gmail.read":
             return self._read(args["message_id"], authorized)
         if operation in ("gmail.send", "gmail.reply"):
-            return self._send(operation, args, operation_id, digest, authorized)
+            return self._send(
+                operation, args, operation_id, digest, authorized, expected_reply_source=expected_reply_source
+            )
         if operation == "calendar.availability":
             return self._availability(args, authorized)
         if operation == "calendar.list":
             return self._events(args, authorized)
         return self._write_event(operation, args, operation_id, digest, authorized)
 
-    def reconcile(self, operation, args, operation_id, authorized: Callable[[], bool]):
+    def reconcile(
+        self, operation, args, operation_id, authorized: Callable[[], bool], *, expected_reply_source=None
+    ):
         """Inspect a recorded write without issuing any business mutation.
 
         In particular, an executor crash before this connector's reservation
@@ -1032,7 +1037,14 @@ class GoogleConnector:
             operation_hash = _digest([self.account_id, operation_id])
             thread_id = None
             if operation == "gmail.reply":
-                thread_id = self._get_message(args["message_id"], authorized, format="metadata")["threadId"]
+                source = self._get_message(args["message_id"], authorized, format="metadata")
+                thread_id = source["threadId"]
+                if expected_reply_source is not None:
+                    headers = self._headers(source)
+                    if _digest(
+                        [thread_id, headers.get("message-id", ""), headers.get("references", "").strip()]
+                    ) != expected_reply_source.get("source_identity_digest"):
+                        raise ProviderError("reply-source-changed", uncertain=True)
             return self._reconcile_mail(
                 operation,
                 operation_id,
@@ -1041,6 +1053,7 @@ class GoogleConnector:
                 args,
                 thread_id,
                 authorized,
+                expected_reply_source=expected_reply_source,
             )
         return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
 
@@ -1235,7 +1248,7 @@ class GoogleConnector:
                 headers[key] = row["value"]
         return headers
 
-    def _send(self, operation, args, operation_id, digest, authorized):
+    def _send(self, operation, args, operation_id, digest, authorized, *, expected_reply_source=None):
         to = self._address(args["to"])
         subject = args["subject"]
         if "\n" in subject or "\r" in subject:
@@ -1271,6 +1284,11 @@ class GoogleConnector:
             message["In-Reply-To"] = anchor
             message["References"] = (references + " " + anchor).strip()
             thread_id = source["threadId"]
+            if expected_reply_source is not None and (
+                _digest([thread_id, anchor, references])
+                != expected_reply_source.get("source_identity_digest")
+            ):
+                raise ProviderError("reply-source-changed")
         message.set_content(args["body"])
         serialized = message.as_bytes()
         outgoing_headers = BytesParser(policy=policy.default).parsebytes(serialized, headersonly=True)
@@ -1280,7 +1298,14 @@ class GoogleConnector:
             saved = self.tokens.operation(self.account_id, operation_id, digest)
             if saved is not None and saved["state"] not in _RETRYABLE_WRITE_STATES:
                 return self._reconcile_mail(
-                    operation, operation_id, digest, message_id, args, thread_id, authorized
+                    operation,
+                    operation_id,
+                    digest,
+                    message_id,
+                    args,
+                    thread_id,
+                    authorized,
+                    expected_reply_source=expected_reply_source,
                 )
             raise ProviderError("invalid-mail-subject")
         raw = base64.urlsafe_b64encode(serialized).decode("ascii")
@@ -1288,7 +1313,14 @@ class GoogleConnector:
         saved, credentials = self._reserve_write(scopes, authorized, operation_id, digest)
         if saved["state"] != "new" and saved["state"] not in _RETRYABLE_WRITE_STATES:
             return self._reconcile_mail(
-                operation, operation_id, digest, message_id, args, thread_id, authorized
+                operation,
+                operation_id,
+                digest,
+                message_id,
+                args,
+                thread_id,
+                authorized,
+                expected_reply_source=expected_reply_source,
             )
         payload = {"raw": raw}
         if thread_id:
@@ -1337,6 +1369,7 @@ class GoogleConnector:
                 authorized,
                 operation_hash=operation_hash,
                 require_operation_marker=True,
+                expected_reply_source=expected_reply_source,
             )
             return self._finish_verified(operation_id, digest, evidence, authorized)
         except (KeyError, TypeError, ProviderError, sqlite3.Error, OSError):
@@ -1360,6 +1393,7 @@ class GoogleConnector:
         *,
         operation_hash=None,
         require_operation_marker=False,
+        expected_reply_source=None,
     ):
         sent = self._get_message(sent_id, authorized, format="raw")
         if (
@@ -1434,6 +1468,11 @@ class GoogleConnector:
                 source_headers = self._headers(source)
                 anchor = source_headers.get("message-id", "")
                 references = (source_headers.get("references", "").strip() + " " + anchor).strip()
+                if expected_reply_source is not None and (
+                    _digest([source["threadId"], anchor, source_headers.get("references", "").strip()])
+                    != expected_reply_source.get("source_identity_digest")
+                ):
+                    raise ValueError()
                 reply_headers = {"In-Reply-To": anchor, "References": references}
                 if source["threadId"] != sent["threadId"]:
                     raise ValueError()
@@ -1476,7 +1515,18 @@ class GoogleConnector:
             },
         )
 
-    def _reconcile_mail(self, operation, operation_id, digest, message_id, args, thread_id, authorized):
+    def _reconcile_mail(
+        self,
+        operation,
+        operation_id,
+        digest,
+        message_id,
+        args,
+        thread_id,
+        authorized,
+        *,
+        expected_reply_source=None,
+    ):
         operation_hash = _digest([self.account_id, operation_id])
         saved = self.tokens.operation(self.account_id, operation_id, digest)
         if saved is None:
@@ -1530,6 +1580,7 @@ class GoogleConnector:
                 authorized,
                 operation_hash=operation_hash,
                 require_operation_marker=require_operation_marker,
+                expected_reply_source=expected_reply_source,
             )
             return self._finish_verified(operation_id, digest, evidence, authorized)
         except (ProviderError, sqlite3.Error, OSError) as error:

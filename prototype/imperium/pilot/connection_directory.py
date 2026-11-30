@@ -69,6 +69,7 @@ _CARDS = {
     "google-chat-read": ("work", "Google Chat", "Exact temporary named-space metadata", "GCH"),
     "microsoft-teams-read": ("work", "Microsoft Teams", "Exact temporary standard channel metadata", "MT"),
     "airtable-read": ("work", "Airtable", "Exact selected scalar fields · one temporary record page", "AT"),
+    "todoist-read": ("work", "Todoist", "Exact private project · one temporary active-task page", "TD"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -111,6 +112,7 @@ _SETUP_DEPENDENCIES = {
     "outlook-contacts-read": "provider-policy-and-admission",
     "microsoft-teams-read": "provider-policy-and-admission",
     "airtable-read": "provider-policy-and-admission",
+    "todoist-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

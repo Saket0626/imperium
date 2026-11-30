@@ -837,6 +837,7 @@ class LocalVoiceSession:
                     else:
                         from .studio_calendar_entry import recognizes as calendar_form
                         from .studio_calendar_offer import recognizes as calendar_offer_form
+                        from .studio_gmail_reply import recognizes as gmail_reply_form
                         from .calendar_offer_conversation import (
                             recognizes as natural_offer,
                             answer_lane,
@@ -880,6 +881,7 @@ class LocalVoiceSession:
                         elif (
                             calendar_form(text)
                             or calendar_offer_form(text)
+                            or gmail_reply_form(text)
                             or natural_offer(text)
                             or natural_offer_clarification(text)
                             or (
@@ -2409,6 +2411,7 @@ class BrowserVoiceLab:
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
             "/calendar-offer-panel.js": ("calendar-offer-panel.js", "text/javascript; charset=utf-8"),
+            "/gmail-reply-panel.js": ("gmail-reply-panel.js", "text/javascript; charset=utf-8"),
             "/speech-boundary-refinements.js": (
                 "speech-boundary-refinements.js",
                 "text/javascript; charset=utf-8",
@@ -2457,6 +2460,7 @@ class BrowserVoiceLab:
                 "text/javascript; charset=utf-8",
             ),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
+            "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/buffered-stock-gain.js": ("buffered-stock-gain.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
@@ -6587,6 +6591,28 @@ class BrowserVoiceLab:
                                         offer = offer_preview(session, scope, generation, action_id)
                                         if offer is not None:
                                             detail["calendar_offer"] = offer | {"generation": generation}
+                            if (
+                                current_detail
+                                and detail
+                                and detail.get("operation") == "gmail.read"
+                                and detail.get("state") == "verified"
+                                and external_execution
+                            ):
+                                from .studio_gmail_reply import reply_preview
+
+                                with work_lock, session.lock:
+                                    generation = session.generation
+                                    if not (
+                                        pending_text is not None
+                                        or listening
+                                        or finishing_capture is not None
+                                        or local_work_busy
+                                        or worker_busy
+                                        or session.busy
+                                    ):
+                                        reply = reply_preview(session, scope, generation, action_id)
+                                        if reply is not None:
+                                            detail["gmail_reply_source"] = reply | {"generation": generation}
                             if current_detail and detail and reschedule_broker is not None:
                                 with work_lock, session.lock:
                                     correction_idle = not (
@@ -7986,7 +8012,7 @@ def main(argv=None):
     if args.owner_offline and (not args.owner_local_review or args.crew_timezone):
         parser.error("Owner offline mode requires explicit owner-local-review and an existing owner")
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
-        parser.error("Use a port above 1023 and a duration of 1Ã¢â‚¬â€œ30 minutes")
+        parser.error("Use a port above 1023 and a duration of 1ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ30 minutes")
     if args.local_speech_port is not None and not 1024 <= args.local_speech_port <= 65535:
         parser.error("Local speech port must be above 1023")
     if (args.stock_voice_root is None) != (args.stock_george is None) or (

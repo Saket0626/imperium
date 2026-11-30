@@ -29,9 +29,11 @@
   <script src="/action-review-deadline.js" defer></script>
   <script src="/tasks-date-correction-panel.js" defer></script>
   <script src="/calendar-offer-panel.js" defer></script>
+  <script src="/gmail-reply-panel.js" defer></script>
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
+  <script src="/company-letter-panel.js" defer></script>
   <script src="/studio-listen-panel.js" defer></script>
   <script src="/studio-finish-wait.js" defer></script>
   <script src="/speech-boundary-refinements.js" defer></script>
@@ -322,6 +324,7 @@
               <p id="studio-activity-filter-status" class="note activity-filter-status" role="status" aria-live="polite"></p>
             </section>
             <ul id="studio-tasks" class="task-list" aria-live="polite"></ul>
+            <section id="studio-gmail-reply" class="task-detail calendar-offer-panel" aria-label="Reply to verified Gmail message" hidden></section>
             <section id="studio-calendar-offer" class="task-detail calendar-offer-panel" aria-label="Offer saved Calendar meeting times" hidden></section>
             <section id="studio-tasks-date-correction" class="task-detail date-correction-panel" aria-label="Google Tasks date correction" hidden></section>
             <section id="studio-briefing-control" class="lead-queue-control" hidden aria-labelledby="studio-briefing-heading">
@@ -428,6 +431,7 @@
             <div class="controls"><button id="apply-recall" type="button" disabled>Apply recall</button><button id="checkin-preview" type="button" disabled>Preview check-in</button><button id="checkin-off" type="button" disabled>Pause all check-ins</button></div>
             <p class="note">Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</p>
             <section id="studio-word-game-panel" class="studio-word-game" hidden></section>
+            <section id="studio-company-letter-panel" class="studio-word-game studio-company-letter" hidden></section>
             <section id="studio-conversation-activity" hidden aria-labelledby="studio-conversation-activity-title">
               <h3 id="studio-conversation-activity-title">Recent conversation activity</h3>
               <p class="note">Inspect recent channel activity, not a transcript. No message contents or work details are shown.</p>

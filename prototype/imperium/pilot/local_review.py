@@ -25,6 +25,10 @@ REVIEW_OPERATIONS = (
 
 
 def _read_binding_current(session, args):
+    if "gmail_reply_source" in args:
+        from .studio_gmail_reply import available
+
+        return available(session)
     if "calendar_offer" in args:
         from .studio_calendar_offer import available
 
@@ -200,6 +204,9 @@ def _row(session, db, action_id, *, require_turn):
             or task["action_digest"] != _action_digest(session.account_id, action_id, args)
             or not session.store.canvas_action_current(db, session.account_id, args)
             or not session.store.calendar_entry_current(db, session.account_id, action_id, args)
+            or not session.store.gmail_reply_source_current(
+                db, session.account_id, action_id, args, require_fresh=require_turn
+            )
             or not session.store.calendar_offer_current(
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )

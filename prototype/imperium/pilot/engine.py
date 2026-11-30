@@ -88,6 +88,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "outlook-contacts.contact.get",
         "microsoft-teams.channel.get",
         "airtable.records.list",
+        "todoist.tasks.list",
     }
 )
 
@@ -254,6 +255,9 @@ class Pilot:
         airtable_manager=None,
         airtable_connector=None,
         airtable_capabilities=None,
+        todoist_manager=None,
+        todoist_connector=None,
+        todoist_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -338,6 +342,8 @@ class Pilot:
         self.microsoft_teams_capabilities = dict(microsoft_teams_capabilities or {})
         self.airtable_manager, self.airtable_connector = airtable_manager, airtable_connector
         self.airtable_capabilities = dict(airtable_capabilities or {})
+        self.todoist_manager, self.todoist_connector = todoist_manager, todoist_connector
+        self.todoist_capabilities = dict(todoist_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -1054,6 +1060,13 @@ class Pilot:
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        from .studio_gmail_reply import recognizes as reply_form
+
+        if reply_form(text):
+            return self._reply(
+                task,
+                "Open the verified Gmail message in connected Studio to review a reply. Nothing was sent.",
+            )
         from .studio_calendar_offer import recognizes as offer_form
         from .calendar_offer_conversation import (
             recognizes as natural_offer,
@@ -1767,6 +1780,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if "gmail_reply_source" in args:
+            from .studio_gmail_reply import grant_ready as reply_grant_ready
+
+            if not reply_grant_ready(self, task["account_id"]):
+                return False
         if "calendar_offer" in args:
             from .studio_calendar_offer import grant_ready as offer_grant_ready
 
@@ -1862,10 +1880,14 @@ class Pilot:
         started = time.monotonic()
         with self.connected(task["account_id"]) as connector:
             dispatch = {}
+            if "gmail_reply_source" in task["args"] and not isinstance(connector, GoogleConnector):
+                raise ProviderError("reply-source-connector-unavailable")
             if self.capabilities[name]["mutation"]:
                 if isinstance(connector, GoogleConnector):
                     # Keep credential and read-only preparation cancellable.
                     dispatch["before_write"] = mark_issuing
+                    if "gmail_reply_source" in task["args"]:
+                        dispatch["expected_reply_source"] = task["args"]["gmail_reply_source"]
                     dispatch["before_submit"] = lambda: self.store.require_action_deadline(
                         task, after_reservation=True
                     )

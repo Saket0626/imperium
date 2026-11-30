@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Current registry update
+
+The registry now has **27 independently scoped read families / 49 read operations**, and 28 directory surfaces including the Google Gmail/Calendar action surface. Newly added [Todoist](todoist-private-project-read.md) supports one exact private personal root project and a bounded active-task page through separately authorized read-only OAuth. Actual authenticated Chromium with disposable provider completed four stages; no live account or OAuth wizard. Airtable remains a separate restricted read where available. Counts are supported contracts, not live connections; older snapshots below retain historical counts.
+
 The [Microsoft Learn public Studio workflow](studio-learn-public-docs.md)
 now makes the earlier isolated MCP research usable: explicit exact public
 query, separate consent, verified optional SDK, fresh dynamic manifest and

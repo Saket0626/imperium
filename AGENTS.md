@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Verified Gmail reply-from-read: same current authenticated normal owner session and fresh exact verified source receipt; separate owner-authored literal reply review, source metadata and permission recheck before any dispatch, exact MIME/thread receipt and no resend after uncertain; material correction only fences eligible undispatched work. Carrier raw forms cannot grant authority.
+- Todoist: distinct `todoist-read` exact `data:read` private personal root project; bounded one-page GET only, subject/project double-check, transient literal projection and independent revocation. No personal token fallback, traversal, model authority or live account claims.
+- Offline Company writing: literal temporary personal/habitat current idle owner space, explicit copy/select only, no persistence/WS/model/queue/send; clear on scope/turn/mute/stop/hide/end; connected and separate crew excluded.
+
 - Interrupted Studio reply: preserve exact generated text on screen but mark
   the conservative reported playback prefix and unconfirmed tail separately;
   digital receipt is not physical hearing. Repeat affordance only for a

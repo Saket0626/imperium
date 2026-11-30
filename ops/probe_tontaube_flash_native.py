@@ -1,7 +1,7 @@
 """Bounded actual Flash 24 kHz comparison in an admitted isolated lab child."""
 
 import argparse
-from hashlib import sha1, sha256
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -12,6 +12,7 @@ import wave
 from prepare_tontaube_flash_assets import COMMIT, FILES
 from probe_tontaube_native_admission import check, NAME
 from probe_spoken_clock_readback import CASES, grade
+from resume_tontaube_flash_assets import exact_digest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,16 @@ MAX_SAMPLES = RATE * 20
 def verify_assets(assets):
     source, weights = assets / "source", assets / "weights"
     report = json.loads((assets / "report.json").read_text(encoding="utf8"))
+    # Preserve the original terminal failure. An exact successful recovery
+    # may admit the next lab stage only after independent byte checks below.
+    if report.get("complete") is not True:
+        successful = [
+            p
+            for p in assets.glob("resume-*.json")
+            if json.loads(p.read_text(encoding="utf8")).get("complete") is True
+        ]
+        if successful:
+            report = json.loads(successful[-1].read_text(encoding="utf8"))
     if report.get("complete") is not True or not source.is_dir():
         raise ValueError("public-artifact-acquisition-incomplete")
     actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
@@ -32,17 +43,8 @@ def verify_assets(assets):
     )
     if actual != COMMIT or status.strip():
         raise ValueError("official-source-drift")
-    for name, (size, method, digest) in FILES.items():
-        path = weights / name
-        if path.stat().st_size != size:
-            raise ValueError("asset-size-drift")
-        data = path.read_bytes()
-        actual = (
-            sha256(data).hexdigest()
-            if method == "sha256"
-            else sha1(f"blob {len(data)}\0".encode("ascii") + data, usedforsecurity=False).hexdigest()
-        )
-        if actual != digest:
+    for name, expected in FILES.items():
+        if not exact_digest(weights / name, expected):
             raise ValueError("asset-hash-drift")
     return source, weights
 

@@ -577,6 +577,14 @@ AIRTABLE = ReadProvider(
     "airtable_plan",
     metadata_retention="transient-only",
 )
+TODOIST = ReadProvider(
+    "todoist-read", "todoist", "todoist", "todoist",
+    "todoist_provider", "TodoistConnector", "todoist_connection", "TodoistConnectionStore",
+    frozenset({"todoist.tasks.list"}),
+    (("todoist", "Todoist"),), "Connected Todoist account", ("todoist account",),
+    "todoist", "todoist_subject", ("todoist", "todoist-read"),
+    ("todoist:%", "todoist-read:%"), "todoist_plan", metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -604,6 +612,7 @@ READ_PROVIDERS = (
     TEAMS,
     CHAT,
     AIRTABLE,
+    TODOIST,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

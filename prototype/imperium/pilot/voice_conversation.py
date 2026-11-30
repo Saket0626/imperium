@@ -365,6 +365,15 @@ def respond(
                 None,
             )
         return respond_calendar_form(local_session, account, text, event_id, current, timings=timings)
+    from .studio_gmail_reply import recognizes as reply_form, respond_exact as respond_reply_form
+
+    if reply_form(text):
+        if not local_review or local_session is None:
+            return (
+                "Open the verified Gmail message in connected Studio to review a reply. Nothing was sent.",
+                None,
+            )
+        return respond_reply_form(local_session, account, text, event_id, current, timings=timings)
     from .studio_calendar_offer import recognizes as offer_form, respond_exact as respond_offer_form
 
     if offer_form(text):

@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Newly available in the local Studio
+
+- From a current verified Gmail message in Activity, choose **Reply**, enter your words, then inspect and approve the exact separate review. Google access and a live owner test are required for real delivery; the documented successful browser run used a disposable Gmail fixture.
+- Todoist is available as a scoped read contract in the connection directory. It requires independently registered eligible OAuth and owner consent before any live read; there is no guided setup or personal-token fallback. See [Todoist](todoist-private-project-read.md).
+- In Offline Studio, enable Company in personal or habitat context, expand Company & memory and choose **Start a local note**. Write and explicitly copy/select your words; the note is temporary and never sent or queued. [Writing space](company-offline-letter.md).
+
 The local assistant is usable today. The live carrier pilot, production-scale
 deployment and Hume-like listening quality are not yet accepted. This guide
 distinguishes what can actually be tried from what still requires credentials,

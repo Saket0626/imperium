@@ -68,3 +68,7 @@ repeated synthetic turns and cancellation/slot recovery. Compare existing
 Pocket on the same synthetic utterances. Reject any incorrect/truncated
 critical readback or new interruption/receipt failure; human listening
 remains separate. No new voice should be activated from this admission alone.
+
+## Recovery after interrupted acquisition
+
+The original acquisition exited nonzero with `ChunkedEncodingError` after a verified detector and some complete small assets; original `report.json` remains unchanged. `ops/resume_tontaube_flash_assets.py` requires a terminal failed report, reuses fully verified files, records the retained prefix digest, requests bounded immutable 8 MiB ranges with exact response validation, verifies the full published asset hash/blob and size, and emits a unique separate resume report. No unverified partial can be promoted. `ops/probe_tontaube_flash_native.py` accepts a verified completed resume report and rechecks all hashes before source import. Eight combined prepare/native/recovery fixture tests passed in the local activity environment. Actual resumed acquisition is a separate ongoing gate, not synthesis.
