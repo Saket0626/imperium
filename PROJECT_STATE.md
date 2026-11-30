@@ -2,6 +2,8 @@
 
 ## Current product checkpoint — Microsoft Lists, verified lead stage, exact home-draft discard
 
+Exact pushed product `bcaa382f35e793f7456a1ed02bf379b8f3b8d031` independently verified remote: clean archive 216/216, 530 matching runtime paths, no skips, 97.621s tests, wheel SHA256 `e531f2cd13a6c0d1079f9eae7d9d95dcd88389f8adc40fcad88e37d012930ae5`, report SHA256 `71163df55b3e2776952807276b96116277ce65eb610eae7792187932f5a3a891`. Current Showcase 03 193 actual screenshot panels, 43 implemented scoped directory surfaces, four actual WAVs, six actual Chrome stages including 320/390px, direct fallback and strict closure; report SHA256 `06ad2b8159d257f1b4f1b47904227c4b1e19cdc9f4265d832c4a4209ae550f41`. $0.
+
 Integrated final current source 247/247 in 100.719s, no skips/failures. Two independent full archive module-selection checks also passed.
 
 - [Microsoft Lists](docs/microsoft-lists-exact-item-title.md): independent exact trusted app/User.Read+Sites.Read.All work/school grant, current user/tenant, canonical pinned site/list and selected numeric item plus immutable unique ID. Exact visible self-created generic list metadata and separately reviewed bounded literal selected item's Title and UTC dates only. No broad scan, other fields, attachments, member/owner inference, existing SharePoint/To Do grant reuse or writes. 16 focused checks, actual authenticated Chrome exact 6+8 GETs, independently selected list/item review, no provider content persisted, mobile/desktop strict close, report SHA256 `4ed9490a4a00ea2a484340cfc2eaa9cc4b039d5e49abd38a9ea7fb1cdcb88cdc`. Existing eligible organizational entitlement and informed separate OAuth required. Registry 42 read families /68 operations /43 scoped directory surfaces, not live accounts.
