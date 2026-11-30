@@ -2323,6 +2323,7 @@ function submitComposer(){
   const composer=el('text'),text=composer.value.trim();
   if(!text||el('send').disabled||composer.disabled||!connected||closed||ws.readyState!==WebSocket.OPEN||browserMute||browserMuteRequest!==null||priorityPending!==null||!crewContactCurrent())return false;
   if(window.VanceStudio?.preparePublicResearch?.(composer.value)===true)return true;
+  if(window.VanceStudio?.prepareLocalChecklistComposer?.(composer.value)===true)return true;
   submitText(text,transcriptReview);composer.value='';composer.dispatchEvent(new Event('input',{bubbles:true}));return true;
 }
 function composerKey(event){
@@ -2334,7 +2335,7 @@ function composerKey(event){
   if(!event.repeat)el('form').requestSubmit(el('send'));
 }
 el('form').onsubmit=e=>{e.preventDefault();submitComposer();};
-el('text').addEventListener('input',()=>window.VanceStudio?.syncPublicResearchIntent?.());
+el('text').addEventListener('input',()=>{window.VanceStudio?.syncPublicResearchIntent?.();window.VanceStudio?.syncLocalChecklistComposer?.();});
 el('text').addEventListener('keydown',composerKey);
 el('text').addEventListener('keydown',pendingReplyKey);el('studio-pending-reply').addEventListener('keydown',pendingReplyKey);
 el('studio-pending-stop').onclick=()=>stopPendingReply();el('studio-pending-correct').onclick=()=>stopPendingReply(true);

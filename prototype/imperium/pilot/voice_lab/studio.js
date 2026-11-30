@@ -33,7 +33,7 @@
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
   let conversationActivityPanel=null;
-  let recentDialoguePanel=null,dialogueErasurePanel=null,conversationFocusPanel=null,conversationLanesPanel=null,conversationLaneBadge=null,referenceShelfPanel=null,localChecklistPanel=null;
+  let recentDialoguePanel=null,dialogueErasurePanel=null,conversationFocusPanel=null,conversationLanesPanel=null,conversationLaneBadge=null,referenceShelfPanel=null,localChecklistPanel=null,localChecklistComposerText=null;
   let nwsPublicForecastPanel=null,nwsPublicForecastBinding=null;
   let crossrefPublicDoiPanel=null,wikipediaPublicArticlePanel=null,publicResearchIntent=null,wikipediaPublicArticleBinding=null,wikipediaPublicArticleVisibility=null,wikipediaPublicArticleConfigured=null,crossrefPublicDoiBinding=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
@@ -1493,6 +1493,33 @@
   function clearWikipediaPublicArticle(){wikipediaPublicArticlePanel?.retire();text('studio-wikipedia-public-article-status','');}
   function syncWikipediaPublicArticle(){const visible=ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&wikipediaPublicArticleVisibility?.()===true;const b=wikipediaPublicArticleLive();$('studio-wikipedia-public-article').hidden=!visible;$('studio-wikipedia-public-article-open').disabled=!b;$('studio-wikipedia-public-article-availability').hidden=!visible||wikipediaPublicArticleConfigured?.()===true;if(!b&&wikipediaPublicArticlePanel?.active())clearWikipediaPublicArticle();else wikipediaPublicArticlePanel?.sync();}
   button('studio-wikipedia-public-article-open',()=>{if(!wikipediaPublicArticleLive())return;if(wikipediaPublicArticlePanel.active())clearWikipediaPublicArticle();else{clearCrossrefPublicDoi();clearNwsPublicForecast();text('studio-wikipedia-public-article-status','');wikipediaPublicArticlePanel.open();}syncWikipediaPublicArticle();});
+  function checklistComposerNotice(message='',original=null){
+    localChecklistComposerText=original;
+    const line=$('studio-local-checklist-composer-status');line.textContent=message;line.hidden=!message;
+  }
+  function prepareLocalChecklistComposer(original){
+    if(!window.VanceLocalChecklist?.recognizeComposer(original))return false;
+    const input=$('text');if(input.value!==original)return true;
+    if(!window.VanceLocalChecklist.composerDraft(original)){
+      checklistComposerNotice('Enter an exact title and optional planning date (today, tomorrow or YYYY-MM-DD). Nothing was saved.',original);return true;
+    }
+    checklistComposerNotice('Opening the local checklist draft. Nothing has been saved.',original);
+    const sent=localChecklistPanel?.prepare(original,{
+      getComposer:()=>input.value,
+      onOpened:expected=>{
+        if(input.value!==expected)return;
+        checklistComposerNotice();input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));
+        $('studio-local-checklist').scrollIntoView({block:'center',behavior:'auto'});
+      },
+      onFailed:message=>{if(input.value===original)checklistComposerNotice(message||'The checklist draft was not opened. Nothing was saved.',original);}
+    })===true;
+    if(!sent)checklistComposerNotice('The local checklist draft is unavailable in this session. Nothing was saved. Your message remains.',original);
+    return true;
+  }
+  function syncLocalChecklistComposer(){
+    localChecklistPanel?.sync();
+    if(localChecklistComposerText!==null&&($('text').value!==localChecklistComposerText||document.hidden||ended))checklistComposerNotice();
+  }
   function openPublicResearchReview(details){
     const selected={
       'crossref-doi':{panel:crossrefPublicDoiPanel,binding:crossrefPublicDoiLive,section:'studio-crossref-public-doi'},
@@ -2924,7 +2951,9 @@
     setReferenceShelf(request,binding){referenceShelfPanel=window.VanceReferenceShelf?.create({document,root:$('studio-reference-shelf'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     clearReferenceShelf(){referenceShelfPanel?.clear();localChecklistPanel?.clear();},
     setLocalChecklist(request,binding){localChecklistPanel=window.VanceLocalChecklist?.create({document,root:$('studio-local-checklist'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;localChecklistPanel?.sync();},
-    clearLocalChecklist(){localChecklistPanel?.clear();},
+    clearLocalChecklist(){localChecklistPanel?.clear();checklistComposerNotice();},
+    prepareLocalChecklistComposer,
+    syncLocalChecklistComposer,
     setDialogueErasure(send,binding,match,onDeleted){dialogueErasurePanel=window.VanceRecentDialogue?.createErasure({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,match,onDeleted:review=>{recentDialoguePanel?.clear();conversationActivityPanel?.clear();return onDeleted(review);}})||null;dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     setNwsPublicForecast(send,binding){
       nwsPublicForecastPanel?.retire();nwsPublicForecastBinding=binding;
