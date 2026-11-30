@@ -1,7 +1,8 @@
 """Opt-in, disposable local conversation trial of the experimental Flash voice.
 
 Uses exact already verified assets and the current local model/recognizer.
-No real owner state, connection, scheduler, external work, or default change.
+Default trial remains disposable. An explicit existing owner Offline mode
+reuses private local context and exact local controls, never provider work.
 """
 from argparse import ArgumentParser
 from contextlib import ExitStack
@@ -10,6 +11,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import secrets
 import sys
 from tempfile import TemporaryDirectory
@@ -98,9 +100,14 @@ def load_public_preview(private):
 
 
 class TrialLab(BrowserVoiceLab):
-    def __init__(self,*args,preview=None,**kwargs):
+    def __init__(self,*args,preview=None,owner_offline=False,**kwargs):
         super().__init__(*args,**kwargs)
+        if type(owner_offline) is not bool or (owner_offline and (
+            not self.pilot.owner_offline or self.external_reviews or not self.local_reminders
+        )):
+            raise ValueError('flash-owner-offline-mode-invalid')
         self.preview=preview
+        self.owner_offline=owner_offline
 
     def request(self, connection, request):
         path=urlsplit(request.path).path
@@ -133,6 +140,17 @@ class TrialLab(BrowserVoiceLab):
                 'fill="#e94b16"/></svg> VANCE</a>':'fill="#e94b16"/></svg> VANCE / TRIAL</a>',
                 '<div id="studio-main" tabindex="-1" class="sr-only">VANCE workspace</div>':'<div id="studio-main" tabindex="-1" class="sr-only">VANCE experimental trial. No connected accounts, normal saved settings or external work.</div>',
             }
+            if self.owner_offline:
+                replacements={
+                    '<title>VANCE — Your assistant</title>':'<title>VANCE — Experimental Offline voice</title>',
+                    'Personal assistant / workspace':'Experimental alternate voice / private Offline',
+                    '<h1 tabindex="-1">Meet Vance<span class="accent">.</span></h1>':'<h1 tabindex="-1">Your alternate voice<span class="accent">.</span></h1>',
+                    "Your personal assistant, with a voice of its own. Let's get you ready for a conversation.":"Your private Offline assistant using an experimental alternate voice. Your authorized local context stays available. No connected accounts are loaded.",
+                    'aria-label="VANCE, main content"':'aria-label="VANCE experimental Offline voice, main content"',
+                    'Expressive local voice <small>Pocket TTS · English</small>':'Experimental local voice <small>Flash · English</small>',
+                    'Type a message or speak naturally. Your conversation and work status share this same session.':'Experimental alternate local voice · Offline. Use your private context and separately reviewed local reminders. Regular Offline Studio retains its stock voice.',
+                    '<div id="studio-main" tabindex="-1" class="sr-only">VANCE workspace</div>':'<div id="studio-main" tabindex="-1" class="sr-only">VANCE alternate voice, private Offline workspace. No connected provider work.</div>',
+                }
             if any(html.count(old)!=1 for old in replacements):
                 return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE,'Trial interface unavailable')
             for old,new in replacements.items():
@@ -166,7 +184,7 @@ def wait_retired(lab, *, timeout=15):
     return False
 
 
-def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, show_preview=False, progress=None):
+def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, show_preview=False, progress=None, owner_identity=None):
     from vosk import Model, SetLogLevel
 
     def stage(name):
@@ -191,7 +209,7 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
                 raise studio.StudioStopped
             cfg=directory/'model.json'
             cfg.write_text(json.dumps(config),encoding='utf8')
-            print('Preparing the local voice trial. The ordinary VANCE account is not loaded.',flush=True)
+            print('Preparing experimental private Offline voice. No connected provider configuration is loaded.' if owner_identity else 'Preparing the local voice trial. The ordinary VANCE account is not loaded.',flush=True)
             stage('model')
             model=studio.start_process([python,'-m','imperium.pilot.cli','--config',str(cfg),'model-run','--supervised'],child_env,input_pipe=True)
             studio.wait_until(lambda:model_health(config,environment=env)['ready'],[model],stop,180,'flash-trial-model-not-ready')
@@ -216,21 +234,31 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
             renderer=FlashLabSpeech(engine)
             SetLogLevel(-1)
             recognizer=Model(str(studio.VOSK))
-            reasoner=_studio_reasoner(config['reasoning'],key,None,owner_local_review=False,owner_offline=False,crew_timezone=None)
-            store=Store(directory/'trial.sqlite3')
-            store.register('trial-owner','+13125550101','+13125550102','AC'+'1'*32,'America/Chicago')
-            store.set_provisioned('trial-owner',verified=True)
-            with store.db() as db:
-                db.execute("UPDATE accounts SET enabled=1 WHERE id='trial-owner'")
-            # Generic no-provider Pilot, not the configured owner builder.
-            pilot=Pilot(store,reasoner=reasoner,sms_adapter=None,daily_model_calls=40,capabilities={})
+            owner_mode=owner_identity is not None
+            reasoner=_studio_reasoner(config['reasoning'],key,None,owner_local_review=owner_mode,owner_offline=owner_mode,crew_timezone=None)
+            if owner_mode:
+                from imperium.pilot.studio_owner import build_owner_pilot
+                state,account=owner_identity
+                store=Store(state/'pilot.sqlite3')
+                pilot=build_owner_pilot({'state_directory':str(state)},store,reasoner,account,
+                                        daily_model_calls=config['reasoning']['daily_call_limit'],allow_local_only=True,offline=True)
+            else:
+                store=Store(directory/'trial.sqlite3')
+                account='trial-owner'
+                store.register(account,'+13125550101','+13125550102','AC'+'1'*32,'America/Chicago')
+                store.set_provisioned(account,verified=True)
+                with store.db() as db:
+                    db.execute("UPDATE accounts SET enabled=1 WHERE id='trial-owner'")
+                # Default isolated instance deliberately offers conversation only.
+                pilot=Pilot(store,reasoner=reasoner,sms_adapter=None,daily_model_calls=40,capabilities={})
+                pilot.capabilities = {}
             if pilot.connector is not None or pilot.sms_adapter is not None or pilot.external_capabilities:
                 raise RuntimeError('trial-external-capability')
-            # This isolated instance deliberately offers conversation only, no proposed tool work.
-            pilot.capabilities = {}
+            if owner_mode and (not pilot.owner_offline or not pilot.local_reminders_enabled):
+                raise RuntimeError('flash-owner-offline-admission')
             preview=load_public_preview(studio.PRIVATE) if show_preview else None
-            lab=TrialLab(pilot,'trial-owner',port=0,lifetime=minutes*60,model=recognizer,speech_renderer=renderer,local_reviews=False,preview=preview)
-            if lab.external_reviews or lab.local_reminders:
+            lab=TrialLab(pilot,account,port=0,lifetime=minutes*60,model=recognizer,speech_renderer=renderer,local_reviews=owner_mode,preview=preview,owner_offline=owner_mode)
+            if lab.external_reviews or lab.local_reminders!=owner_mode:
                 raise RuntimeError('trial-work-capability')
             with patch('requests.Session.send',side_effect=AssertionError('external network disabled in voice trial')),serve(lab.handle,'127.0.0.1',0,process_request=lab.request,close_timeout=.2) as server:
                 relay_port=lab.port=server.socket.getsockname()[1]
@@ -243,7 +271,8 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
                         raise studio.StudioStopped
                     if url_file is not None:
                         url_file.write_text(url,encoding='ascii')
-                    print(f'Ready in {time.monotonic()-start:.1f}s. Experimental voice trial: no connected accounts or saved normal settings. Closing or ending the session stops the trial.',flush=True)
+                    mode_text='Experimental private Offline voice: existing local context, no connected accounts or provider work.' if owner_mode else 'Experimental voice trial: no connected accounts or saved normal settings.'
+                    print(f'Ready in {time.monotonic()-start:.1f}s. {mode_text} Closing or ending the session stops it.',flush=True)
                     if open_browser and progress is None:
                         if not webbrowser.open(url,new=1,autoraise=True):
                             raise RuntimeError('trial-browser-unavailable')
@@ -276,18 +305,22 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
                 raise RuntimeError('trial-model-port-open')
             if relay_port is not None and not studio.socket_closed(relay_port):
                 raise RuntimeError('trial-relay-port-open')
-    print('Experimental voice trial closed. No normal VANCE settings changed.',flush=True)
+    print('Experimental Offline voice closed. Regular Solo/Offline launchers are unchanged.' if owner_identity else 'Experimental voice trial closed. No normal VANCE settings changed.',flush=True)
 
 
 def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--minutes',type=int,default=15)
+    parser.add_argument('--owner-config',type=Path,help='Explicit existing owner config for credential-free alternate Offline voice')
+    parser.add_argument('--owner-account',help='Explicit existing enabled owner account')
     parser.add_argument('--url-file',type=Path)
     parser.add_argument('--startup-url-file',type=Path,help='Headless test only: private preparation page URL')
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--quick-seed',action='store_true',help='Use the exact verified public startup canary cache if available')
     parser.add_argument('--preview-audio',action='store_true',help='Show the exact verified public native audio preview if available')
     args=parser.parse_args()
+    if bool(args.owner_config)!=bool(args.owner_account) or (args.owner_account and not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',args.owner_account)):
+        parser.error('owner mode requires explicit matching config and existing account')
     if not 1<=args.minutes<=30 or args.no_browser and args.url_file is None:
         parser.error('choose 1–30 minutes; no-browser requires a private URL file')
     if args.startup_url_file is not None and not args.no_browser:
@@ -301,6 +334,16 @@ def main():
         if not lock.claim():
             raise studio.StudioError('another-owned-studio-is-running')
         guards.callback(lock.close)
+        owner_identity=None
+        if args.owner_config:
+            state=studio.read_owner_state(args.owner_config,args.owner_account)
+            worker=RuntimeLock(state/'runtime/worker.lock')
+            if not worker.claim():
+                raise studio.StudioError('owner-dispatch-worker-is-active')
+            guards.callback(worker.close)
+            if state!=studio.read_owner_state(args.owner_config,args.owner_account):
+                raise studio.StudioError('owner-state-changed')
+            owner_identity=(state,args.owner_account)
         if warm_host_active(studio.STUDIO/'warm-model'):
             raise studio.StudioError('warm-model-running')
         lifetime=WindowsLifetime()
@@ -308,7 +351,7 @@ def main():
         with stop_event() as stop:
             progress = None
             if not args.no_browser or startup_file is not None:
-                progress = StartupProgress(stop)
+                progress = StartupProgress(stop,variant="offline" if owner_identity else "trial")
                 startup = guards.enter_context(progress.serve())
                 if startup_file is not None:
                     with startup_file.open('x',encoding='ascii') as file:
@@ -318,7 +361,7 @@ def main():
                     raise RuntimeError('trial-browser-unavailable')
             try:
                 run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser,
-                    quick_seed=args.quick_seed,show_preview=args.preview_audio,progress=progress)
+                    quick_seed=args.quick_seed,show_preview=args.preview_audio,progress=progress,owner_identity=owner_identity)
             except studio.StudioStopped:
                 if not stop.is_set():
                     raise

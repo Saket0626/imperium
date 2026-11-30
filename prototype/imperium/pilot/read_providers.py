@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+VIMEO = ReadProvider(
+    "vimeo-read", "vimeo", "vimeo", "vimeo",
+    "vimeo_provider", "VimeoConnector", "vimeo_connection", "VimeoConnectionStore",
+    frozenset({"vimeo.video.get"}), (("vimeo", "Vimeo"),),
+    "Connected Vimeo account", ("vimeo account",), "vimeo", "vimeo_subject",
+    ("vimeo", "vimeo-read"), ("vimeo:%", "vimeo-read:%"), "vimeo_plan",
+    ("subject", "video_id", "app_id"), metadata_retention="transient-only",
+)
 SMARTSHEET = ReadProvider(
     "smartsheet-read", "smartsheet", "smartsheet", "smartsheet",
     "smartsheet_provider", "SmartsheetConnector", "smartsheet_connection", "SmartsheetConnectionStore",
@@ -765,6 +773,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    VIMEO,
     SMARTSHEET,
     ZOTERO,
     WRIKE,

@@ -2547,6 +2547,8 @@ class BrowserVoiceLab:
             "/company-forget.css": ("company-forget.css", "text/css; charset=utf-8"),
             "/offline-library.css": ("offline-library.css", "text/css; charset=utf-8"),
             "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
+            "/session-timer-panel.js": ("session-timer-panel.js", "text/javascript; charset=utf-8"),
+            "/session-timer.css": ("session-timer.css", "text/css; charset=utf-8"),
             "/company-reflection-panel.js": ("company-reflection-panel.js", "text/javascript; charset=utf-8"),
             "/company-reflection.css": ("company-reflection.css", "text/css; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),

@@ -45,6 +45,8 @@ FILES = {
     "/company-quiet-panel.js": (UI / "company_quiet_panel.js", "text/javascript; charset=utf-8"),
     "/company-routine-panel.js": (UI / "company-routine-panel.js", "text/javascript; charset=utf-8"),
     "/company-routine.css": (UI / "company-routine.css", "text/css"),
+    "/session-timer-panel.js": (UI / "session-timer-panel.js", "text/javascript; charset=utf-8"),
+    "/session-timer.css": (UI / "session-timer.css", "text/css"),
     "/company-reflection-panel.js": (UI / "company-reflection-panel.js", "text/javascript; charset=utf-8"),
     "/company-reflection.css": (UI / "company-reflection.css", "text/css"),
     "/offline-library-panel.js": (UI / "offline-library-panel.js", "text/javascript; charset=utf-8"),

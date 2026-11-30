@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    VIMEO,
     SMARTSHEET,
     ZOTERO,
     WRIKE,
@@ -83,6 +84,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        VIMEO.namespace,
         SMARTSHEET.namespace,
         ZOTERO.namespace,
         WRIKE.namespace,
@@ -562,6 +564,9 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == VIMEO.namespace:
+        from .vimeo_provider import VIDEO_GET
+        return (VIMEO, "Video", ((grant.video_id, ((VIDEO_GET, "Prepare video metadata", f'Read Vimeo video metadata ID "{grant.video_id}"'),)),))
     if namespace == SMARTSHEET.namespace:
         from .smartsheet_provider import CELL_GET
         return (SMARTSHEET, "Sheet", ((grant.sheet_id, ((CELL_GET, "Prepare selected cell", f'Read Smartsheet cell sheet ID "{grant.sheet_id}" row ID "{grant.row_id}" column ID "{grant.column_id}"'),)),))

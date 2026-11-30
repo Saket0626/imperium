@@ -61,6 +61,7 @@ CATALOG_FLAGS = {
     "miro-read": "miro",
     "monday-read": "monday",
     "box-read": "box",
+    "vimeo-read": "vimeo",
     "smartsheet-read": "smartsheet",
     "zotero-read": "zotero",
     "wrike-read": "wrike",

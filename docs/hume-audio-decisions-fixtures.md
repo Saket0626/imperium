@@ -13,11 +13,12 @@ The [Audio Decisions overview](https://dev.hume.ai/audio-decisions/docs/overview
 describes a file evaluation `POST /v0/decisions/file` with an ordered
 question JSON part and a WAV/MP3 file part, authenticated separately from
 Expression Measurement. The [limits](https://dev.hume.ai/audio-decisions/docs/limits)
-describe bounded audio durations, payload size and question count. This
-fixture adapter deliberately implements **no HTTP client or multipart/audio
-sender**: it validates the provider's successful JSON answer shape and
-comparison semantics with synthetic fixture responses only. An opaque
-clip descriptor does not prove an actual audio file was heard or uploaded.
+describe bounded audio durations, payload size and question count. This original
+response fixture adapter deliberately accepts no audio or HTTP transport. It
+validates successful JSON answer shape and comparison semantics with synthetic
+responses only. A separate [strict local multipart wire rehearsal](hume-audio-decisions-multipart.md)
+now verifies exact authored synthetic clips over numeric loopback, without any
+live endpoint or credential. Neither fixture establishes provider hearing.
 
 The [primitive definitions](https://dev.hume.ai/audio-decisions/docs/primitives)
 establish that `noul` is an estimated yes-share of raters, not a degree or

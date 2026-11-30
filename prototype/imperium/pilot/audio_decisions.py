@@ -285,6 +285,36 @@ class DecisionEvaluator(Protocol):
     def evaluate(self, clip: FixtureClip, permit: FixturePermit) -> EphemeralEvaluation: ...
 
 
+def parse_fixture_response(clip, response):
+    """Shared strict parser for the synthetic-only fixture transports."""
+    if (
+        type(response) is not FixtureResponse
+        or response.clip != clip
+        or response.rubric_sha256 != RUBRIC_SHA256
+    ):
+        raise DecisionUnavailable("decision-fixture-binding-mismatch")
+    try:
+        value = json.loads(response.body, object_pairs_hook=_unique, parse_constant=_reject_constant)
+        if (
+            type(value) is not dict
+            or set(value) != {"run_id", "answers", "received"}
+            or type(value["run_id"]) is not str
+            or str(UUID(value["run_id"])) != value["run_id"]
+            or type(value["received"]) is not dict
+            or set(value["received"]) != {"input_tokens"}
+            or type(value["received"]["input_tokens"]) is not int
+            or not 0 <= value["received"]["input_tokens"] <= 1000000
+            or type(value["answers"]) is not dict
+            or set(value["answers"]) != set(DIMENSIONS)
+        ):
+            raise ValueError()
+        shares = tuple(_distribution(value["answers"][name], name) for name in DIMENSIONS)
+    except (ValueError, TypeError, KeyError, UnicodeError, RecursionError, OverflowError):
+        raise DecisionUnavailable("decision-fixture-response-invalid") from None
+    # Neither the synthetic run ID nor token count nor raw scores survive.
+    return EphemeralEvaluation(clip, PROVIDER, RUBRIC_SHA256, shares)
+
+
 class HumeDecisionFixtureAdapter:
     def __init__(self, transport, *, clock=time.monotonic):
         # There is intentionally no general network transport or audio input.
@@ -302,34 +332,10 @@ class HumeDecisionFixtureAdapter:
             raise DecisionUnavailable("decision-fixture-unavailable") from None
         if not permit.current(clip, self._clock()):
             raise DecisionUnavailable("decision-fixture-permit-unavailable")
-        if (
-            type(response) is not FixtureResponse
-            or response.clip != clip
-            or response.rubric_sha256 != RUBRIC_SHA256
-        ):
-            raise DecisionUnavailable("decision-fixture-binding-mismatch")
-        try:
-            value = json.loads(response.body, object_pairs_hook=_unique, parse_constant=_reject_constant)
-            if (
-                type(value) is not dict
-                or set(value) != {"run_id", "answers", "received"}
-                or type(value["run_id"]) is not str
-                or str(UUID(value["run_id"])) != value["run_id"]
-                or type(value["received"]) is not dict
-                or set(value["received"]) != {"input_tokens"}
-                or type(value["received"]["input_tokens"]) is not int
-                or not 0 <= value["received"]["input_tokens"] <= 1000000
-                or type(value["answers"]) is not dict
-                or set(value["answers"]) != set(DIMENSIONS)
-            ):
-                raise ValueError()
-            shares = tuple(_distribution(value["answers"][name], name) for name in DIMENSIONS)
-        except (ValueError, TypeError, KeyError, UnicodeError, RecursionError, OverflowError):
-            raise DecisionUnavailable("decision-fixture-response-invalid") from None
+        result = parse_fixture_response(clip, response)
         if not permit.current(clip, self._clock()):
             raise DecisionUnavailable("decision-fixture-permit-unavailable")
-        # Neither the synthetic run ID nor token count nor raw scores survive.
-        return EphemeralEvaluation(clip, PROVIDER, RUBRIC_SHA256, shares)
+        return result
 
 
 @dataclass(frozen=True)

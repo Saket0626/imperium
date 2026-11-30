@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    vimeo_enabled=False,
+    include_vimeo=False,
     smartsheet_enabled=False,
     include_smartsheet=False,
     zotero_enabled=False,
@@ -2246,6 +2248,15 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if vimeo_enabled is True or include_vimeo is True:
+        from .vimeo_provider import CAPABILITIES as VIMEO_CAPABILITIES, VIDEO_GET, _FIELDS
+        app = AppContract("vimeo", "vimeo", "Vimeo", ("vimeo",))
+        apps = (*apps, app)
+        operations = (*operations, OperationContract.from_capability(
+            VIDEO_GET, app, VIMEO_CAPABILITIES[VIDEO_GET],
+            ReceiptContract((*sorted(_FIELDS), "task_epoch"), "Exact reviewed owner standard video metadata/processing status only; no playback proof; temporary display.", True),
+            ("video metadata", "video processing status"), implementation="pilot" if vimeo_enabled is True else "candidate",
         ))
     if smartsheet_enabled is True or include_smartsheet is True:
         from .smartsheet_provider import CAPABILITIES as SMARTSHEET_CAPABILITIES, CELL_GET, _FIELDS
