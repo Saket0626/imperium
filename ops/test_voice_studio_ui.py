@@ -51,6 +51,8 @@ FILES = {
     "/company-forget.css": (UI / "company-forget.css", "text/css"),
     "/home-discard-panel.js": (UI / "home-discard-panel.js", "text/javascript; charset=utf-8"),
     "/home-discard.css": (UI / "home-discard.css", "text/css"),
+    "/home-reconnect-panel.js": (UI / "home-reconnect-panel.js", "text/javascript; charset=utf-8"),
+    "/home-reconnect.css": (UI / "home-reconnect.css", "text/css"),
     "/offline-handoff-panel.js": (UI / "offline_handoff_panel.js", "text/javascript; charset=utf-8"),
     "/private-context-export.js": (UI / "private_context_export.js", "text/javascript; charset=utf-8"),
     "/checkin-schedule-panel.js": (UI / "checkin_schedule_panel.js", "text/javascript; charset=utf-8"),

@@ -1,0 +1,10 @@
+.home-reconnect-panel{margin:12px 0;}
+.home-reconnect-panel .home-reconnect-card{padding:14px;background:#f3f6f2;border:1px solid #a9bbb1;border-radius:9px;margin:6px 0;}
+.home-reconnect-panel h4{margin:0 0 8px;font-size:16px;color:var(--ink);}
+.home-reconnect-panel p{font-size:13px;line-height:1.5;overflow-wrap:anywhere;}
+.home-reconnect-panel #home-reconnect-outcome{display:inline-block;border:1px solid #a9bbb1;border-radius:6px;padding:5px 9px;font-weight:600;color:#304c3d;margin:0;}
+.home-reconnect-panel dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:7px;margin:12px 0;font-size:12px;line-height:1.4;}
+.home-reconnect-panel dt{color:var(--muted);font-weight:600;}
+.home-reconnect-panel dd{margin:0;overflow-wrap:anywhere;color:var(--ink);}
+.home-reconnect-panel button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin:5px 5px 5px 0;}
+@media(max-width:600px){.home-reconnect-panel button{width:100%;margin-right:0;}.home-reconnect-panel dl{grid-template-columns:1fr;gap:4px;}.home-reconnect-panel dd{margin-bottom:6px;}}

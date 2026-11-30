@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    WRIKE,
     LISTS,
     SENTRY,
     PLANNER,
@@ -80,6 +81,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        WRIKE.namespace,
         LISTS.namespace,
         SENTRY.namespace,
         PLANNER.namespace,
@@ -556,6 +558,9 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == WRIKE.namespace:
+        from .wrike_provider import SCHEDULE_GET
+        return (WRIKE, "Schedule", ((grant.schedule_id, ((SCHEDULE_GET, "Prepare base schedule", f'Read Wrike base work schedule ID "{grant.schedule_id}"'),)),))
     if namespace == LISTS.namespace:
         from .microsoft_lists_provider import LIST_GET, ITEM_GET
         commands = ((LIST_GET, "Prepare list metadata", f'Read Microsoft Lists metadata for list ID "{grant.list_id}"'),) + tuple(

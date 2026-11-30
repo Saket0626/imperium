@@ -96,6 +96,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "wrike.schedule.get",
         "microsoft-lists.list.get",
         "microsoft-lists.item.get",
         "sentry.organization.get",
@@ -298,6 +299,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        wrike_manager=None,
+        wrike_connector=None,
+        wrike_capabilities=None,
         microsoft_lists_manager=None,
         microsoft_lists_connector=None,
         microsoft_lists_capabilities=None,
@@ -422,6 +426,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.wrike_manager, self.wrike_connector = wrike_manager, wrike_connector
+        self.wrike_capabilities = dict(wrike_capabilities or {})
         self.microsoft_lists_manager, self.microsoft_lists_connector = microsoft_lists_manager, microsoft_lists_connector
         self.microsoft_lists_capabilities = dict(microsoft_lists_capabilities or {})
         self.sentry_manager, self.sentry_connector = sentry_manager, sentry_connector
@@ -667,6 +673,11 @@ class Pilot:
             for operation in calendar_spec.operations
         ):
             exact_app_id = "outlook-calendar"
+        wrike_spec = BY_PROVIDER.get("wrike")
+        if wrike_spec in enabled and any(
+            wrike_spec.plan().exact_arguments(text, operation) is not None for operation in wrike_spec.operations
+        ):
+            exact_app_id = "wrike"
         selection = default_catalog(
             **{
                 spec.catalog_enable_key: bool(getattr(self, spec.runtime + "_capabilities"))
@@ -1161,6 +1172,9 @@ class Pilot:
         from .studio_lead_send import recognizes as lead_send_request
         if lead_send_request(text):
             return self._reply(task,"Open the exact lead in normal Studio. Nothing was sent.")
+        from .studio_briefing_now import recognizes as briefing_now_request
+        if briefing_now_request(text):
+            return self._reply(task,"Open normal Studio to review a fresh local briefing. Nothing was fetched or sent.")
         from .studio_mail_drafts import recognizes as draft_review_request
         if draft_review_request(text):
             return self._reply(task,"Open the saved local email draft in normal Studio. Nothing was sent.")
@@ -1924,6 +1938,10 @@ class Pilot:
 
             if not binding_current(self,task["account_id"],args):
                 return False
+        if args.get("name")=="briefing.prepare" or "briefing_now_source" in args:
+            from .studio_briefing_now import binding_current
+            if args.get("name")!="briefing.prepare" or not binding_current(self,task["account_id"],args):
+                return False
         if "lead_send_source" in args:
             from .studio_lead_send import binding_current
             if not binding_current(self,task["account_id"],args):
@@ -2027,6 +2045,11 @@ class Pilot:
         validate_dispatch(self.store, task)
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
+        if name=="briefing.prepare":
+            from .studio_briefing_now import execute
+            if transient is not None:
+                raise ProviderError("briefing-review-changed")
+            return execute(self,task)
         if name == "calendar.cancel":
             from .studio_calendar_cancel import execute
 
@@ -2326,13 +2349,16 @@ class Pilot:
                 else:
                     db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (row["id"],))
 
-    def _briefing(self, task):
+    def _briefing(self, task, *, on_demand=None):
         account_id = task["account_id"]
         binding = self.store.scheduled_message_binding(account_id, task["id"])
         channel = self.messages.get(account_id)
         from .studio_briefing_time import occurrence_route_current
 
         def route_current(db=None):
+            if on_demand is not None:
+                from .studio_briefing_now import current_for_task
+                return current_for_task(self,task,db)
             if not (binding is None or (channel is not None and channel.current(binding))):
                 return False
             if db is not None:
@@ -2345,7 +2371,7 @@ class Pilot:
             return
         self.sync_google_disconnect(account_id)
         start = datetime.fromtimestamp(self.store.clock(), timezone.utc)
-        args = {
+        args = on_demand["query"] if on_demand is not None else {
             "calendar_id": "primary",
             "time_min": start.isoformat(),
             "time_max": (start + timedelta(days=1)).isoformat(),
@@ -2363,7 +2389,8 @@ class Pilot:
                 return False
             with self.store.read_db() as db:
                 return (
-                    "meetings" in selected_categories(briefing_preferences(db))
+                    (on_demand is None or on_demand["calendar_enabled"])
+                    and "meetings" in selected_categories(briefing_preferences(db))
                     and self.store.current(task, _db=db)
                     and self.store.permitted(account_id, "calendar.list", args, _db=db)
                 )
@@ -2425,19 +2452,30 @@ class Pilot:
                     self.store,
                     account_id,
                     generated_at,
-                    include_google=privacy.google_reply_current(db, self.local_token_store, account_id),
+                    include_google=(on_demand is None or on_demand["google_leads"]) and privacy.google_reply_current(db, self.local_token_store, account_id),
                 )
-                if business is not None:
+                if business is not None and (on_demand is None or business==leads.briefing_source(db,self.store,account_id,generated_at)):
                     sources.append(business)
             activity = []
             result = {"sources": sources, "generated_at": generated_at, "categories": categories}
             if "completed" in categories:
                 activity = self.store.briefing_activity(db, account_id, now)
+                if on_demand is not None and on_demand["google_binding"] is None:
+                    activity=[item for item in activity if not str(item.get("operation","")).startswith(("gmail.","calendar.","tasks.","drive.","forms.","docs.","sheets.","slides.","chat.","youtube."))]
                 result["completed_event_ids"] = [item["event_id"] for item in activity]
             reply = render_briefing(sources, activity, now, categories=categories)
             if has_calendar:
                 result["calendar_query"] = args
-            self.store.finish(task, "verified", result=result, reply=reply, _db=db)
+            if on_demand is not None:
+                from .studio_briefing_now import VERSION,audit_detail
+                result.update(version=VERSION,verified=True)
+                if not route_current(db) or not self.store.briefing_snapshot_current(db,account_id,result,preferences,now,reply=reply):
+                    raise ProviderError("briefing-snapshot-unverified")
+                if not self.store.finish(task,"verified",result=result,reply=reply,_db=db):
+                    raise ProviderError("briefing-snapshot-unverified")
+                db.execute("INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'studio-briefing-now-verified',?,?)",(account_id,task["id"],audit_detail(task,result,reply),now))
+            else:
+                self.store.finish(task, "verified", result=result, reply=reply, _db=db)
 
     def _sms(self, task):
         self.sync_google_disconnect(task["account_id"])

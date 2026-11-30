@@ -974,6 +974,8 @@ class Store:
             raise ValueError("studio-reschedule-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and (args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args):
             raise ValueError("calendar-cancellation-dedicated-review-required")
+        if kind=="action" and isinstance(args,dict) and (args.get("name")=="briefing.prepare" or "briefing_now_source" in args):
+            raise ValueError("briefing-now-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "lead_send_source" in args:
             raise ValueError("lead-send-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "draft_send_source" in args:
@@ -1422,6 +1424,12 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def wrike_literal(content):
+            if "wrike" not in content.casefold():
+                return False
+            from .wrike_plan import exact_arguments
+            return exact_arguments(content, "wrike.schedule.get") is not None
+
         def microsoft_lists_literal(content):
             if "microsoft lists" not in content.casefold():
                 return False
@@ -1696,6 +1704,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and wrike_literal(content):
+                content = "I asked Vance to review an exact Wrike base work schedule in Studio."
             elif for_reasoning and row["role"] == "user" and microsoft_lists_literal(content):
                 content = "I asked Vance to review an exact Microsoft Lists read in Studio."
             elif for_reasoning and row["role"] == "user" and sentry_literal(content):
@@ -1780,6 +1790,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and wrike_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact Wrike base work schedule in Studio."
             elif for_reasoning and microsoft_lists_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact Microsoft Lists read in Studio."
             elif for_reasoning and sentry_literal(current["content"]):
@@ -2570,6 +2582,7 @@ class Store:
                 or not self.combined_day_plan_current(db, account_id, task_id, arguments)
                 or not self.calendar_reschedule_source_current(db, account_id, task_id, arguments)
                 or not self.calendar_reminder_source_current(db, account_id, task_id, arguments)
+                or not self.briefing_now_source_current(db,account_id,task_id,arguments)
                 or not self.lead_send_source_current(db,account_id,task_id,arguments)
                 or not self.draft_send_source_current(db,account_id,task_id,arguments)
                 or not self.reminder_replace_source_current(db, account_id, task_id, arguments)
@@ -2653,6 +2666,10 @@ class Store:
             if "calendar_cancel_source" in arguments:
                 deadline = min(deadline, arguments["calendar_cancel_source"]["expires_at"])
                 if deadline <= now:
+                    return "unavailable"
+            if "briefing_now_source" in arguments:
+                deadline=min(deadline,arguments["briefing_now_source"]["expires_at"])
+                if deadline<=now:
                     return "unavailable"
             if "draft_send_source" in arguments:
                 deadline=min(deadline,arguments["draft_send_source"]["expires_at"])
@@ -3096,6 +3113,7 @@ class Store:
         calendar_reminder_source=None,
         draft_send_source=None,
         lead_send_source=None,
+        briefing_now_source=None,
         reminder_replace_source=None,
         task_calendar_source=None,
         calendar_task_source=None,
@@ -3198,6 +3216,13 @@ class Store:
                     and not mail_repair
                     and selected_cancel_current(db, account_id, event_id, name, args, calendar_cancel_source, self.clock())
                 ):
+                    return None
+            from .studio_briefing_now import recognizes as briefing_request,source_current as briefing_current,duplicate as briefing_duplicate
+            briefing_requested=form_source is not None and briefing_request(form_source[0])
+            if briefing_requested or briefing_now_source is not None or name=="briefing.prepare":
+                if not (briefing_requested and briefing_now_source is not None and local_review is True and source=="voice" and messages_binding is None and
+                        all(v is None for v in (calendar_plan,calendar_entry,calendar_offer,gmail_reply_source,combined_day_plan,calendar_reschedule_source,calendar_reminder_source,gmail_calendar_source,gmail_reminder_source,calendar_cancel_source,calendar_task_source,task_calendar_source,reminder_replace_source,draft_send_source,lead_send_source,revision_id,mail_contact,mail_recipient_answer,tasks_create_binding,todo_create_binding)) and not mail_repair and
+                        briefing_current(db,account_id,event_id,name,args,briefing_now_source,self.clock()) and not briefing_duplicate(db,account_id,self.clock())):
                     return None
             from .studio_lead_send import recognizes as lead_send_request,source_current as lead_send_current,workflow_meta
             lead_send_requested = form_source is not None and lead_send_request(form_source[0])
@@ -3500,6 +3525,7 @@ class Store:
                     **({"gmail_reply_source": gmail_reply_source} if gmail_reply_source is not None else {}),
                     **({"combined_day_plan": combined_day_plan} if combined_day_plan is not None else {}),
                     **({"calendar_reminder_source": calendar_reminder_source} if calendar_reminder_source is not None else {}),
+                    **({"briefing_now_source":briefing_now_source} if briefing_now_source is not None else {}),
                     **({"lead_send_source":lead_send_source,"lead_workflow":workflow_meta(lead_send_source)} if lead_send_source is not None else {}),
                     **({"draft_send_source": draft_send_source} if draft_send_source is not None else {}),
                     **({"reminder_replace_source": reminder_replace_source} if reminder_replace_source is not None else {}),
@@ -3519,6 +3545,7 @@ class Store:
                 expires=(
                     calendar_reschedule_source
                     or calendar_reminder_source
+                    or briefing_now_source
                     or lead_send_source
                     or draft_send_source
                     or reminder_replace_source
@@ -3842,6 +3869,18 @@ class Store:
             and "messages_binding" not in arguments
             and source_current(db,account_id,rows[0][0],arguments.get("name"),payload,metadata,self.clock(),require_fresh=require_fresh,exclude=task_id)
         )
+
+    def briefing_now_source_current(self,db,account_id,task_id,arguments,*,require_fresh=True):
+        from .studio_briefing_now import recognizes,source_current
+        if arguments.get("name")!="briefing.prepare" and "briefing_now_source" not in arguments:
+            return True
+        forms=db.execute("SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' WHERE l.account_id=? AND l.action_id=?",(account_id,task_id)).fetchall()
+        forms=[f for f in forms if recognizes(f["content"])]
+        try:
+            marker=arguments["local_review"]
+            return len(forms)==1 and marker["event_id"]==forms[0]["event_id"] and source_current(db,account_id,forms[0]["event_id"],arguments["name"],arguments["arguments"],arguments["briefing_now_source"],self.clock(),require_fresh=require_fresh)
+        except (KeyError,TypeError,ValueError):
+            return False
 
     def lead_send_source_current(self,db,account_id,task_id,arguments):
         from .studio_lead_send import recognizes,source_current,workflow_meta
@@ -4744,6 +4783,7 @@ class Store:
                         db, task["account_id"], task["id"], task["args"]
                     )
                     or not self.calendar_reminder_source_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.briefing_now_source_current(db,task["account_id"],task["id"],task["args"])
                     or not self.lead_send_source_current(db,task["account_id"],task["id"],task["args"])
                     or not self.draft_send_source_current(db,task["account_id"],task["id"],task["args"])
                     or not self.reminder_replace_source_current(db, task["account_id"], task["id"], task["args"])
@@ -5176,7 +5216,7 @@ class Store:
             "FROM activity a JOIN tasks t ON t.id=a.task_id AND t.account_id=a.account_id "
             "JOIN accounts owner ON owner.id=t.account_id AND owner.epoch=t.epoch "
             "WHERE a.account_id=:account AND a.event='verified' AND a.created>:since AND a.created<=:at "
-            "AND t.kind='action' AND t.state='verified' AND t.stage!='erased' "
+            "AND t.kind='action' AND t.state='verified' AND t.stage!='erased' AND json_extract(t.args,'$.name') IS NOT 'briefing.prepare' "
             "AND (:ids IS NULL OR a.id IN (SELECT value FROM json_each(:ids))) "
             "AND NOT EXISTS (SELECT 1 FROM privacy_items p WHERE p.account_id=t.account_id AND p.item_id=t.id) "
             "ORDER BY a.created DESC,a.id DESC",

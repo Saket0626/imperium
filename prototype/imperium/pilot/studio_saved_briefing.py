@@ -32,10 +32,10 @@ def _snapshot(session, scope, generation, db):
     # Pick the newest saved run first, even if its exact reply has been erased
     # or the evidence is stale; never fall back to an older, still-readable run.
     task = db.execute(
-        "SELECT t.id,t.parent,t.stage,t.result,"
+        "SELECT t.id,t.parent,t.stage,t.result,t.kind,t.args,t.created,t.approved_until,t.action_digest,"
         "(SELECT MAX(a.id) FROM activity a WHERE a.account_id=t.account_id AND a.task_id=t.id AND a.event='verified') AS audit_id,"
         "(SELECT MAX(a.created) FROM activity a WHERE a.account_id=t.account_id AND a.task_id=t.id AND a.event='verified') AS verified_at "
-        "FROM tasks t WHERE t.account_id=? AND t.epoch=? AND t.kind='briefing' AND t.state='verified' "
+        "FROM tasks t WHERE t.account_id=? AND t.epoch=? AND (t.kind='briefing' OR (t.kind='action' AND json_extract(t.args,'$.name')='briefing.prepare')) AND t.state='verified' "
         "ORDER BY COALESCE(verified_at,t.created) DESC,t.created DESC,audit_id DESC,t.rowid DESC LIMIT 1",
         (owner, account["epoch"]),
     ).fetchone()
@@ -61,6 +61,10 @@ def _snapshot(session, scope, generation, db):
         return None
     content = messages[0]["content"]
     result = json.loads(task["result"] or "null")
+    if task["kind"]=="action":
+        from .studio_briefing_now import historical_current
+        if not historical_current(session,db,task,content,result):
+            return None
     preferences = json.loads(
         db.execute("SELECT preferences FROM accounts WHERE id=?", (owner,)).fetchone()[0]
     )

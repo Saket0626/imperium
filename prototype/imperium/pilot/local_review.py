@@ -20,7 +20,7 @@ from .store import Store, _action_digest, encode
 REVIEW_OPERATIONS = (
     frozenset(CAPABILITIES)
     | READ_OPERATIONS
-    | {"reminder.create", "tasks.task.create", "microsoft.todo.task.create", "calendar.cancel"}
+    | {"reminder.create", "tasks.task.create", "microsoft.todo.task.create", "calendar.cancel", "briefing.prepare"}
 )
 
 
@@ -29,6 +29,9 @@ def _read_binding_current(session, args):
         from .studio_calendar_cancel import available, binding_current
 
         return available(session) and binding_current(session.pilot,session.account_id,args)
+    if "briefing_now_source" in args or args.get("name")=="briefing.prepare":
+        from .studio_briefing_now import binding_current
+        return not session.owner_offline and binding_current(session.pilot,session.account_id,args)
     if "lead_send_source" in args:
         from .studio_lead_send import binding_current
         return not session.owner_offline and binding_current(session.pilot,session.account_id,args)
@@ -249,6 +252,7 @@ def _row(session, db, action_id, *, require_turn):
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
             or (task["state"] != "verified" and not session.store.calendar_reminder_source_current(db, session.account_id, action_id, args))
+            or not session.store.briefing_now_source_current(db,session.account_id,action_id,args,require_fresh=task["state"]!="verified")
             or (task["state"] != "verified" and not session.store.lead_send_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.draft_send_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.reminder_replace_source_current(db,session.account_id,action_id,args))
@@ -338,7 +342,7 @@ def approve(session, action_id, digest):
                 _browser_current(session)
                 and session.generation == marker["generation"]
                 and session.event_id == marker["event_id"]
-                and ("lead_send_source" not in task["args"] or _read_binding_current(session,task["args"]))
+                and (not ({"lead_send_source","briefing_now_source"} & task["args"].keys()) or _read_binding_current(session,task["args"]))
             ),
             source_local={"marker": marker, "digest": digest},
         )
@@ -364,6 +368,14 @@ def status(session, action_id):
             "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='assistant'",
             (session.account_id, action_id),
         ).fetchone()
+        if task["args"].get("name")=="briefing.prepare" and task["state"]=="verified":
+            from .studio_briefing_now import historical_current
+            result=task["result"]
+            reply=row[0] if row else None
+            prefs=json.loads(db.execute("SELECT preferences FROM accounts WHERE id=?",(session.account_id,)).fetchone()[0])
+            if not reply or not historical_current(session,db,task,reply,result) or not session.store.briefing_snapshot_current(db,session.account_id,result,prefs,session.store.clock(),reply=reply):
+                return _review_json(task)|{"stage":task["stage"],"error":None,"result":None,"verified":False,"receipt":None}
+            return _review_json(task)|{"stage":task["stage"],"error":None,"result":{"verified":True,"generated_at":result["generated_at"]},"verified":True,"receipt":reply}
         result = task["result"]
         verified = task["state"] == "verified" and type(result) is dict and result.get("verified") is True
         from .gmail_reply_conversation import display_offer

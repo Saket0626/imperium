@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    wrike_enabled=False,
+    include_wrike=False,
     microsoft_lists_enabled=False,
     include_microsoft_lists=False,
     sentry_enabled=False,
@@ -2240,6 +2242,15 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if wrike_enabled is True or include_wrike is True:
+        from .wrike_provider import CAPABILITIES as WRIKE_CAPABILITIES, SCHEDULE_GET, _FIELDS
+        app = AppContract("wrike", "wrike", "Wrike", ("wrike",))
+        apps = (*apps, app)
+        operations = (*operations, OperationContract.from_capability(
+            SCHEDULE_GET, app, WRIKE_CAPABILITIES[SCHEDULE_GET],
+            ReceiptContract((*sorted(_FIELDS), "task_epoch"), "Exact reviewed current owner-assigned base work schedule only, not actual availability; temporary display only.", True),
+            ("base work schedule", "assigned base schedule"), implementation="pilot" if wrike_enabled is True else "candidate",
         ))
     if microsoft_lists_enabled is True or include_microsoft_lists is True:
         from .microsoft_lists_provider import CAPABILITIES as LISTS_CAPABILITIES, LIST_GET, ITEM_GET, _FIELDS

@@ -258,6 +258,7 @@ def _protected_mail_target(db, account_id, target):
         "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' "
         "WHEN json_type(args,'$.calendar_reschedule_source') IS NOT NULL THEN 'calendar-reschedule' "
         "WHEN json_type(args,'$.calendar_reminder_source') IS NOT NULL THEN 'calendar-reminder' "
+        "WHEN json_type(args,'$.briefing_now_source') IS NOT NULL THEN 'briefing-now' "
         "WHEN json_type(args,'$.lead_send_source') IS NOT NULL THEN 'lead-send' "
         "WHEN json_type(args,'$.draft_send_source') IS NOT NULL THEN 'draft-send' "
         "WHEN json_type(args,'$.reminder_replace_source') IS NOT NULL THEN 'reminder-replace' "
@@ -1003,6 +1004,8 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
         return "Check the saved event removal outcome. This correction didn't remove or restore anything."
     if reason.startswith("briefing-time-"):
         return "The verified briefing schedule has not changed. Open Activity, Daily briefing, and review a new daily time for that exact schedule."
+    if reason.startswith("briefing-now-"):
+        return "Inspect the saved briefing or prepare a separate fresh briefing review. Nothing was fetched or sent by this correction."
     if reason.startswith("lead-send-"):
         return "Check the exact linked lead follow-up outcome. This correction did not send or replace any message."
     if reason.startswith("draft-send-"):
@@ -1543,7 +1546,7 @@ def validate_replacement(revision, name, arguments):
         return False
     if any(
         key in original["args"]
-        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source", "gmail_reminder_source", "calendar_cancel_source", "gmail_calendar_source", "calendar_task_source", "task_calendar_source", "reminder_replace_source", "draft_send_source", "lead_send_source")
+        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source", "gmail_reminder_source", "calendar_cancel_source", "gmail_calendar_source", "calendar_task_source", "task_calendar_source", "reminder_replace_source", "draft_send_source", "lead_send_source", "briefing_now_source")
     ):
         return False  # Fresh exact receipt proof and review only, never a generic replacement.
     operation = original["args"]["name"]

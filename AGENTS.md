@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+
+- Independent Wrike read is exact assigned base work schedule only: active current account owner, separate wsReadOnly + amReadOnlyWorkSchedule entitlement and expiring grant, pinned host and assignment verified twice, base weekdays/reported capacity only (missing unknown, no actual availability), no broad scan/writes/live claim.
+- Fresh on-demand briefing is an independent explicit normal Studio local review of current selected categories, exact 24-hour window, current scope, Calendar grant and allowed sources. Local-only receipt, no SMS/schedule, stale/revoked/duplicate/restart no replay.
+- Home reconnect status is current exact selected local journal only; prior-session online markers are not current network evidence, saved receipt is not a fresh provider check or recipient delivery, crew priority/privacy gates and no external effects.
+- Exact host-literal read allowlist additions must also update the independent literal expected set in test_pilot_exact_owner_reads.py and pass it with the operation's own focused fixture, registry and current browser boundary. Never replace the independent expected set with a dynamic copy of the implementation. The former stale 31-operation expectation was corrected while preserving all eleven original signed-read behavioral checks.
+
 - Microsoft Lists independently trusted app/User.Read+Sites.Read.All org subject/tenant/site/list and exact item numeric+immutable unique ID, visible self-created generic list plus separate literal selected Title/time only; no broad fields/scanning/attachments/ownership inference/writes/live claim.
 - Verified lead outcome local exact status CAS only after current independently stored verified Gmail receipt/source/audit and explicit owner review; no new provider/requery/send or delivery claim, original link/task/receipt unchanged, stale/corrupt/revoked/duplicate fenced.
 - Independent exact queued-local home draft discard only explicit current literal payload/version review and checked confirm, atomic local deletion + minimal replay tombstone; no reviewed/frozen/linked/uncertain/other-context/external authority. Preserve typed queue/manual copy and crew priority.

@@ -376,6 +376,11 @@ def respond(
         if not local_review or local_session is None:
             return "Open the exact lead in normal Studio. Nothing was sent.",None
         return respond_lead_send(local_session,account,text,event_id,current,timings=timings)
+    from .studio_briefing_now import recognizes as briefing_now_request,respond_exact as respond_briefing_now
+    if briefing_now_request(text):
+        if not local_review or local_session is None:
+            return "Open normal Studio to review a fresh local briefing. Nothing was fetched or sent.",None
+        return respond_briefing_now(local_session,account,text,event_id,current,timings=timings)
     from .studio_mail_drafts import recognizes as draft_review_request,respond_exact as respond_draft_review
     if draft_review_request(text):
         if not local_review or local_session is None:

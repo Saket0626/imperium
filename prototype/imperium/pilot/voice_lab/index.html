@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/offline-library.css">
   <link rel="stylesheet" href="/company-forget.css">
   <link rel="stylesheet" href="/home-discard.css">
+  <link rel="stylesheet" href="/home-reconnect.css">
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/lead-outcome-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
@@ -50,6 +51,7 @@
   <script src="/offline-library-panel.js" defer></script>
   <script src="/company-forget-panel.js" defer></script>
   <script src="/home-discard-panel.js" defer></script>
+  <script src="/home-reconnect-panel.js" defer></script>
   <script src="/offline-handoff-panel.js" defer></script>
   <script src="/private-context-export.js" defer></script>
   <script src="/checkin-schedule-panel.js" defer></script>
@@ -237,6 +239,7 @@
               <label>Message <textarea id="home-body" rows="5" maxlength="900" required spellcheck="false"></textarea></label>
               <div id="home-actions"><button id="home-save" type="submit" class="primary">Save draft</button><button id="home-new" type="button">New draft</button></div>
             </form>
+            <section id="home-reconnect-panel" class="home-reconnect-panel" hidden></section>
             <section id="home-discard-panel" class="home-discard-panel" hidden></section>
             <p id="home-status" role="status">Drafts stay in this Company context.</p>
           </details>
@@ -386,7 +389,8 @@
             <section id="studio-tasks-completion" class="task-detail date-correction-panel" aria-label="Google Tasks completion" hidden></section>
             <section id="studio-briefing-control" class="lead-queue-control" hidden aria-labelledby="studio-briefing-heading">
               <div class="side-heading"><div><p class="eyebrow">SCHEDULES</p><h3 id="studio-briefing-heading">Daily briefing</h3></div><button id="studio-briefing-open" type="button" aria-expanded="false" aria-controls="studio-briefing-panel" disabled>Inspect</button></div>
-              <p class="note">Inspect saved daily briefing schedules and explicitly stop future runs. No new briefing is sent here.</p>
+              <p class="note">Inspect and manage saved daily schedules, or prepare a separate fresh briefing here. Preparing it locally does not send a message or change a schedule.</p>
+              <button id="studio-briefing-now" type="button" class="secondary" disabled>Prepare briefing now</button>
               <div id="studio-briefing-panel" hidden>
                 <div class="lead-queue-toolbar"><button id="studio-briefing-refresh" type="button" class="text-button">Refresh schedule</button><button id="studio-briefing-close" type="button" class="text-button">Close</button></div>
                 <p id="studio-briefing-status" class="note" role="status"></p>

@@ -867,6 +867,7 @@ class LocalVoiceSession:
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
                         from .studio_mail_drafts import recognizes as draft_review_request
+                        from .studio_briefing_now import recognizes as briefing_now_request
                         from .studio_lead_send import recognizes as lead_send_request
                         from .studio_reminder_replace import recognizes as reminder_replacement_request
                         from .studio_task_calendar import recognizes as selected_task_calendar
@@ -923,6 +924,7 @@ class LocalVoiceSession:
                             or selected_cancel(text)
                             or cancel_check(text)
                             or draft_review_request(text)
+                            or briefing_now_request(text)
                             or lead_send_request(text)
                             or reminder_replacement_request(text)
                             or selected_task_calendar(text)
@@ -2530,6 +2532,8 @@ class BrowserVoiceLab:
             "/company-forget-panel.js": ("company-forget-panel.js", "text/javascript; charset=utf-8"),
             "/home-discard-panel.js": ("home-discard-panel.js", "text/javascript; charset=utf-8"),
             "/home-discard.css": ("home-discard.css", "text/css; charset=utf-8"),
+            "/home-reconnect-panel.js": ("home-reconnect-panel.js", "text/javascript; charset=utf-8"),
+            "/home-reconnect.css": ("home-reconnect.css", "text/css; charset=utf-8"),
             "/company-forget.css": ("company-forget.css", "text/css; charset=utf-8"),
             "/offline-library.css": ("offline-library.css", "text/css; charset=utf-8"),
             "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
@@ -2624,6 +2628,7 @@ class BrowserVoiceLab:
         private_forget_requests = set()
         home_discard_review = None
         home_discard_requests = set()
+        home_reconnect_requests = set()
         checkin_schedule_review = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -8065,6 +8070,20 @@ class BrowserVoiceLab:
                         )
                     else:
                         observe_priority(signal_path)
+                elif kind == "studio-home-reconnect" and studio:
+                    request_id, scope, reconnect_generation = value.get("request"), value.get("scope"), value.get("generation")
+                    if set(value)!={"type","request","scope","generation","id","version"} or type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id) or type(scope) is not int or scope<0 or type(reconnect_generation) is not int or reconnect_generation<0:
+                        continue
+                    from .studio_home_reconnect import inspect as reconnect_inspect
+
+                    result={"status":"unavailable"}
+                    with work_lock, session.lock:
+                        if request_id not in home_reconnect_requests and len(home_reconnect_requests)<256:
+                            home_reconnect_requests.add(request_id)
+                            if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                                priority=cleared_priority if session.crew_profile else None
+                                result=reconnect_inspect(session,scope,reconnect_generation,value["id"],value["version"],priority)
+                    send({"type":"studio-home-reconnect-result","request":request_id,"scope":scope,"generation":reconnect_generation,"result":result})
                 elif kind == "studio-home-discard" and studio:
                     prior_discard, home_discard_review = home_discard_review, None
                     request_id, scope, discard_generation, operation = value.get("request"), value.get("scope"), value.get("generation"), value.get("operation")

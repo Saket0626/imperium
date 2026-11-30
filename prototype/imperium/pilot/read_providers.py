@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+WRIKE = ReadProvider(
+    "wrike-read", "wrike", "wrike", "wrike",
+    "wrike_provider", "WrikeConnector", "wrike_connection", "WrikeConnectionStore",
+    frozenset({"wrike.schedule.get"}), (("wrike", "Wrike"),),
+    "Connected Wrike account", ("wrike account",), "wrike", "wrike_subject",
+    ("wrike", "wrike-read"), ("wrike:%", "wrike-read:%"), "wrike_plan",
+    ("subject", "wrike_account_id", "client_id", "api_host", "schedule_id"), metadata_retention="transient-only",
+)
 LISTS = ReadProvider(
     "microsoft-lists-read", "microsoft-lists", "microsoft_lists", "microsoft_lists",
     "microsoft_lists_provider", "MicrosoftListsConnector", "microsoft_lists_connection", "MicrosoftListsConnectionStore",
@@ -741,6 +749,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    WRIKE,
     LISTS,
     SENTRY,
     PLANNER,
