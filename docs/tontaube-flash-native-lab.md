@@ -127,3 +127,19 @@ Actual C report `.vance/tontaube-phone-codec-20261202-c/report.json`, SHA256 `0d
 |Alba|5/6 / 4/6|3/6 / 2/6|6/6 / 5/6|5/6 / 4/6|
 
 Marcus retained both clean scores in this six-phrase sample, whereas stock voices lost some Vosk or Whisper joint score. Independent recognizers still disagree on Marcus's critical reads; no subjective, human, real handset or default selection acceptance. This is a valuable codec robustness indication, not carrier performance. Reproduce `PYTHONPATH=prototype;prototype/tests;ops;.vance/zipformer-lab/deps` using existing activity Python; run `python -B -m unittest test_tontaube_phone_codec` and `python -B ops/probe_tontaube_phone_codec.py --source .vance/tontaube-holdout-20261202-a --output .vance/tontaube-phone-codec-NEW`. $0.
+
+
+## Actual pinned Qwen + native Flash model-generated four-turn thread
+
+`ops/probe_flash_model_thread.py` starts the exact admitted pinned Qwen3-4B with current Vulkan/6/4096 recipe and verified existing native Flash assets; no model or audio download. Real authenticated disposable Studio typed synthetic turn inputs, production model instructions and guard, actual native PCM delivery and muted browser worklet; no provider, action, owner data or microphone. Exact source pins unchanged. The layer never changes the installed/default renderer.
+
+Actual report `.vance/flash-model-thread-20261202-a/report.json`, SHA256 `adb33d19e086df0e11fbc2fa43d4bc10ab4ebe22150562f4ce445067e48595ed`, complete true, all four limited fact/state/receipt checks pass. Native engine closed, owned model child reaped, model and relay ports closed, Chrome strict close. Initial actual model readiness 45.156s.
+
+| Actual generated turn | Model ms | Typed submit to first digital signal | Reply-ready to first digital signal | Playback receipt |
+|---|---:|---:|---:|---|
+| Why does bread rise? | 16813 | 17647.0 | 576.6 | exact 277 chars, 3 ranges |
+| Name project Copperfin | 8078 | 8802.0 | 546.2 | exact 40 chars |
+| Correct to Juniper, interrupt playback | 7125 | 7710.1 | 442.5 | interrupted, conservative 0 chars |
+| Recall corrected name | 6078 | 6669.3 | 429.2 | exact 8 chars, Juniper |
+
+Stop-to-observed interrupted settlement with media closed was 117.6ms; no complete ACK, next turn succeeded. No physical hearing/acoustic stop claim. This proves actual ordinary model-generated text through the experimental speech path and correct contextual repair after interrupted output for this one synthetic thread (not broad accuracy, latency p95 or a real call). Total latency is model-dominated, not subsecond ordinary conversation. The fact grader checks key concepts and names, not complete answer correctness or human delivery. Do not promote the candidate from this alone. Reproduce on isolated activity environment `PYTHONPATH=prototype;prototype/tests;ops`, `python -B ops/probe_flash_model_thread.py --output .vance/flash-model-thread-NEW`. $0.

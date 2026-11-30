@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Actual model-generated native speech thread
+
+Exact pushed product `3f817d4a40a793428a5adb83b397a74947452932`: clean archive 162/162, 465 runtime byte matches, no skips, 255.652s fixture, wheel SHA256 `4359cc90609781e36b94830999de4eb220a6b92309adf82758408ece4bff130f`, report `.vance/archive-calendly-setup-gmail-offline-20261202/report.json` SHA256 `403189d48b4a2745c401eb4f3fce98be27437a765c570fb9160d32b59c49c5bf`.
+
+Actual pinned Qwen + injected experimental Flash, 4/4 ordinary synthetic thread checks, typed question/initial name/correction/Stop/recall. Actual model 6.078–16.813s, submit→digital signal 6.669–17.647s, reply-ready→signal 429–577ms, Stop settlement 117.6ms, exact receipts and successful recall after conservative interrupted 0 chars. Report SHA256 `adb33d19e086df0e11fbc2fa43d4bc10ab4ebe22150562f4ce445067e48595ed`, exact source pins and strict closure, zero work/provider/spend. No default promotion/hearing or real handset. [Details](docs/tontaube-flash-native-lab.md).
+
 ## New product checkpoint — guided Calendly setup, natural Gmail reminder, private offline handoff
 
 Integrated source 219/219 in 247.755s. Updated standalone Showcase 03 (123 actual screenshot panels, 4 WAVs, 33 scoped surfaces): all six actual Chrome stages passed including 320/390px, direct WAV fallback and strict close; report SHA256 `2208a5a5c43f5f25bc715ca4613fc24499526d9989f9bdbd91cec1c7bcf244a0`. $0.
