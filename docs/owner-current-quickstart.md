@@ -1,5 +1,9 @@
 # Use VANCE now — owner pilot
 
+### Hear the alternate voice in three contexts
+
+Open the local **VANCE Voice Lab 02** page in `C:/Users/Aarav/V.A.N.C.E/VANCE Voice Lab 02`. Nine actual samples compare the same scheduling, correction and quiet-company phrases across three independently generated voices. Each context supports Play, direct WAV fallback and a temporary preference. Reveal voices only when ready; nothing changes your saved voice.
+
 ### Follow-ups, offline handoff and setup
 
 - After an exact verified single Gmail message is positively displayed, say “Remind me to reply to that email tomorrow.” Choose the missing clock and separately approve the displayed local reminder. No Gmail send occurs.
