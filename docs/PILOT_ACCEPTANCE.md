@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Actual quicker local Studio readiness
+
+Public synthetic cache only, exact known recipe/seed and existing protected restore, full unchanged validation. Actual authenticated matched cold vs installed Quick start fall-through 44.719s→25.703s, first ordinary actual answer6.953→6.797s (both correct), 2520 cached startup tokens, strict native/speech/port/session cleanup and 36 launcher tests. [Evidence](studio-public-canary-quick-start.md). Single pair, no human/carrier/provider claim. $0.
+
 ### Exact Calendar time-only update, in-Studio A/B voices and Zoom guided local setup
 
 Actual authenticated Studio exact personal nonrecurring no-guest event row → separate time-only conditional reviewed update and independent verified fixture GET; 112 related runtime / 11 V8 groups, no title/guest/other event changes. Actual same-phrase stock A/B voice comparison eight stages, 20 V8 guards, 16 pinned WAV plays plus original audition six-stage regression, explicit picker vs actual existing save; muted browser, not hearing. Zoom actual public-client PKCE ephemeral numeric callback synthetic consent (1 token POST +4 GETs), two independent reviews and protected publication/revoke; 29 related tests and actual guide/read five stages. Integrated source 161/161. No live app/authorization/handset/hearing, $0.

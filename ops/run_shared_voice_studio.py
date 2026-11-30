@@ -979,6 +979,17 @@ def launch(args, stop, report):
         config = model_configuration(
             run_directory / "model-state", model_port, args.threads, args.context_size, args.device
         )
+        if lease is None and args.prefer_warm_model:
+            from studio_public_startup_seed import stage_public_seed
+
+            seed_started = time.monotonic()
+            report["public_startup_seed"], seed_path = stage_public_seed(config, PRIVATE, stop)
+            report["public_startup_seed"]["elapsed_ms"] = round((time.monotonic() - seed_started) * 1000)
+            if seed_path is not None:
+                # This isolated per-launch copy is never a persistent owner
+                # cache. The model wrapper verifies it and deletes its own
+                # staging copy. Retire ours even when startup is cancelled.
+                guards.callback(seed_path.unlink, missing_ok=True)
         model_config = run_directory / "model.json"
         model_config.write_text(json.dumps(config), encoding="utf-8")
         voice_config = run_directory / "voice.json"
@@ -1013,14 +1024,22 @@ def launch(args, stop, report):
                 )
             else:
                 print("Using an explicitly leased, authenticated warm local model.", flush=True)
-            wait_until(
-                lambda: model_health(config, environment=environment)["ready"],
+            def ready_transport():
+                health = model_health(config, environment=environment)
+                return health if health["ready"] else None
+
+            transport = wait_until(
+                ready_transport,
                 [model],
                 stop,
                 10 if lease is not None else 180,
                 "local-model-not-ready",
             )
             report["model_transport_ms"] = round((time.monotonic() - started) * 1000)
+            if report.get("public_startup_seed", {}).get("state") == "staged":
+                report["public_startup_seed"]["restore"] = (
+                    transport.get("startup_cache", "unverified") if type(transport) is dict else "unverified"
+                )
             if lease is None:
                 # One real, validated no-action inference, not just an open port.
                 cancellation = Cancellation()

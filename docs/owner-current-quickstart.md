@@ -1,5 +1,9 @@
 # Use VANCE now — owner pilot
 
+### Faster Quick start with the verified local cache
+
+Use the same installed **VANCE Studio - Quick start** or **Quick start Offline**. If no matching warm host is held, the exact admitted local Vulkan/4096 public synthetic startup cache can shorten readiness without dropping validation. Actual matched ephemeral run 44.7s→25.7s and first correct ordinary reply roughly 6.8s both. Other recipes, missing/changed assets and failed restore fall back to standard cold startup. [Details](studio-public-canary-quick-start.md).
+
 ### New Calendar and voice choices
 
 - After reviewed verified Calendar list, open Activity → View details, choose **Reschedule this event** on an eligible personal event, enter exact new clocks/dates, and review separately. No guest/title change. [Exact update](studio-calendar-reschedule.md).

@@ -1,5 +1,7 @@
 # VANCE working agreement
 
+- Quick start public seed: only fixed exact locally verified public synthetic canary report/seed binding and Vulkan/4096/6 matching recipe on existing cold fallback; no owner prompt/cache, no warm/default cold change. Independently verified protected restore and unchanged full no-action + speech proof; absent/incompatible/restore failure normal cold, per-launch copy retired.
+
 - Selected Calendar time-only update: same current normal exact verified complete primary personal owner-organized timed nonrecurring no-guest event ID/ETag/source hash, fixed title, user picks new times, separately reviewed conditional PATCH and independent readback. No title/attendee changes, no duplicate/conflicting or uncertain retry; fail closed on exact stale/source drift.
 - Stock voice A/B: fixed current/another admitted voice preview same phrase, optional listener report, picker-only then separate existing save, no automatic gain or recognition of hearing; retire on stop/mute/private/busy/scope/hidden.
 - Zoom setup only official pre-existing public native development client on numeric IPv4 loopback fixed path/fresh ephemeral port, S256/state, current exact account/self/entitlement and two scopes, protected CAS/revoke and no refresh/secret/registration/live consent.
