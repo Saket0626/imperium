@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Confluence
+
+36 independent read families / 58 read operations / 37 scoped directory surfaces including Google action family. [Confluence](confluence-exact-page-metadata.md) independently fixture-verifies exact site-restricted grant, current signed-in actor and exact personally owned current page metadata, transient title/version/timestamps only. No content/body/expansions/drafts/history, search, writes, Jira scope reuse or live consent.
+
 ### Newest scoped surface: Box
 
 35 independent read families / 57 read operations / 36 supported scoped directory surfaces including Google action family. [Box](box-exact-file-metadata.md) independently fixture-verifies current active user and optional reported enterprise, exact owned active file name, exact int64 size and UTC modification time, temporary only. Independently trusted expiring read-only app grant required; no remote scope introspection, content/download/search/write or live consent claim.

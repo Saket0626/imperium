@@ -846,6 +846,16 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 #studio-offline-handoff-delete-panel { padding:10px; margin-top:10px; border:1px solid #b08673; font-size:12px; }
 #studio-offline-handoff-status:empty { display:none; }
 .studio-offline-handoff [hidden] { display:none; }
+.studio-private-export button { min-height:44px; max-width:100%; white-space:normal; }
+.studio-private-export .controls { flex-wrap:wrap; }
+.private-export-list { display:grid; gap:6px; margin:10px 0; }
+.private-export-record { background:#f6f2e9; border:1px solid #d9ceba; padding:8px; min-width:0; overflow-wrap:anywhere; }
+.private-export-record-label { display:flex; min-height:44px; align-items:center; gap:8px; font-weight:600; font-size:12px; cursor:pointer; }
+.private-export-record-label input { width:18px;height:18px;flex:0 0 18px;accent-color:#9c7547; }
+.private-export-record .note { font-size:11px; margin:4px 0; }
+.private-export-exact { background:#fbf9f4; border:1px solid #dfd4c1; padding:8px; font:inherit; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; }
+.private-export-count { font-size:12px; font-weight:600; }
+.studio-private-export [hidden],.studio-private-export #studio-private-export-status:empty { display:none; }
 .studio-quiet-hours .quiet-hours-saved { font-size:13px; font-weight:600; padding:9px; background:#f6f2e9; border:1px solid #d9ceba; overflow-wrap:anywhere; }
 .studio-quiet-hours .quiet-hours-clocks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 .studio-quiet-hours .quiet-hours-clocks input,.studio-quiet-hours select { width:100%; min-width:0; max-width:100%; min-height:44px; }

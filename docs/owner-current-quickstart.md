@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Calendar follow-ups and private exports
+
+- After a verified eligible Calendar event is displayed, choose **Create Google task**. Review the suggested literal title, select the separately admitted list and optional due date, then approve the independent task. Calendar is unchanged; actual connected prerequisites still apply.
+- In personal/habitat Offline Company, explicitly select proven saved facts and handoff notes for **Private context export**. Preview and confirm the exact local JSON file. No conversations, provider results, connected drafts or other contexts. The downloaded plaintext copy is separate on your device.
+- Confluence Requirements describes exact independently reviewed owned-page metadata; no page body/history or existing Jira token reuse. Actual eligible app/account consent remains necessary.
+
 ### Hume protected local readiness
 
 Open Start Menu **VANCE - Hume readiness** to separately check existing protected Expression Measurement and Audio Decisions credential references. It performs no external request or upload. Actual latest local check found neither key configured; free media entitlement, consent and retention remain unverified. [Hume setup boundary](hume-integration.md).
@@ -13,8 +19,8 @@ Open Start Menu **VANCE - Hume readiness** to separately check existing protecte
 ### Talk to the experimental alternate voice now
 
 1. Close standard VANCE Studio first. If you independently have the warm model running, use the existing **VANCE - Stop warm local model** shortcut before trying this experiment.
-2. Open Start Menu **VANCE Studio - Experimental alternate voice**. Actual verified shortcut, 15-minute local trial. The current matched experiment prepared in 26.2 seconds with the exact eligible public-only cache; if that verified cache is unavailable, normal cold preparation may take around 47–52 seconds.
-3. Follow or skip the familiar onboarding. Use your microphone or type. The UI says VANCE / TRIAL. The current experimental engine is separate from saved settings and cannot send connected email or perform work. End the session when finished; a successful normal exit removes that disposable state.
+2. Open Start Menu **VANCE Studio - Experimental alternate voice**. Actual verified shortcut, 15-minute local trial. Actual eligible public-only cached preparation ranged 26.2–35.6 seconds in two runs; if that verified cache is unavailable, normal cold preparation may take approximately 47–52 seconds.
+3. Follow or skip the familiar onboarding. In the Audio step, play the actual native **Alternate voice preview**; Back or Skip stops it. Use your microphone or type in the room. The UI says VANCE / TRIAL. The current experimental engine is separate from saved settings and cannot send connected email or perform work. End the session when finished; a successful normal exit removes that disposable state.
 
 The alternative is not the default or a live provider/phone session. Start Menu **VANCE - Voice Lab 02** lets you audition nine actual matched samples without starting a model.
 

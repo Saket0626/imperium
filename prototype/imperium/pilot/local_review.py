@@ -63,6 +63,10 @@ def _read_binding_current(session, args):
         return not getattr(session, "owner_offline", False) and binding_current(
             session.pilot, session.account_id, args
         )
+    if "calendar_task_source" in args:
+        from .studio_calendar_task import available
+        from .studio_tasks_create import binding_current
+        return available(session) and binding_current(session.pilot,session.account_id,args)
     if args.get("name") == "tasks.task.create":
         from .studio_tasks_create import binding_current
 
@@ -233,6 +237,7 @@ def _row(session, db, action_id, *, require_turn):
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
             or (task["state"] != "verified" and not session.store.calendar_reminder_source_current(db, session.account_id, action_id, args))
+            or (task["state"] != "verified" and not session.store.calendar_task_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.gmail_calendar_source_current(db, session.account_id, action_id, args))
             or (task["state"] != "verified" and not session.store.gmail_reminder_source_current(db, session.account_id, action_id, args))
             or not session.store.calendar_cancel_source_current(db,session.account_id,action_id,args,require_fresh=require_turn)

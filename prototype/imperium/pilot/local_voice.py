@@ -860,6 +860,7 @@ class LocalVoiceSession:
                         from .studio_combined_day_plan import recognizes as day_plan_request
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
+                        from .studio_calendar_task import recognizes as selected_calendar_task
                         from .studio_calendar_reminder import recognizes as selected_reminder
                         from .gmail_calendar_event import recognizes as gmail_calendar_request, answer_lane as gmail_calendar_answer, answer_candidate as gmail_calendar_details
                         from .gmail_followup_reminder import recognizes as gmail_reminder_request, answer_lane as gmail_reminder_answer, answer_candidate as gmail_reminder_time
@@ -911,6 +912,7 @@ class LocalVoiceSession:
                             or selected_reschedule(text)
                             or selected_cancel(text)
                             or cancel_check(text)
+                            or selected_calendar_task(text)
                             or selected_reminder(text)
                             or gmail_calendar_request(text)
                             or (self.local_review_enabled and self._carrier_live is None and gmail_calendar_details(text) and gmail_calendar_answer(db, self.account_id, self.event_id, current_normal=False))
@@ -2499,6 +2501,7 @@ class BrowserVoiceLab:
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/company-quiet-panel.js": ("company_quiet_panel.js", "text/javascript; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
+            "/private-context-export.js": ("private_context_export.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/stock-voice-comparison.js": ("stock_voice_comparison.js", "text/javascript; charset=utf-8"),
             "/channel-wording-panel.js": ("channel_wording_panel.js", "text/javascript; charset=utf-8"),
@@ -5225,6 +5228,21 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-private-context-export" and studio and not session.crew_profile:
+                    request_id, scope, export_generation = value.get("request"), value.get("scope"), value.get("generation")
+                    if (
+                        type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int or scope < 0
+                        or type(export_generation) is not int or export_generation < 0
+                    ):
+                        continue
+                    from .studio_private_export import execute as private_export
+
+                    result = {"status": "unavailable"}
+                    with work_lock, session.lock:
+                        if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                            result = private_export(session, value)
+                    send({"type": "studio-private-context-export-result", "request": request_id, "scope": scope, "generation": export_generation, "result": result})
                 elif kind == "studio-offline-handoff" and studio and not session.crew_profile:
                     request_id, scope, handoff_generation = (
                         value.get("request"), value.get("scope"), value.get("generation")
@@ -6808,6 +6826,10 @@ class BrowserVoiceLab:
                                         reminder_view = reminder_preview(session, scope, generation, action_id)
                                         if reminder_view is not None:
                                             detail["calendar_reminder"] = reminder_view | {"generation": generation}
+                                        from .studio_calendar_task import preview as task_preview
+                                        task_view = task_preview(session,scope,generation,action_id)
+                                        if task_view is not None:
+                                            detail["calendar_task"] = task_view | {"generation":generation}
                                         from .studio_calendar_cancel import preview as cancel_preview
 
                                         cancel_view=cancel_preview(session,scope,generation,action_id)

@@ -1,5 +1,11 @@
 # Pilot acceptance evidence
 
+### Confluence, verified Calendar→Tasks, exact private offline export
+
+Integrated source 323/323 in 181.504s. New experimental trial audio setup verified exact prior public native WAV and plays it only on explicit user interaction; skip/back retire preview, no normal voice/settings change. Actual G seven-stage full Qwen/Flash trial with preview and unchanged work refusal/zero task/cleanup, readiness35.6s/2517 public cached tokens (F26.2s, cold E46.9s). G report SHA256 `43047d058c59e5c13d780b6305daaa7eb2bd1a212083a25701cbecf139fbe2bb`. Separate actual mobile 390/320 preview/Back/Skip/Leave three-stage fixture, report SHA256 `6a492235f1a3514501930790c44fce60f1c5dcfb25c15759abd8f72b49c85073`, strict closure and no model/work. Four focused preview/lifecycle tests. $0.
+
+Confluence exact independently site-restricted narrow page metadata fixture 17 related tests and five actual Chrome stages, no source body or Jira scope reuse. 37 scoped supported surfaces, not real account connections. Calendar→Tasks exact same selected eligible verified event, literal editable title, blank explicit list/date, separate reviewed one fixture task with independent GET, stale/duplicate/revoke/list checks, no Calendar write; 7 focused/31 related and actual mobile Chrome. Private export exact selected proven facts/notes 18 Python/16 controller and six actual authenticated Chrome stages including parsed exact local 568-byte 2-record synthetic JSON, zero journal/network and no unauthorized extra records or stale second download. Separate plaintext device copy caveat. No live provider/owner/human claim. Actual Qwen V3 candidate five of ten same as baseline, exclusive and first-person memory failures unchanged, rejected. $0.
+
 ### Protected Hume readiness
 
 Exact pushed product `79b23393e830236d5a4fe60c6fea5c414281fff4`: clean archive 172/172, 481 runtime byte matches, no skips, 54.838s fixture, wheel SHA256 `e1a098ad9f2005d5dafbf740861dfd835700cb2e34df1c8e03423c5e6c7aede5`, report `.vance/archive-box-gmail-calendar-quiet-quick-trial-20261202/report.json` SHA256 `1ff5605c0871b3d8fada803b542813d65f1c466371ecef1f47643fc306d6fd8a`.

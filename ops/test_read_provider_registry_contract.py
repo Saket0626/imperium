@@ -61,6 +61,7 @@ CATALOG_FLAGS = {
     "miro-read": "miro",
     "monday-read": "monday",
     "box-read": "box",
+    "confluence-read": "confluence",
 }
 
 

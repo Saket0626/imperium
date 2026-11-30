@@ -25,6 +25,9 @@ PREFIX = "Create Google task from exact form "
 
 
 def arguments(text):
+    from .studio_calendar_task import recognizes, parse
+    if recognizes(text):
+        return parse(text)["task"]
     try:
         if type(text) is not str or not text.startswith(PREFIX) or len(text) > 1800:
             raise ValueError()
@@ -202,6 +205,11 @@ def respond_exact(session, account, text, event_id, current, *, timings=None):
     return "Review the exact Google task here before I create it. No task has been created yet.", action
 
 
+def _calendar_task_grant(pilot, owner):
+    from .studio_calendar_task import grant_ready
+    return grant_ready(pilot, owner)
+
+
 def dispatch_current(pilot, task):
     args = task["args"]
     return (
@@ -212,6 +220,7 @@ def dispatch_current(pilot, task):
         and task.get("approval_binding") is None
         and "messages_binding" not in args
         and not getattr(pilot, "owner_offline", False)
+        and ("calendar_task_source" not in args or _calendar_task_grant(pilot, task["account_id"]))
         and binding_current(pilot, task["account_id"], args)
         and pilot.store.current(task)
     )

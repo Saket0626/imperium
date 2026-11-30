@@ -44,6 +44,7 @@ FILES = {
     "/company-letter-panel.js": (UI / "company_letter_panel.js", "text/javascript; charset=utf-8"),
     "/company-quiet-panel.js": (UI / "company_quiet_panel.js", "text/javascript; charset=utf-8"),
     "/offline-handoff-panel.js": (UI / "offline_handoff_panel.js", "text/javascript; charset=utf-8"),
+    "/private-context-export.js": (UI / "private_context_export.js", "text/javascript; charset=utf-8"),
     "/setup-voice-audition.js": (UI / "setup_voice_audition.js", "text/javascript; charset=utf-8"),
     "/stock-voice-comparison.js": (UI / "stock_voice_comparison.js", "text/javascript; charset=utf-8"),
     "/channel-wording-panel.js": (UI / "channel_wording_panel.js", "text/javascript; charset=utf-8"),

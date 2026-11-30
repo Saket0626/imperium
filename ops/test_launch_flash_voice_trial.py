@@ -37,7 +37,7 @@ def run(output,chrome):
         env['PYTHONPATH']=str(ROOT/'prototype')+';'+str(ROOT/'ops')
         python,env=studio.python_executable(env)
         with log.open('wb') as capture:
-            child=subprocess.Popen([python,'-B',str(ROOT/'ops/run_flash_voice_trial.py'),'--minutes','3','--quick-seed','--no-browser','--url-file',str(url_file)],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=capture,stderr=capture,close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            child=subprocess.Popen([python,'-B',str(ROOT/'ops/run_flash_voice_trial.py'),'--minutes','3','--quick-seed','--preview-audio','--no-browser','--url-file',str(url_file)],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=capture,stderr=capture,close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             def ready():
                 if child.poll() is not None:
                     raise RuntimeError('trial-child-exited-before-ready')
@@ -54,7 +54,15 @@ def run(output,chrome):
                 until(lambda:js("document.getElementById('studio-header-state')?.textContent==='Private local session'"),seconds=25)
                 assert js("document.title==='VANCE — Experimental voice trial'&&document.querySelector('.wordmark').textContent.includes('TRIAL')&&document.querySelector('.lead').textContent.includes('disposable local conversation trial')")
                 screenshot('01-trial-welcome')
+                click('#setup-next')
+                until(lambda:js("document.body.dataset.stage==='audio'&&document.getElementById('trial-native-preview')?.readyState>=2"),seconds=12)
+                assert js("Math.abs(document.getElementById('trial-native-preview').duration-5.946916666666667)<.03&&document.getElementById('trial-native-preview').currentSrc.endsWith('/trial-native-preview.wav')")
+                rpc('Runtime.evaluate',expression="document.getElementById('trial-native-preview').play()",userGesture=True,returnByValue=True)
+                until(lambda:js("!document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime>.08"),seconds=8)
+                screenshot('01b-trial-native-preview')
                 click('#setup-skip')
+                until(lambda:js("document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime===0"),seconds=5)
+                report['stages'].append('actual-preview-played-and-retired-on-skip')
                 until(lambda:js("!!neuralKey&&neuralStreaming&&el('speak').checked&&!studioLocalReview&&recognitionAvailable"),seconds=20)
                 rpc('Runtime.evaluate',expression='window.VancePcmSpeech.prepare()',userGesture=True,returnByValue=True)
                 until(lambda:js('window.VancePcmSpeech.ready()'),seconds=12)
@@ -113,7 +121,7 @@ def run(output,chrome):
         report['child_reaped']=child is not None and child.poll() is not None
         report['url_retired']=not url_file.exists()
         report['log_sha256']=sha256(log.read_bytes()).hexdigest() if log.is_file() else None
-        report['complete']=len(report['stages'])==6 and report['chrome_closed'] and report['child_reaped'] and report['url_retired']
+        report['complete']=len(report['stages'])==7 and report['chrome_closed'] and report['child_reaped'] and report['url_retired']
         (output/'report.json').write_text(json.dumps(report,indent=2),encoding='utf8')
     assert report['complete']
     print(json.dumps(report,indent=2))

@@ -6,6 +6,8 @@ No real owner state, connection, scheduler, external work, or default change.
 from argparse import ArgumentParser
 from contextlib import ExitStack
 from http import HTTPStatus
+from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 import secrets
@@ -16,6 +18,7 @@ import time
 from unittest.mock import patch
 from urllib.parse import urlsplit
 import webbrowser
+import wave
 
 from websockets.sync.server import serve
 from flash_lab_speech import FlashLabSpeech
@@ -33,11 +36,68 @@ from probe_tontaube_native_admission import check, NAME
 import run_shared_voice_studio as studio
 from studio_public_startup_seed import stage_public_seed
 
-TRIAL_LABEL='Experimental voice trial · disposable conversation'
+PREVIEW_REPORT_SHA='70aa77f85d6eb4aef26f44aa484dcbf35081b215fc19516d520115f302b28002'
+PREVIEW_WAV_SHA='6787ecb247df25b82f42599c47c96c95b07e47aac26a58f1b3fa5aa7fd6b121f'
+PREVIEW_PCM_SHA='621d0f867d83768aeb8f8c6ef199a27b0841586c5b6f619002a0277ac64147b4'
+PREVIEW_JS=b"""(()=>{const a=document.getElementById('trial-native-preview');if(!a)return;const stop=()=>{a.pause();a.currentTime=0};['setup-next','setup-back','setup-skip','leave','speaker-check'].forEach(id=>document.getElementById(id)?.addEventListener('click',stop,true));document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});window.addEventListener('pagehide',stop);new MutationObserver(()=>{if(document.body.dataset.stage!=='audio')stop()}).observe(document.body,{attributes:true,attributeFilter:['data-stage']});a.addEventListener('play',()=>{if(document.body.dataset.stage!=='audio'||document.hidden)stop()});})();"""
+
+
+def load_public_preview(private):
+    """Exact already-rendered synthetic voice reference; never personal audio."""
+    private=Path(private).resolve()
+    folder=private/'tontaube-matched-audition-20261202-a'
+    try:
+        if not folder.resolve().is_relative_to(private) or folder.is_symlink():
+            return None
+        report=folder/'report.json'
+        wav=folder/'marcus-flash.wav'
+        if report.is_symlink() or wav.is_symlink() or report.stat().st_size>65536 or wav.stat().st_size>1024*1024:
+            return None
+        raw_report=report.read_bytes()
+        if sha256(raw_report).hexdigest()!=PREVIEW_REPORT_SHA:
+            return None
+        proof=json.loads(raw_report)
+        matches=[r for r in proof['rows'] if r.get('voice')=='marcus-flash' and r.get('file')=='marcus-flash.wav']
+        if proof.get('complete') is not True or proof.get('owner_audio') is not False or len(matches)!=1:
+            return None
+        row=matches[0]
+        raw=wav.read_bytes()
+        if sha256(raw).hexdigest()!=PREVIEW_WAV_SHA or row.get('wav_sha256')!=PREVIEW_WAV_SHA:
+            return None
+        with wave.open(BytesIO(raw),'rb') as clip:
+            if (clip.getnchannels(),clip.getsampwidth(),clip.getframerate())!=(1,2,24000):
+                return None
+            pcm=clip.readframes(clip.getnframes())
+        if sha256(pcm).hexdigest()!=PREVIEW_PCM_SHA or row.get('pcm_sha256')!=PREVIEW_PCM_SHA:
+            return None
+        return raw
+    except (OSError,ValueError,KeyError,TypeError,EOFError,wave.Error):
+        return None
 
 
 class TrialLab(BrowserVoiceLab):
+    def __init__(self,*args,preview=None,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.preview=preview
+
     def request(self, connection, request):
+        path=urlsplit(request.path).path
+        if path in ('/trial-native-preview.wav','/trial-preview.js'):
+            if request.path!=path or request.headers.get('Host')!=f'127.0.0.1:{self.port}' or self.clock()>=self.expires or request.headers.get('Upgrade'):
+                return connection.respond(HTTPStatus.FORBIDDEN,'Unavailable')
+            if self.preview is None:
+                return connection.respond(HTTPStatus.NOT_FOUND,'Unavailable')
+            body,kind=(self.preview,'audio/wav') if path.endswith('.wav') else (PREVIEW_JS,'text/javascript; charset=utf-8')
+            response=connection.respond(HTTPStatus.OK,'')
+            response.body=body
+            del response.headers['Content-Type']
+            del response.headers['Content-Length']
+            response.headers['Content-Type']=kind
+            response.headers['Content-Length']=str(len(body))
+            response.headers['Cache-Control']='no-store'
+            response.headers['Referrer-Policy']='no-referrer'
+            response.headers['X-Content-Type-Options']='nosniff'
+            return response
         response=super().request(connection,request)
         if urlsplit(request.path).path=='/' and response is not None and response.status_code==HTTPStatus.OK:
             html=response.body.decode('utf8')
@@ -54,6 +114,13 @@ class TrialLab(BrowserVoiceLab):
                 return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE,'Trial interface unavailable')
             for old,new in replacements.items():
                 html=html.replace(old,new,1)
+            if self.preview is not None:
+                anchor='<div id="setup-stock-voice" class="setup-voice-sample" hidden>'
+                script_anchor='<script src="/voice.js" defer></script>'
+                if html.count(anchor)!=1 or html.count(script_anchor)!=1:
+                    return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE,'Trial preview interface unavailable')
+                html=html.replace(anchor,'<div class="setup-voice-sample" style="flex-wrap:wrap"><div><h3>Alternate voice preview</h3><p>Actual local reference from the experimental renderer. Playing it does not change settings.</p></div><audio id="trial-native-preview" controls preload="metadata" aria-label="Experimental native voice preview" src="/trial-native-preview.wav" style="width:100%;max-width:340px"></audio></div>'+anchor,1)
+                html=html.replace(script_anchor,script_anchor+'<script src="/trial-preview.js" defer></script>',1)
             response.body=html.encode('utf8')
             del response.headers['Content-Length']
             response.headers['Content-Length']=str(len(response.body))
@@ -76,7 +143,7 @@ def wait_retired(lab, *, timeout=15):
     return False
 
 
-def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False):
+def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, show_preview=False):
     from vosk import Model, SetLogLevel
 
     model=engine=reasoner=pilot=None
@@ -125,7 +192,8 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False):
                 raise RuntimeError('trial-external-capability')
             # This isolated instance deliberately offers conversation only, no proposed tool work.
             pilot.capabilities = {}
-            lab=TrialLab(pilot,'trial-owner',port=0,lifetime=minutes*60,model=recognizer,speech_renderer=renderer,local_reviews=False)
+            preview=load_public_preview(studio.PRIVATE) if show_preview else None
+            lab=TrialLab(pilot,'trial-owner',port=0,lifetime=minutes*60,model=recognizer,speech_renderer=renderer,local_reviews=False,preview=preview)
             if lab.external_reviews or lab.local_reminders:
                 raise RuntimeError('trial-work-capability')
             with patch('requests.Session.send',side_effect=AssertionError('external network disabled in voice trial')),serve(lab.handle,'127.0.0.1',0,process_request=lab.request,close_timeout=.2) as server:
@@ -179,6 +247,7 @@ def main():
     parser.add_argument('--url-file',type=Path)
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--quick-seed',action='store_true',help='Use the exact verified public startup canary cache if available')
+    parser.add_argument('--preview-audio',action='store_true',help='Show the exact verified public native audio preview if available')
     args=parser.parse_args()
     if not 1<=args.minutes<=30 or args.no_browser and args.url_file is None:
         parser.error('choose 1–30 minutes; no-browser requires a private URL file')
@@ -193,7 +262,7 @@ def main():
         lifetime=WindowsLifetime()
         guards.callback(lifetime.close)
         with stop_event() as stop:
-            run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser,quick_seed=args.quick_seed)
+            run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser,quick_seed=args.quick_seed,show_preview=args.preview_audio)
 
 if __name__=='__main__':
     main()

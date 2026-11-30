@@ -48,6 +48,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    CONFLUENCE,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -557,6 +558,24 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == CONFLUENCE:
+        from .confluence_provider import subject_id, cloud_id, site_url
+
+        try:
+            subject_id(profile.get("expected_subject"))
+            cloud_id(profile.get("expected_cloud_id"))
+            site_url(profile.get("expected_site_url"))
+        except ProviderError:
+            raise ValueError(error) from None
+        if (profile.get("account_context") != "site-restricted"
+            or not re.fullmatch(r"VANCE_CONFLUENCE_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in (
+                "access_token", "refresh_token", "token", "client_secret", "encryption_key", "api_token", "password",
+            ))
+            or any(name != spec.config_key and type(peer) is dict
+                   and type(peer.get("encryption_key_env")) is str
+                   and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
+            raise ValueError(error)
     if "rbm" in config:
         raise ValueError(spec.error_prefix + "-rbm-profile-not-supported")
     return {name: capabilities[name] for name in operations}
@@ -691,7 +710,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -746,6 +765,10 @@ def _build_independent_read_services(config, store, spec):
             for attr, field in (("subject", "expected_subject"), ("enterprise_id", "expected_enterprise_id"),
                                 ("grant_context", "account_context"))):
             raise ValueError("box-configured-identity-mismatch")
+        if spec == CONFLUENCE and any(getattr(grant, attr) != config[spec.config_key][field]
+            for attr, field in (("subject", "expected_subject"), ("cloud_id", "expected_cloud_id"),
+                                ("site_url", "expected_site_url"), ("grant_context", "account_context"))):
+            raise ValueError("confluence-configured-identity-mismatch")
         return connector_class(
             account_id,
             *(getattr(grant, field) for field in spec.connector_identity_fields),

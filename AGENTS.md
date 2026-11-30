@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Confluence exact independent resource-site-restricted scope pair, singleton site, documented current actor and exact owned current page metadata only, no body/drafts/expansions/history or Jira authorization reuse.
+- Calendar→Tasks exact current normal verified event snapshot, editable literal title, blank optional due date and explicitly selected separately admitted list, separate existing Tasks create review and exact duplicate/source/grant proofs through dispatch; no Calendar write.
+- Private offline context export only explicit selected proven facts and literal handoff notes in current authenticated personal/habitat scope; exact preview+confirm, revalidate digests/current scope, separate local plaintext JSON download, no automatic upload/import/retention/other contexts or work/history/provider/connected draft data. Separate device copy not erased by VANCE deletion.
+
 - Box independently trusted exact expiring read-only grant, active non-App User and optional reported enterprise current before/after one exact owned active file selected field GET; exact int64 size as decimal string, no contents/download/search/write/live claim.
 - Gmail→Calendar exact current normal positively displayed single Gmail read (display proof separate from send scope), explicit literal owner title/date/time/duration/zone and focused exact clarification, no source content or sender invitee inference. Separate existing Calendar approval, grant/source/duplicate recheck, no Email send or post-read model.
 - Quiet hours only normal/Offline exact existing owner preference CAS after preview, explicit Off/day-window/all-day; preserve unrelated routes/temporary rules/consent. Trusted older/tied signed quiet edits cannot supersede newer quiet/timezone audit. Connected Company view only current saved slot and existing routine policy conflict; no new check-in opt-in, worker or provider delivery.

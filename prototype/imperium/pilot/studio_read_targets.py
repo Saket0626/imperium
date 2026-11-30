@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    CONFLUENCE,
 )
 from .studio_connections import _current
 
@@ -73,6 +74,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        CONFLUENCE.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -542,6 +544,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == CONFLUENCE.namespace:
+        from .confluence_provider import PAGE_GET
+
+        return (CONFLUENCE, "Page", tuple(
+            (target, ((PAGE_GET, "Prepare page metadata", f'Read Confluence metadata for page ID "{target}"'),))
+            for target in grant.targets
+        ))
     if namespace == BOX.namespace:
         from .box_provider import FILE_GET
 

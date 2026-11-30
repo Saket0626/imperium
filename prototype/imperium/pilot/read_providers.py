@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+CONFLUENCE = ReadProvider(
+    "confluence-read", "confluence", "confluence", "confluence",
+    "confluence_provider", "ConfluenceConnector", "confluence_connection", "ConfluenceConnectionStore",
+    frozenset({"confluence.page.get"}), (("confluence", "Confluence"),),
+    "Connected Confluence account", ("confluence account",), "confluence", "confluence_subject",
+    ("confluence", "confluence-read"), ("confluence:%", "confluence-read:%"), "confluence_plan",
+    ("subject", "cloud_id", "site_url"), metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -685,6 +693,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    CONFLUENCE,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

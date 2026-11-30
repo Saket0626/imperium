@@ -14,6 +14,7 @@ if ($PlanOnly) {
         ownerProfileLoaded=$false
         providerWorkEnabled=$false
         publicSyntheticSeedPreferred=$true
+        exactPublicVoicePreviewPreferred=$true
         normalVoiceChanged=$false
         started=$false
         spend=0
@@ -31,5 +32,5 @@ $env:PYTHONDONTWRITEBYTECODE='1'
 $env:HF_HUB_OFFLINE='1'
 $env:TRANSFORMERS_OFFLINE='1'
 $env:NO_PROXY='127.0.0.1,localhost,::1'
-& $python -B $entry --minutes $Minutes --quick-seed
+& $python -B $entry --minutes $Minutes --quick-seed --preview-audio
 exit $LASTEXITCODE

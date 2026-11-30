@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    confluence_enabled=False,
+    include_confluence=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2226,5 +2228,22 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if confluence_enabled is True or include_confluence is True:
+        from .confluence_provider import CAPABILITIES as CONFLUENCE_CAPABILITIES, PAGE_GET as CONFLUENCE_PAGE_GET
+
+        app = AppContract("confluence", "confluence", "Confluence", ("confluence",))
+        apps = (*apps, app)
+        fields = (
+            "page_id", "page", "account_id", "confluence_subject", "cloud_id", "site_url",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content", "resource_before", "resource_after",
+            "identity_before", "identity_after", "page_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            CONFLUENCE_PAGE_GET, app, CONFLUENCE_CAPABILITIES[CONFLUENCE_PAGE_GET],
+            ReceiptContract(fields, "Exact reviewed Confluence own current page metadata; temporary display only.", True),
+            ("metadata for page id", "page metadata", "page"),
+            implementation="pilot" if confluence_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

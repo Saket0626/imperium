@@ -96,6 +96,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "confluence.page.get",
         "zoom.meetings.list",
     }
 )
@@ -287,6 +288,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        confluence_manager=None,
+        confluence_connector=None,
+        confluence_capabilities=None,
         zoom_manager=None,
         zoom_connector=None,
         zoom_capabilities=None,
@@ -390,6 +394,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.confluence_manager, self.confluence_connector = confluence_manager, confluence_connector
+        self.confluence_capabilities = dict(confluence_capabilities or {})
         self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
         self.zoom_capabilities = dict(zoom_capabilities or {})
         self.owner_offline = owner_offline is True
@@ -1112,6 +1118,9 @@ class Pilot:
 
         if selected_cancel(text) or cancel_check(text):
             return self._reply(task,"Use the exact selected event in normal connected Studio. Nothing was removed or retried.")
+        from .studio_calendar_task import recognizes as calendar_task_request
+        if calendar_task_request(text):
+            return self._reply(task,"Choose the current exact Calendar event and admitted Google Tasks list in connected Studio. No task was created.")
         from .gmail_calendar_event import recognizes as gmail_calendar_request
 
         if gmail_calendar_request(text):
