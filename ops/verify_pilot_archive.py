@@ -41,6 +41,30 @@ _REVISION = re.compile(r"[a-f0-9]{40}\Z")
 _MODULE = re.compile(r"test_[a-z0-9_]+\Z")
 
 
+def fixture_summary(log):
+    """Count actual passed fixtures separately from optional skipped cases."""
+    counts = re.findall(r"^Ran (\d+) tests? in (\d+(?:\.\d+)?)s$", log, flags=re.MULTILINE)
+    if len(counts) != 1:
+        return None
+    statuses = re.findall(r"^OK(?: \(([^\r\n]+)\))?$", log, flags=re.MULTILINE)
+    if len(statuses) != 1:
+        return None
+    count, seconds = int(counts[0][0]), float(counts[0][1])
+    categories = {}
+    if statuses[0]:
+        for field in statuses[0].split(", "):
+            match = re.fullmatch(r"(skipped|expected failures)=(\d+)", field)
+            if match is None or match[1] in categories:
+                return None
+            categories[match[1]] = int(match[2])
+    skipped, expected = categories.get("skipped", 0), categories.get("expected failures", 0)
+    passed = count - skipped - expected
+    if passed <= 0:
+        return None
+    return {"tests": count, "passed_tests": passed, "skipped_tests": skipped,
+            "expected_failures": expected, "fixture_test_seconds": seconds}
+
+
 def archive_paths(names):
     """Reject aliases, parent/absolute paths, backslashes and duplicate names."""
     seen = set()
@@ -173,15 +197,15 @@ def verify(revision, output, tests):
             "unittest.main(module=None, argv=['unittest', *sys.argv[2:], '-q'])"
         )
         code, elapsed = _run([str(runner), "-c", fixture, str(wheel), *tests], source, env, output / "fixtures.log")
-        # The full fixture log stays in the private output. Only a known test
-        # count and return code are projected into the report.
+        # The full fixture log stays in the private output. Honest pass/skip
+        # counts and return code are projected without any fixture content.
         log = (output / "fixtures.log").read_text(encoding="utf-8", errors="replace")
-        counts = re.findall(r"^Ran (\d+) tests? in ([\d.]+)s$", log, flags=re.MULTILINE)
+        summary = fixture_summary(log)
         exact_import = "exact wheel runtime import verified" in log
-        report.update(fixture_exit=code, fixture_wall_seconds=elapsed, exact_wheel_import=exact_import,
-                      tests=int(counts[-1][0]) if counts else None,
-                      fixture_test_seconds=float(counts[-1][1]) if counts else None)
-        report["complete"] = bool(code == 0 and exact_import and len(counts) == 1)
+        report.update(fixture_exit=code, fixture_wall_seconds=elapsed, exact_wheel_import=exact_import)
+        if summary is not None:
+            report.update(summary)
+        report["complete"] = bool(code == 0 and exact_import and summary is not None)
         if not report["complete"]:
             raise RuntimeError("archive-fixture-suite-failed")
         return report

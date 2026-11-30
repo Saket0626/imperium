@@ -6,10 +6,21 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from verify_pilot_archive import archive_paths, extract, parity, _test_environment
+from verify_pilot_archive import archive_paths, extract, parity, _test_environment, fixture_summary
 
 
 class ArchiveAuditTests(unittest.TestCase):
+    def test_report_distinguishes_passed_skipped_and_expected_failures(self):
+        self.assertEqual(fixture_summary("Ran 55 tests in 23.697s\n\nOK (skipped=2)\n"), {
+            "tests": 55, "passed_tests": 53, "skipped_tests": 2, "expected_failures": 0,
+            "fixture_test_seconds": 23.697,
+        })
+        self.assertEqual(fixture_summary("Ran 8 tests in 0.5s\nOK (skipped=1, expected failures=2)\n")["passed_tests"], 5)
+        self.assertEqual(fixture_summary("Ran 3 tests in 0.5s\nOK\n")["passed_tests"], 3)
+        for log in ("Ran 4 tests in 1s\nOK (skipped=4)\n", "Ran 4 tests in 1s\nOK (skipped=1, skipped=2)\n",
+                    "Ran 3 tests in 1s\nFAILED (failures=1)\n", "Ran 2 tests in 1s\nOK (unexpected successes=1)\n"):
+            self.assertIsNone(fixture_summary(log))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
