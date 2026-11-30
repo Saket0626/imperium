@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- YouTube independent exact trusted readonly/OIDC subject and bounded singleton own channel/pinned video, narrow current title/upload/visibility GET only, no contents/stats/writes/retained response; consent and production policy gates separate.
+- Local email drafts exact eligible direct literal unsent owner review, atomic save cancels source, CAS local plaintext edits/deletion, fresh exact review and verified existing Gmail executor; never repeat uncertain/verified, mask retired source/new opaque review from reasoning, old audit separate. No provider draft or auto-send.
+- Offline Company private authored routine separate personal/habitat exact literal 2–8-step recipe, explicit CAS save/delete scoped erasure; walkthrough page-RAM navigation only, never persistence, engagement tracking, automatic resume, clinical or mission authority.
+
 - Alternate trial preview pace only explicit local 0.85/1/1.15× on pinned public WAV, no autoplay/persistence/settings mutation; retire/reset on leave. Actual conversation speed uses existing exact preference; preserve distinct buffered vs streaming evidence and no listener claim.
 
 - Search Console independent exact trusted OAuth subject/property/role; canonical domain/HTTPS root, separate one finalized completed Pacific-day Google-reported web byProperty clicks/impressions only (no total traffic/completeness claim). No visitor query, origin follow, write, reusable grant or live claim.

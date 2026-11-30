@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+YOUTUBE = ReadProvider(
+    "youtube-read", "youtube", "youtube", "youtube",
+    "youtube_provider", "YouTubeConnector", "youtube_connection", "YouTubeConnectionStore",
+    frozenset({"youtube.video.get"}), (("youtube", "YouTube"),),
+    "Connected YouTube account", ("youtube account",), "youtube", "google_subject",
+    ("youtube", "youtube-read"), ("youtube:%", "youtube-read:%"), "youtube_plan",
+    ("subject", "channel_id"), metadata_retention="transient-only",
+)
 SEARCH_CONSOLE = ReadProvider(
     "google-search-console-read", "google-search-console", "search_console", "google_search_console",
     "google_search_console_provider", "GoogleSearchConsoleConnector", "google_search_console_connection", "GoogleSearchConsoleConnectionStore",
@@ -709,6 +717,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    YOUTUBE,
     SEARCH_CONSOLE,
     ANALYTICS,
     CONFLUENCE,

@@ -29,6 +29,9 @@ def _read_binding_current(session, args):
         from .studio_calendar_cancel import available, binding_current
 
         return available(session) and binding_current(session.pilot,session.account_id,args)
+    if "draft_send_source" in args:
+        from .studio_mail_drafts import grant_ready
+        return not session.owner_offline and grant_ready(session.pilot,session.account_id)
     if "reminder_replace_source" in args:
         from .studio_reminder_replace import available
         return available(session)
@@ -243,6 +246,7 @@ def _row(session, db, action_id, *, require_turn):
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
             or (task["state"] != "verified" and not session.store.calendar_reminder_source_current(db, session.account_id, action_id, args))
+            or (task["state"] != "verified" and not session.store.draft_send_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.reminder_replace_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.task_calendar_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.calendar_task_source_current(db,session.account_id,action_id,args))
@@ -303,6 +307,9 @@ def prepare(session, action_id):
             if original is None:
                 return None
             view["replacement"] = original
+        from .studio_mail_drafts import save_offer
+        if save_offer(session,db,task):
+            view["save_draft_available"]=True
         session._local_review_offer = (action_id, task["action_digest"])
         return view
 

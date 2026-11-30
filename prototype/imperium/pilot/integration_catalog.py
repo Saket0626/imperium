@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    youtube_enabled=False,
+    include_youtube=False,
     search_console_enabled=False,
     include_search_console=False,
     analytics_enabled=False,
@@ -2232,6 +2234,16 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if youtube_enabled is True or include_youtube is True:
+        from .youtube_provider import CAPABILITIES as YOUTUBE_CAPABILITIES, VIDEO_GET, _FIELDS
+        app = AppContract("youtube", "youtube", "YouTube", ("youtube",))
+        apps = (*apps, app)
+        fields = (*sorted(_FIELDS), "task_epoch")
+        operations = (*operations, OperationContract.from_capability(
+            VIDEO_GET, app, YOUTUBE_CAPABILITIES[VIDEO_GET],
+            ReceiptContract(fields, "Exact separately reviewed own channel YouTube video metadata; temporary display only.", True),
+            ("metadata for video id", "video metadata", "video"), implementation="pilot" if youtube_enabled is True else "candidate",
         ))
     if search_console_enabled is True or include_search_console is True:
         from .google_search_console_provider import CAPABILITIES as SEARCH_CAPABILITIES, PROPERTY_GET, PERFORMANCE_GET, _FIELDS

@@ -1,0 +1,12 @@
+/* Private routine card: existing Studio typography, no animation or timing. */
+.company-routine .routine-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;}
+.company-routine button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.company-routine .routine-steps{list-style:decimal;padding:0 0 0 23px;margin:12px 0;font-size:14px;line-height:1.5;}
+.company-routine .routine-steps li{margin:7px 0;padding-left:3px;overflow-wrap:anywhere;}
+.company-routine .routine-field-list{display:grid;gap:6px;margin:10px 0;}
+.company-routine .routine-field-list label{margin:0;}
+.company-routine input{width:100%;min-width:0;}
+.company-routine .routine-walk{margin:10px 0;padding:16px;background:#f6f1e7;border:1px solid #d6c8b0;border-radius:10px;}
+.company-routine .routine-current-step{font-size:18px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;margin:10px 0 14px;}
+.company-routine h4{font-size:16px;overflow-wrap:anywhere;}
+@media(max-width:600px){.company-routine .routine-actions{display:grid;grid-template-columns:1fr;}.company-routine button{width:100%;}}

@@ -6,6 +6,7 @@
   <title>VANCE — Your assistant</title>
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/human-recovery.css">
+  <link rel="stylesheet" href="/company-routine.css">
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
   <script src="/calendar-entry.js" defer></script>
@@ -16,6 +17,7 @@
   <script src="/conversation-lanes-panel.js" defer></script>
   <script src="/conversation-lane-badge.js" defer></script>
   <script src="/reference-shelf-panel.js" defer></script>
+  <script src="/mail-drafts-panel.js" defer></script>
   <script src="/local-checklist-panel.js" defer></script>
   <script src="/reminder-series-panel.js" defer></script>
   <script src="/saved-briefing-panel.js" defer></script>
@@ -40,6 +42,7 @@
   <script src="/company-game-panel.js" defer></script>
   <script src="/company-letter-panel.js" defer></script>
   <script src="/company-quiet-panel.js" defer></script>
+  <script src="/company-routine-panel.js" defer></script>
   <script src="/offline-handoff-panel.js" defer></script>
   <script src="/private-context-export.js" defer></script>
   <script src="/checkin-schedule-panel.js" defer></script>
@@ -316,6 +319,11 @@
           <section class="side-panel" aria-labelledby="studio-work-heading">
             <p class="eyebrow">ACTIVITY</p><h2 id="studio-work-heading">Recent work</h2>
             <p id="studio-task-note" class="note">Task history has not been supplied by the session.</p>
+            <section id="studio-mail-drafts-control" class="recent-dialogue" aria-label="Email drafts" hidden>
+              <h3>Email drafts</h3><p class="note">Keep literal unsent messages on this device; review separately when ready.</p>
+              <button id="studio-mail-drafts-open" type="button" aria-expanded="false" aria-controls="studio-mail-drafts" disabled>Open email drafts</button>
+              <section id="studio-mail-drafts" class="recent-dialogue" hidden></section>
+            </section>
             <section id="studio-local-checklist" class="recent-dialogue" hidden></section>
             <section id="studio-calendar-entry-control" class="lead-queue-control" hidden aria-labelledby="studio-calendar-entry-heading">
               <div class="side-heading"><div><p class="eyebrow">REVIEWED WORK</p><h3 id="studio-calendar-entry-heading">Google Calendar · create</h3></div><button id="studio-calendar-entry-open" type="button" aria-expanded="false" aria-controls="studio-calendar-entry-panel" disabled>New Calendar event</button></div>
@@ -478,6 +486,7 @@
             <section id="studio-word-game-panel" class="studio-word-game" hidden></section>
             <section id="studio-company-letter-panel" class="studio-word-game studio-company-letter" hidden></section>
             <section id="studio-company-quiet-panel" class="studio-word-game studio-company-quiet" hidden></section>
+            <section id="studio-company-routine-panel" class="studio-word-game company-routine" hidden></section>
             <section id="studio-offline-handoff-panel" class="studio-word-game studio-offline-handoff" hidden></section>
             <section id="studio-private-export-panel" class="studio-word-game studio-private-export" hidden></section>
             <section id="studio-conversation-activity" hidden aria-labelledby="studio-conversation-activity-title">

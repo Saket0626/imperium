@@ -61,6 +61,7 @@ CATALOG_FLAGS = {
     "miro-read": "miro",
     "monday-read": "monday",
     "box-read": "box",
+    "youtube-read": "youtube",
     "google-search-console-read": "search_console",
     "google-analytics-read": "analytics",
     "confluence-read": "confluence",

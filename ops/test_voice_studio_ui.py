@@ -43,6 +43,8 @@ FILES = {
     "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
     "/company-letter-panel.js": (UI / "company_letter_panel.js", "text/javascript; charset=utf-8"),
     "/company-quiet-panel.js": (UI / "company_quiet_panel.js", "text/javascript; charset=utf-8"),
+    "/company-routine-panel.js": (UI / "company-routine-panel.js", "text/javascript; charset=utf-8"),
+    "/company-routine.css": (UI / "company-routine.css", "text/css"),
     "/offline-handoff-panel.js": (UI / "offline_handoff_panel.js", "text/javascript; charset=utf-8"),
     "/private-context-export.js": (UI / "private_context_export.js", "text/javascript; charset=utf-8"),
     "/checkin-schedule-panel.js": (UI / "checkin_schedule_panel.js", "text/javascript; charset=utf-8"),

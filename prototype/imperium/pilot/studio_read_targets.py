@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    YOUTUBE,
     SEARCH_CONSOLE,
     ANALYTICS,
     CONFLUENCE,
@@ -76,6 +77,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        YOUTUBE.namespace,
         SEARCH_CONSOLE.namespace,
         ANALYTICS.namespace,
         CONFLUENCE.namespace,
@@ -548,6 +550,12 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == YOUTUBE.namespace:
+        from .youtube_provider import VIDEO_GET
+        return (YOUTUBE, "Video", tuple(
+            (target, ((VIDEO_GET, "Prepare video metadata", f'Read YouTube metadata for video ID "{target}"'),))
+            for target in grant.video_ids
+        ))
     if namespace == SEARCH_CONSOLE.namespace:
         from .google_search_console_provider import PROPERTY_GET
         return (SEARCH_CONSOLE, "Property", tuple(

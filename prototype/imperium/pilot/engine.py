@@ -96,6 +96,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "youtube.video.get",
         "search-console.property.get",
         "search-console.performance.get",
         "analytics.property.get",
@@ -292,6 +293,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        youtube_manager=None,
+        youtube_connector=None,
+        youtube_capabilities=None,
         search_console_manager=None,
         search_console_connector=None,
         search_console_capabilities=None,
@@ -404,6 +408,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.youtube_manager, self.youtube_connector = youtube_manager, youtube_connector
+        self.youtube_capabilities = dict(youtube_capabilities or {})
         self.search_console_manager, self.search_console_connector = search_console_manager, search_console_connector
         self.search_console_capabilities = dict(search_console_capabilities or {})
         self.analytics_manager, self.analytics_connector = analytics_manager, analytics_connector
@@ -1132,6 +1138,9 @@ class Pilot:
 
         if selected_cancel(text) or cancel_check(text):
             return self._reply(task,"Use the exact selected event in normal connected Studio. Nothing was removed or retried.")
+        from .studio_mail_drafts import recognizes as draft_review_request
+        if draft_review_request(text):
+            return self._reply(task,"Open the saved local email draft in normal Studio. Nothing was sent.")
         from .studio_reminder_replace import recognizes as reminder_replacement_request
         if reminder_replacement_request(text):
             return self._reply(task,"Choose the exact current scheduled reminder in normal Studio. Nothing was replaced.")
@@ -1891,6 +1900,10 @@ class Pilot:
             from .studio_calendar_cancel import binding_current
 
             if not binding_current(self,task["account_id"],args):
+                return False
+        if "draft_send_source" in args:
+            from .studio_mail_drafts import grant_ready
+            if not grant_ready(self,task["account_id"]):
                 return False
         if "task_calendar_source" in args:
             from .studio_task_calendar import binding_current

@@ -371,6 +371,11 @@ def respond(
         if cancel_check(text):
             return respond_cancel_check(local_session,text,current,timings=timings)
         return respond_cancel(local_session,account,text,event_id,current,timings=timings)
+    from .studio_mail_drafts import recognizes as draft_review_request,respond_exact as respond_draft_review
+    if draft_review_request(text):
+        if not local_review or local_session is None:
+            return "Open the exact saved local draft in normal Studio. Nothing was sent.",None
+        return respond_draft_review(local_session,account,text,event_id,current,timings=timings)
     from .studio_reminder_replace import recognizes as replacement_request, respond_exact as respond_replacement
     if replacement_request(text):
         if not local_review or local_session is None:

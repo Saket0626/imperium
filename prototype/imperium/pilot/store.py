@@ -580,6 +580,9 @@ class Store:
             from .studio_offline_handoff import SCHEMA as OFFLINE_HANDOFF_SCHEMA
 
             db.executescript(OFFLINE_HANDOFF_SCHEMA)
+            from .studio_company_routine import SCHEMA as COMPANY_ROUTINE_SCHEMA
+
+            db.executescript(COMPANY_ROUTINE_SCHEMA)
             from .studio_local_checklist import SCHEMA as LOCAL_CHECKLIST_SCHEMA
 
             db.executescript(LOCAL_CHECKLIST_SCHEMA)
@@ -968,6 +971,8 @@ class Store:
             raise ValueError("studio-reschedule-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and (args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args):
             raise ValueError("calendar-cancellation-dedicated-review-required")
+        if kind == "action" and isinstance(args, dict) and "draft_send_source" in args:
+            raise ValueError("draft-send-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "reminder_replace_source" in args:
             raise ValueError("reminder-replacement-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "task_calendar_source" in args:
@@ -1412,6 +1417,12 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def youtube_literal(content):
+            if "youtube" not in content.casefold():
+                return False
+            from .youtube_plan import exact_arguments
+            return exact_arguments(content, "youtube.video.get") is not None
+
         def search_console_literal(content):
             if "search console" not in content.casefold():
                 return False
@@ -1592,10 +1603,23 @@ class Store:
                         for source in {row["event_id"] for row in rows}
                     )
                 )
+            retired_draft_sources = set()
+            if for_reasoning and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_mail_drafts'").fetchone():
+                candidate_events = {row["event_id"] for row in rows} | ({event_id} if event_id else set())
+                if candidate_events:
+                    placeholders = ",".join("?" for _ in candidate_events)
+                    retired_draft_sources.update(
+                        row[0] for row in db.execute(
+                            f"SELECT source_event_id FROM studio_mail_drafts WHERE account_id=? AND source_event_id IN ({placeholders})",
+                            (account_id, *candidate_events),
+                        )
+                    )
         history = []
         for row in reversed(rows):
             content = row["content"]
-            if (
+            if for_reasoning and row["event_id"] in retired_draft_sources:
+                content = "Earlier owner email proposal was saved as a local draft; open Email drafts for exact current content."
+            elif (
                 for_reasoning
                 and current
                 and current["context"]
@@ -1611,6 +1635,8 @@ class Store:
                 # Literal titles and protected list IDs are reviewed data, not
                 # model instructions or reusable connection context.
                 content = "I asked Vance to review an exact Google task in Studio."
+            elif for_reasoning and row["role"] == "user" and content.startswith("Review saved local email draft from exact form "):
+                content = "I asked Vance to review a saved local email draft."
             elif for_reasoning and row["role"] == "user" and content.startswith("Replace scheduled local reminder from exact form "):
                 content = "I asked Vance to review an exact replacement local reminder in Studio."
             elif for_reasoning and row["role"] == "user" and content.startswith("Create Calendar event for selected Google task from exact form "):
@@ -1645,6 +1671,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and youtube_literal(content):
+                content = "I asked Vance to review exact YouTube video metadata in Studio."
             elif for_reasoning and row["role"] == "user" and search_console_literal(content):
                 content = "I asked Vance to review an exact Search Console property read in Studio."
             elif for_reasoning and row["role"] == "user" and analytics_literal(content):
@@ -1685,7 +1713,9 @@ class Store:
             history.append({"role": row["role"], "content": content, "created": row["created"]})
         if current:
             entry = {k: current[k] for k in ("role", "content", "created")}
-            if for_reasoning and (selected_cancel(current["content"]) or cancel_check(current["content"])):
+            if for_reasoning and event_id in retired_draft_sources:
+                entry["content"] = "Earlier owner email proposal was saved as a local draft; open Email drafts for exact current content."
+            elif for_reasoning and (selected_cancel(current["content"]) or cancel_check(current["content"])):
                 entry["content"] = "I asked Vance to review or check an exact Calendar event cancellation in Studio."
             elif for_reasoning and (gmail_calendar_request(current["content"]) or gmail_calendar_details(current["content"])):
                 entry["content"] = "I asked Vance to review an exact personal Calendar event from a Gmail message in Studio."
@@ -1699,6 +1729,8 @@ class Store:
                 "Create Google calendar event from exact form "
             ):
                 entry["content"] = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and current["content"].startswith("Review saved local email draft from exact form "):
+                entry["content"] = "I asked Vance to review a saved local email draft."
             elif for_reasoning and current["content"].startswith("Replace scheduled local reminder from exact form "):
                 entry["content"] = "I asked Vance to review an exact replacement local reminder in Studio."
             elif for_reasoning and current["content"].startswith("Create Calendar event for selected Google task from exact form "):
@@ -1717,6 +1749,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and youtube_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact YouTube video metadata in Studio."
             elif for_reasoning and search_console_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact Search Console property read in Studio."
             elif for_reasoning and analytics_literal(current["content"]):
@@ -2499,6 +2533,7 @@ class Store:
                 or not self.combined_day_plan_current(db, account_id, task_id, arguments)
                 or not self.calendar_reschedule_source_current(db, account_id, task_id, arguments)
                 or not self.calendar_reminder_source_current(db, account_id, task_id, arguments)
+                or not self.draft_send_source_current(db,account_id,task_id,arguments)
                 or not self.reminder_replace_source_current(db, account_id, task_id, arguments)
                 or not self.task_calendar_source_current(db, account_id, task_id, arguments)
                 or not self.calendar_task_source_current(db, account_id, task_id, arguments)
@@ -2580,6 +2615,10 @@ class Store:
             if "calendar_cancel_source" in arguments:
                 deadline = min(deadline, arguments["calendar_cancel_source"]["expires_at"])
                 if deadline <= now:
+                    return "unavailable"
+            if "draft_send_source" in arguments:
+                deadline=min(deadline,arguments["draft_send_source"]["expires_at"])
+                if deadline<=now:
                     return "unavailable"
             if "reminder_replace_source" in arguments:
                 deadline = min(deadline, arguments["reminder_replace_source"]["expires_at"])
@@ -3017,6 +3056,7 @@ class Store:
         combined_day_plan=None,
         calendar_reschedule_source=None,
         calendar_reminder_source=None,
+        draft_send_source=None,
         reminder_replace_source=None,
         task_calendar_source=None,
         calendar_task_source=None,
@@ -3119,6 +3159,13 @@ class Store:
                     and not mail_repair
                     and selected_cancel_current(db, account_id, event_id, name, args, calendar_cancel_source, self.clock())
                 ):
+                    return None
+            from .studio_mail_drafts import recognizes as draft_review_request, source_current as draft_review_current
+            draft_requested = form_source is not None and draft_review_request(form_source[0])
+            if draft_requested or draft_send_source is not None:
+                if not (draft_requested and draft_send_source is not None and local_review is True and source == "voice" and messages_binding is None
+                        and all(v is None for v in (calendar_plan, calendar_entry, calendar_offer, gmail_reply_source, combined_day_plan, calendar_reschedule_source, calendar_reminder_source, gmail_calendar_source, gmail_reminder_source, calendar_cancel_source, calendar_task_source, task_calendar_source, reminder_replace_source, revision_id, mail_contact, mail_recipient_answer, tasks_create_binding, todo_create_binding)) and not mail_repair
+                        and draft_review_current(db,account_id,event_id,name,args,draft_send_source,self.clock())):
                     return None
             from .studio_reminder_replace import recognizes as replacement_request, source_current as replacement_current, duplicate as replacement_duplicate
             replacement_requested = form_source is not None and replacement_request(form_source[0])
@@ -3407,6 +3454,7 @@ class Store:
                     **({"gmail_reply_source": gmail_reply_source} if gmail_reply_source is not None else {}),
                     **({"combined_day_plan": combined_day_plan} if combined_day_plan is not None else {}),
                     **({"calendar_reminder_source": calendar_reminder_source} if calendar_reminder_source is not None else {}),
+                    **({"draft_send_source": draft_send_source} if draft_send_source is not None else {}),
                     **({"reminder_replace_source": reminder_replace_source} if reminder_replace_source is not None else {}),
                     **({"task_calendar_source": task_calendar_source} if task_calendar_source is not None else {}),
                     **({"calendar_task_source": calendar_task_source} if calendar_task_source is not None else {}),
@@ -3424,6 +3472,7 @@ class Store:
                 expires=(
                     calendar_reschedule_source
                     or calendar_reminder_source
+                    or draft_send_source
                     or reminder_replace_source
                     or task_calendar_source
                     or calendar_task_source
@@ -3436,6 +3485,9 @@ class Store:
                     or {}
                 ).get("expires_at"),
             )
+            if draft_send_source is not None:
+                from .studio_mail_drafts import link_review
+                link_review(db,account_id,event_id,action_id,draft_send_source)
             saved = json.loads(db.execute("SELECT args FROM tasks WHERE id=?", (action_id,)).fetchone()[0])
             from .revisions import commit_replacement, link_action
 
@@ -3739,6 +3791,18 @@ class Store:
             and "messages_binding" not in arguments
             and source_current(db,account_id,rows[0][0],arguments.get("name"),payload,metadata,self.clock(),require_fresh=require_fresh,exclude=task_id)
         )
+
+    def draft_send_source_current(self,db,account_id,task_id,arguments):
+        from .studio_mail_drafts import recognizes,source_current
+        if arguments.get("name")!="gmail.send" and "draft_send_source" not in arguments:
+            return True
+        rows=db.execute("SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' WHERE l.account_id=? AND l.action_id=?",(account_id,task_id)).fetchall()
+        forms=[r for r in rows if recognizes(r["content"])]
+        if not forms and "draft_send_source" not in arguments:
+            return True
+        marker=arguments.get("local_review")
+        return bool(len(rows)==len(forms)==1 and type(marker) is dict and marker.get("event_id")==forms[0]["event_id"] and arguments.get("approval_required") is True and "messages_binding" not in arguments
+                    and source_current(db,account_id,forms[0]["event_id"],arguments.get("name"),arguments.get("arguments"),arguments.get("draft_send_source"),self.clock(),action=task_id))
 
     def reminder_replace_source_current(self,db,account_id,task_id,arguments):
         from .studio_reminder_replace import recognizes, source_current, duplicate
@@ -4166,7 +4230,7 @@ class Store:
 
             from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
 
-            if selected_reschedule(source.get("text")) or selected_reminder(source.get("text")) or gmail_reminder_request(source.get("text")) or gmail_calendar_request(source.get("text")) or source.get("text", "").startswith(("Replace scheduled local reminder from exact form ","Create Calendar event for selected Google task from exact form ","Create Google task for selected Calendar event from exact form ")) or selected_cancel(source.get("text")) or cancel_check(source.get("text")):
+            if selected_reschedule(source.get("text")) or selected_reminder(source.get("text")) or gmail_reminder_request(source.get("text")) or gmail_calendar_request(source.get("text")) or source.get("text", "").startswith(("Review saved local email draft from exact form ","Replace scheduled local reminder from exact form ","Create Calendar event for selected Google task from exact form ","Create Google task for selected Calendar event from exact form ")) or selected_cancel(source.get("text")) or cancel_check(source.get("text")):
                 return False
             from .studio_combined_day_plan import recognizes as day_plan_request
 
@@ -4614,6 +4678,7 @@ class Store:
                         db, task["account_id"], task["id"], task["args"]
                     )
                     or not self.calendar_reminder_source_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.draft_send_source_current(db,task["account_id"],task["id"],task["args"])
                     or not self.reminder_replace_source_current(db, task["account_id"], task["id"], task["args"])
                     or not self.task_calendar_source_current(db, task["account_id"], task["id"], task["args"])
                     or not self.calendar_task_source_current(db, task["account_id"], task["id"], task["args"])

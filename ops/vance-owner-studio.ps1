@@ -164,6 +164,8 @@ try {
     if ($vanceMondayConfigured -and ($vanceConfig['monday']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['monday']['account_context'] -cne 'oauth-2.1')) { throw 'Monday transient-only runtime required' }
     $vanceBoxConfigured = -not $Offline -and $vanceConfig['box'] -is [Collections.IDictionary] -and $vanceConfig['box']['enabled'] -eq $true
     if ($vanceBoxConfigured -and ($vanceConfig['box']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['box']['account_context'] -cne 'oauth-user')) { throw 'Box transient-only runtime required' }
+    $vanceYouTubeConfigured = -not $Offline -and $vanceConfig['youtube'] -is [Collections.IDictionary] -and $vanceConfig['youtube']['enabled'] -eq $true
+    if ($vanceYouTubeConfigured -and ($vanceConfig['youtube']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['youtube']['account_context'] -cne 'youtube-readonly-oauth')) { throw 'YouTube transient-only runtime required' }
     $vanceSearchConsoleConfigured = -not $Offline -and $vanceConfig['google_search_console'] -is [Collections.IDictionary] -and $vanceConfig['google_search_console']['enabled'] -eq $true
     if ($vanceSearchConsoleConfigured -and ($vanceConfig['google_search_console']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['google_search_console']['account_context'] -cne 'search-console-readonly-oauth')) { throw 'SearchConsole transient-only runtime required' }
     $vanceAnalyticsConfigured = -not $Offline -and $vanceConfig['google_analytics'] -is [Collections.IDictionary] -and $vanceConfig['google_analytics']['enabled'] -eq $true
@@ -415,6 +417,13 @@ try {
         $vanceFailure='existing-protected-box-key-unavailable'
         $vanceProviderKeys[$vanceBoxEnv] = Get-VanceProviderSecret $vanceBoxEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceBoxEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Box read key required' }
+    }
+    if ($vanceYouTubeConfigured) {
+        $vanceYouTubeEnv = $vanceConfig['youtube']['encryption_key_env']
+        if ($vanceYouTubeEnv -cnotmatch '^VANCE_YOUTUBE_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid YouTube key reference' }
+        $vanceFailure='existing-protected-youtube-key-unavailable'
+        $vanceProviderKeys[$vanceYouTubeEnv] = Get-VanceProviderSecret $vanceYouTubeEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceYouTubeEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing YouTube read key required' }
     }
     if ($vanceSearchConsoleConfigured) {
         $vanceSearchConsoleEnv = $vanceConfig['google_search_console']['encryption_key_env']
@@ -705,6 +714,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Box key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceYouTubeConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'youtube-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceYouTubeEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceYouTubeEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'YouTube key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

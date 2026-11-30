@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Save email for later and make your own quiet routine
+
+- On an eligible exact unsent literal normal Gmail review, choose **Save draft for later**. Open **Activity → Email drafts** to inspect/edit/delete the exact local copy and request a new independently approved Gmail review when ready. This is local plaintext, not a Gmail draft and not automatically sent.
+- Personal/habitat Offline Company includes **My quiet routine**; explicitly create and save 2–8 short steps of your own choosing, open a voluntary walkthrough, skip or end any time. The recipe survives restart; progress does not. No tracking or externally dispatchable work.
+- Connections includes YouTube exact own selected video metadata under separately admitted read-only account/ID. No media download/playback, writes, stats or live consent.
+
 ### Choose a comfortable voice pace
 
 In the disposable alternate voice trial Audio setup, choose **Slower / Natural / Faster**, then Play the same native sample. Preview-only; standard or trial conversation pace isn't changed. Once chatting, type or say **Talk slower**, **Talk faster**, or **Normal speaking speed**. Actual native trial verified the typed slower command produced 0.90× buffered playback and normal restored 1× streaming. Other voice features and human listening remain independently measured.

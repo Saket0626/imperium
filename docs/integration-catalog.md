@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: YouTube
+
+39 independent read families / 63 read operations / 40 scoped directory surfaces including Google action family. [YouTube](youtube-exact-video-metadata.md) independently fixture-verifies current exact Google subject/bounded own channel and one exact selected video's title, upload status and visibility. No media, history, content, statistics, writes, broad discovery or live consent; production policies separately gated.
+
 ### Newest scoped surface: Google Search Console
 
 38 independent read families / 62 read operations / 39 scoped directory surfaces including Google action family. [Search Console](google-search-console-exact-property-read.md) independently fixture-verifies exact admitted standard site property role and separate finalized web-search clicks/impressions for one completed Pacific day. Provider-reported aggregate only, not total traffic or guaranteed coverage. No page/query/device/location data, indexing, mutation, retained provider result or live consent.

@@ -860,6 +860,7 @@ class LocalVoiceSession:
                         from .studio_combined_day_plan import recognizes as day_plan_request
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
+                        from .studio_mail_drafts import recognizes as draft_review_request
                         from .studio_reminder_replace import recognizes as reminder_replacement_request
                         from .studio_task_calendar import recognizes as selected_task_calendar
                         from .studio_calendar_task import recognizes as selected_calendar_task
@@ -914,6 +915,7 @@ class LocalVoiceSession:
                             or selected_reschedule(text)
                             or selected_cancel(text)
                             or cancel_check(text)
+                            or draft_review_request(text)
                             or reminder_replacement_request(text)
                             or selected_task_calendar(text)
                             or selected_calendar_task(text)
@@ -2472,6 +2474,7 @@ class BrowserVoiceLab:
             "/conversation-lanes-panel.js": ("conversation-lanes-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-lane-badge.js": ("conversation-lane-badge.js", "text/javascript; charset=utf-8"),
             "/reference-shelf-panel.js": ("reference-shelf-panel.js", "text/javascript; charset=utf-8"),
+            "/mail-drafts-panel.js": ("mail-drafts-panel.js", "text/javascript; charset=utf-8"),
             "/local-checklist-panel.js": ("local-checklist-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-series-panel.js": ("reminder-series-panel.js", "text/javascript; charset=utf-8"),
             "/saved-briefing-panel.js": ("saved-briefing-panel.js", "text/javascript; charset=utf-8"),
@@ -2513,6 +2516,8 @@ class BrowserVoiceLab:
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/company-quiet-panel.js": ("company_quiet_panel.js", "text/javascript; charset=utf-8"),
+            "/company-routine-panel.js": ("company-routine-panel.js", "text/javascript; charset=utf-8"),
+            "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
             "/private-context-export.js": ("private_context_export.js", "text/javascript; charset=utf-8"),
             "/checkin-schedule-panel.js": ("checkin_schedule_panel.js", "text/javascript; charset=utf-8"),
@@ -2596,6 +2601,7 @@ class BrowserVoiceLab:
         public_article: PublicArticlePanel | None = None
         word_game = None
         handoff_requests = set()
+        routine_requests = set()
         checkin_schedule_review = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -5299,6 +5305,23 @@ class BrowserVoiceLab:
                         if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
                             result = private_export(session, value)
                     send({"type": "studio-private-context-export-result", "request": request_id, "scope": scope, "generation": export_generation, "result": result})
+                elif kind == "studio-company-routine" and studio and not session.crew_profile:
+                    request_id, scope, routine_generation = value.get("request"), value.get("scope"), value.get("generation")
+                    if (
+                        type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int or scope < 0
+                        or type(routine_generation) is not int or routine_generation < 0
+                    ):
+                        continue
+                    from .studio_company_routine import execute as company_routine
+
+                    result = {"status": "unavailable"}
+                    with work_lock, session.lock:
+                        if request_id not in routine_requests and len(routine_requests) < 256:
+                            routine_requests.add(request_id)
+                            if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                                result = company_routine(session, value)
+                    send({"type": "studio-company-routine-result", "request": request_id, "scope": scope, "generation": routine_generation, "result": result})
                 elif kind == "studio-offline-handoff" and studio and not session.crew_profile:
                     request_id, scope, handoff_generation = (
                         value.get("request"), value.get("scope"), value.get("generation")
@@ -6060,6 +6083,27 @@ class BrowserVoiceLab:
                         send(response)
                     if kind in {"studio-reminder-series-confirm", "studio-reminder-series-ack"}:
                         poll_reminders(force=True)
+                elif kind in {"studio-mail-drafts-browse","studio-mail-drafts-save","studio-mail-drafts-edit","studio-mail-drafts-delete"} and studio and session.local_review_enabled:
+                    from . import studio_mail_drafts as drafts
+                    from . import local_review
+                    extras={"studio-mail-drafts-browse":set(),"studio-mail-drafts-save":{"action_id","digest"},"studio-mail-drafts-edit":{"id","digest","payload"},"studio-mail-drafts-delete":{"id","digest"}}[kind]
+                    request_id,scope,selected_generation=value.get("request"),value.get("scope"),value.get("generation")
+                    if set(value)!={"type","request","scope","generation"}|extras or type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id) or type(scope) is not int or scope<0 or type(selected_generation) is not int or selected_generation<0:
+                        continue
+                    result=None
+                    with work_lock,session.lock:
+                        idle=not (pending_text is not None or worker_busy or listening or finishing_capture is not None or local_work_busy or session.busy)
+                        if idle:
+                            if kind=="studio-mail-drafts-browse":
+                                result=drafts.browse(session,scope,selected_generation)
+                            elif kind=="studio-mail-drafts-save":
+                                result=drafts.save(session,scope,selected_generation,value["action_id"],value["digest"])
+                            else:
+                                result=drafts.change(session,scope,selected_generation,value["id"],value["digest"],value.get("payload"),delete=kind=="studio-mail-drafts-delete")
+                    send({"type":kind,"request":request_id,"scope":scope,"generation":selected_generation,"result":result})
+                    if kind=="studio-mail-drafts-save" and result is not None:
+                        activity=local_review.status(session,value["action_id"])
+                        send({"type":"local-review-result","action_id":value["action_id"],"status":"cancelled","activity":activity})
                 elif (
                     kind
                     in {

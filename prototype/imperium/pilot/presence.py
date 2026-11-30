@@ -1226,6 +1226,7 @@ def respond(
             db.execute("DELETE FROM company_facts WHERE account_id=? AND context=?", (account_id, context))
             db.execute("DELETE FROM home_drafts WHERE account_id=? AND context=?", (account_id, context))
             db.execute("DELETE FROM studio_offline_handoff WHERE account_id=? AND context=?", (account_id, context))
+            db.execute("DELETE FROM studio_company_routine WHERE account_id=? AND context=?", (account_id, context))
             db.execute(
                 "DELETE FROM owner_action_links WHERE account_id=? AND event_id IN "
                 "(SELECT event_id FROM company_turns WHERE account_id=? AND context=?)",
