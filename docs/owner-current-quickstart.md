@@ -1,5 +1,9 @@
 # Use VANCE now — owner pilot
 
+### Experimental alternate voice — preparation
+
+Start Menu **VANCE Studio - Experimental alternate voice** opens its local preparation page first. It shows the current real load/check/voice setup stage, with a Cancel preparation button. When ready it opens the private trial automatically. Actual local page appeared in 0.812 s, full native readiness 29.3 s on one run; timing varies. No connected accounts or standard voice change. Cancelling before handoff closes the owned local trial, not external work.
+
 ### Schedule a verified task and preview check-ins
 
 - Open a positively verified eligible Google Tasks row, select **Schedule in Calendar**, edit the title/date, choose both times and time zone, then review the independent event. The source task is unchanged; live Calendar access is separate.

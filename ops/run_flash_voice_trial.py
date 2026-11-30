@@ -22,6 +22,7 @@ import wave
 
 from websockets.sync.server import serve
 from flash_lab_speech import FlashLabSpeech
+from flash_trial_startup import StartupProgress
 from imperium.pilot.engine import Pilot
 from imperium.pilot.lifecycle import stop_event
 from imperium.pilot.local_voice import BrowserVoiceLab, _studio_reasoner
@@ -143,8 +144,12 @@ def wait_retired(lab, *, timeout=15):
     return False
 
 
-def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, show_preview=False):
+def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, show_preview=False, progress=None):
     from vosk import Model, SetLogLevel
+
+    def stage(name):
+        if stop.is_set() or progress is not None and not progress.update(name):
+            raise studio.StudioStopped
 
     model=engine=reasoner=pilot=None
     model_port=relay_port=seed_path=None
@@ -152,6 +157,7 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
     with TemporaryDirectory(prefix='flash-voice-trial-',dir=studio.PRIVATE) as dirname:
         directory=Path(dirname)
         try:
+            stage('prepare')
             key=secrets.token_urlsafe(36)
             env=studio.isolated_environment(key)
             python,child_env=studio.python_executable(env)
@@ -164,9 +170,17 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
             cfg=directory/'model.json'
             cfg.write_text(json.dumps(config),encoding='utf8')
             print('Preparing the local voice trial. The ordinary VANCE account is not loaded.',flush=True)
+            stage('model')
             model=studio.start_process([python,'-m','imperium.pilot.cli','--config',str(cfg),'model-run','--supervised'],child_env,input_pipe=True)
             studio.wait_until(lambda:model_health(config,environment=env)['ready'],[model],stop,180,'flash-trial-model-not-ready')
-            probe=studio.probe_with_stop(synthetic_probe,config,key,stop,model,Cancellation())
+            stage('check')
+            try:
+                probe=studio.probe_with_stop(synthetic_probe,config,key,stop,model,Cancellation())
+            except Exception:
+                if stop.is_set():
+                    raise studio.StudioStopped from None
+                raise
+            stage('audio')
             print(f'Public canary cached tokens: {int(probe.get("cached_tokens") or 0)}',flush=True)
             sources,weights=verify_assets(studio.PRIVATE/'tontaube-flash-pinned-20261202')
             dll=check(studio.PRIVATE/'tontaube-public-assets-20261202')
@@ -203,10 +217,12 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
                 thread.start()
                 try:
                     url=f'{lab.origin}/#{lab.token}'
+                    if progress is not None and not progress.handoff(url):
+                        raise studio.StudioStopped
                     if url_file is not None:
                         url_file.write_text(url,encoding='ascii')
                     print(f'Ready in {time.monotonic()-start:.1f}s. Experimental voice trial: no connected accounts or saved normal settings. Closing or ending the session stops the trial.',flush=True)
-                    if open_browser:
+                    if open_browser and progress is None:
                         if not webbrowser.open(url,new=1,autoraise=True):
                             raise RuntimeError('trial-browser-unavailable')
                     while not stop.wait(.15) and time.monotonic()<lab.expires:
@@ -245,13 +261,19 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--minutes',type=int,default=15)
     parser.add_argument('--url-file',type=Path)
+    parser.add_argument('--startup-url-file',type=Path,help='Headless test only: private preparation page URL')
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--quick-seed',action='store_true',help='Use the exact verified public startup canary cache if available')
     parser.add_argument('--preview-audio',action='store_true',help='Show the exact verified public native audio preview if available')
     args=parser.parse_args()
     if not 1<=args.minutes<=30 or args.no_browser and args.url_file is None:
         parser.error('choose 1–30 minutes; no-browser requires a private URL file')
+    if args.startup_url_file is not None and not args.no_browser:
+        parser.error('startup-url-file requires no-browser')
     url_file=studio.private_file(args.url_file) if args.url_file is not None else None
+    startup_file=studio.private_file(args.startup_url_file) if args.startup_url_file is not None else None
+    if startup_file is not None and (startup_file == url_file or startup_file.exists()):
+        parser.error('choose a distinct new preparation URL file')
     with ExitStack() as guards:
         lock=RuntimeLock(studio.STUDIO/'studio.lock')
         if not lock.claim():
@@ -262,7 +284,23 @@ def main():
         lifetime=WindowsLifetime()
         guards.callback(lifetime.close)
         with stop_event() as stop:
-            run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser,quick_seed=args.quick_seed,show_preview=args.preview_audio)
+            progress = None
+            if not args.no_browser or startup_file is not None:
+                progress = StartupProgress(stop)
+                startup = guards.enter_context(progress.serve())
+                if startup_file is not None:
+                    with startup_file.open('x',encoding='ascii') as file:
+                        file.write(startup)
+                    guards.callback(startup_file.unlink,missing_ok=True)
+                elif not webbrowser.open(startup,new=1,autoraise=True):
+                    raise RuntimeError('trial-browser-unavailable')
+            try:
+                run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser,
+                    quick_seed=args.quick_seed,show_preview=args.preview_audio,progress=progress)
+            except studio.StudioStopped:
+                if not stop.is_set():
+                    raise
+                print('Experimental voice trial preparation cancelled; local cleanup completed.',flush=True)
 
 if __name__=='__main__':
     main()

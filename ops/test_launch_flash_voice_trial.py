@@ -8,6 +8,7 @@ import re
 import sqlite3
 from pathlib import Path
 import subprocess
+import time
 from urllib.parse import urlsplit
 
 from imperium.pilot.model_runtime import WindowsLifetime
@@ -19,10 +20,12 @@ from test_voice_studio_workflow import browser
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def run(output,chrome):
+def run(output,chrome,with_progress=False):
     output.mkdir(parents=True,exist_ok=False)
     report={'complete':False,'spend':0,'physical_hearing':False,'stages':[]}
     url_file=output/'session.url'
+    startup_file=output/'startup.url'
+    startup_port=None
     log=output/'child.log'
     prior=set(studio.PRIVATE.glob('flash-voice-trial-*'))
     child=None
@@ -37,20 +40,47 @@ def run(output,chrome):
         env['PYTHONPATH']=str(ROOT/'prototype')+';'+str(ROOT/'ops')
         python,env=studio.python_executable(env)
         with log.open('wb') as capture:
-            child=subprocess.Popen([python,'-B',str(ROOT/'ops/run_flash_voice_trial.py'),'--minutes','3','--quick-seed','--preview-audio','--no-browser','--url-file',str(url_file)],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=capture,stderr=capture,close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-            def ready():
+            args=[python,'-B',str(ROOT/'ops/run_flash_voice_trial.py'),'--minutes','3','--quick-seed','--preview-audio','--no-browser','--url-file',str(url_file)]
+            if with_progress:
+                args+=['--startup-url-file',str(startup_file)]
+            start=time.monotonic()
+            child=subprocess.Popen(args,cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=capture,stderr=capture,close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            def ready(path):
                 if child.poll() is not None:
                     raise RuntimeError('trial-child-exited-before-ready')
-                return url_file.is_file() and url_file.stat().st_size>0
-            until(ready,seconds=180)
-            url=url_file.read_text(encoding='ascii')
-            parts=urlsplit(url)
-            assert parts.scheme=='http' and parts.hostname=='127.0.0.1' and parts.port and parts.fragment
-            port=parts.port
-            report['stages'].append('actual-owned-trial-ready')
+                return path.is_file() and path.stat().st_size>0
             with browser(chrome,output,profile_prefix='vance-flash-trial-chrome-') as (rpc,js,click,screenshot):
                 rpc('Page.addScriptToEvaluateOnNewDocument',source=INSTRUMENT_ATTRIBUTION)
-                rpc('Page.navigate',url=url)
+                if with_progress:
+                    until(lambda:ready(startup_file),seconds=30)
+                    startup=urlsplit(startup_file.read_text(encoding='ascii'))
+                    assert startup.scheme=='http' and startup.hostname=='127.0.0.1' and startup.fragment
+                    startup_port=startup.port
+                    rpc('Page.navigate',url=startup.geturl())
+                    until(lambda:js("['prepare','model','check','audio'].includes(document.body.dataset.phase)&&!document.getElementById('cancel').disabled"),seconds=20)
+                    report['preparation_visible_seconds']=round(time.monotonic()-start,3)
+                    report['initial_phase']=js("document.body.dataset.phase")
+                    screenshot('00-local-preparation')
+                    for width in (390,320):
+                        rpc('Emulation.setDeviceMetricsOverride',width=width,height=844,deviceScaleFactor=1,mobile=True)
+                        assert js("document.documentElement.scrollWidth<=innerWidth&&document.getElementById('cancel').getBoundingClientRect().right<=innerWidth")
+                        screenshot(f'00-local-preparation-{width}')
+                    rpc('Emulation.clearDeviceMetricsOverride')
+                    report['stages'].append('local-preparation-visible-and-mobile')
+                    until(lambda:ready(url_file),seconds=180)
+                    url=url_file.read_text(encoding='ascii')
+                    until(lambda:js(f"location.href.startsWith({json.dumps(url.split('#')[0])})"),seconds=12)
+                    report['stages'].append('automatic-private-handoff')
+                else:
+                    until(lambda:ready(url_file),seconds=180)
+                    url=url_file.read_text(encoding='ascii')
+                    rpc('Page.navigate',url=url)
+                parts=urlsplit(url)
+                assert parts.scheme=='http' and parts.hostname=='127.0.0.1' and parts.port and parts.fragment
+                port=parts.port
+                if with_progress:
+                    assert port!=startup_port
+                report['stages'].append('actual-owned-trial-ready')
                 until(lambda:js("document.getElementById('studio-header-state')?.textContent==='Private local session'"),seconds=25)
                 assert js("document.title==='VANCE — Experimental voice trial'&&document.querySelector('.wordmark').textContent.includes('TRIAL')&&document.querySelector('.lead').textContent.includes('disposable local conversation trial')")
                 screenshot('01-trial-welcome')
@@ -101,6 +131,9 @@ def run(output,chrome):
                 report['stages'].append('explicit-session-end')
             child.wait(timeout=25)
             assert child.returncode==0 and not url_file.exists() and studio.socket_closed(port)
+            if with_progress:
+                assert not startup_file.exists() and studio.socket_closed(startup_port)
+                report['startup_server_closed']=True
             assert set(studio.PRIVATE.glob('flash-voice-trial-*'))==prior
             report['stages'].append('trial-child-port-url-and-disposable-state-closed')
             text=log.read_text(encoding='utf8')
@@ -121,7 +154,7 @@ def run(output,chrome):
         report['child_reaped']=child is not None and child.poll() is not None
         report['url_retired']=not url_file.exists()
         report['log_sha256']=sha256(log.read_bytes()).hexdigest() if log.is_file() else None
-        report['complete']=len(report['stages'])==7 and report['chrome_closed'] and report['child_reaped'] and report['url_retired']
+        report['complete']=len(report['stages'])==(9 if with_progress else 7) and report['chrome_closed'] and report['child_reaped'] and report['url_retired'] and (not with_progress or report.get('startup_server_closed') is True)
         (output/'report.json').write_text(json.dumps(report,indent=2),encoding='utf8')
     assert report['complete']
     print(json.dumps(report,indent=2))
@@ -130,5 +163,6 @@ if __name__=='__main__':
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--chrome',type=Path,default=Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe'))
+    parser.add_argument('--with-progress',action='store_true')
     args=parser.parse_args()
-    run(studio.private_file(args.output),args.chrome)
+    run(studio.private_file(args.output),args.chrome,args.with_progress)

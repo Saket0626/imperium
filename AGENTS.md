@@ -1,5 +1,7 @@
 # VANCE working agreement
 
+- Experimental voice startup page exact loopback bearer/Host/Origin, fixed state stages, no-store/CSP/no external requests; immutable one-way validated private trial handoff and startup-only independently authorized cancellation. No owner journal, work authorization or normal voice changes; preserve native/physical evidence boundary.
+
 - GA4 independent trusted expiring exact subject/account/property scope, standard untrashed direct property only; explicit separately reviewed activeUsers report 1–31 completed property-local days, exact decimal and complete coverage only. No visitor identity, search, mutation, import or live claim.
 - Tasks→Calendar exact positively verified current root task, literal editable title/date-only suggestion, explicit times/zone and separate Calendar approval, current source/permission and duplicate fences; task unchanged.
 - Company check-in production preview-only without independently verified messaging route; fixture-only exact route-bound schedule Apply, one-use consent and revision/epoch/order fences. No actual opt-in or SMS.

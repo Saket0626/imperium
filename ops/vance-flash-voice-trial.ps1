@@ -15,6 +15,7 @@ if ($PlanOnly) {
         providerWorkEnabled=$false
         publicSyntheticSeedPreferred=$true
         exactPublicVoicePreviewPreferred=$true
+        localPreparationPagePreferred=$true
         normalVoiceChanged=$false
         started=$false
         spend=0
