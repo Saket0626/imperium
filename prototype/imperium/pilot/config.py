@@ -48,6 +48,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    SEARCH_CONSOLE,
     ANALYTICS,
     CONFLUENCE,
     READ_PROVIDERS,
@@ -559,6 +560,15 @@ def _configured_independent_read_capabilities(config, spec):
                    and type(peer.get("encryption_key_env")) is str
                    and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
             raise ValueError(error)
+    if spec == SEARCH_CONSOLE:
+        from .google_search_console_provider import _SUBJECT
+        if (type(profile.get("expected_subject")) is not str or not _SUBJECT.fullmatch(profile["expected_subject"])
+            or profile.get("account_context") != "search-console-readonly-oauth"
+            or not re.fullmatch(r"VANCE_GOOGLE_SEARCH_CONSOLE_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in ("access_token", "refresh_token", "token", "client_secret", "encryption_key"))
+            or any(name != spec.config_key and type(peer) is dict and type(peer.get("encryption_key_env")) is str
+                   and peer["encryption_key_env"].casefold() == key_name.casefold() for name, peer in config.items())):
+            raise ValueError(error)
     if spec == ANALYTICS:
         from .google_analytics_provider import _SUBJECT, _ID
 
@@ -714,7 +724,7 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
-    if spec in (CHAT, AIRTABLE, ANALYTICS):
+    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE):
         for name, peer in config.items():
             if name == spec.config_key or type(peer) is not dict:
                 continue
@@ -722,7 +732,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -777,6 +787,8 @@ def _build_independent_read_services(config, store, spec):
             for attr, field in (("subject", "expected_subject"), ("enterprise_id", "expected_enterprise_id"),
                                 ("grant_context", "account_context"))):
             raise ValueError("box-configured-identity-mismatch")
+        if spec == SEARCH_CONSOLE and grant.subject != config[spec.config_key]["expected_subject"]:
+            raise ValueError("search-console-configured-identity-mismatch")
         if spec == ANALYTICS and (grant.subject != config[spec.config_key]["expected_subject"] or grant.analytics_account_id != config[spec.config_key]["expected_analytics_account_id"]):
             raise ValueError("analytics-configured-identity-mismatch")
         if spec == CONFLUENCE and any(getattr(grant, attr) != config[spec.config_key][field]

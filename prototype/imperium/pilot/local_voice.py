@@ -860,6 +860,7 @@ class LocalVoiceSession:
                         from .studio_combined_day_plan import recognizes as day_plan_request
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
+                        from .studio_reminder_replace import recognizes as reminder_replacement_request
                         from .studio_task_calendar import recognizes as selected_task_calendar
                         from .studio_calendar_task import recognizes as selected_calendar_task
                         from .studio_calendar_reminder import recognizes as selected_reminder
@@ -913,6 +914,7 @@ class LocalVoiceSession:
                             or selected_reschedule(text)
                             or selected_cancel(text)
                             or cancel_check(text)
+                            or reminder_replacement_request(text)
                             or selected_task_calendar(text)
                             or selected_calendar_task(text)
                             or selected_reminder(text)
@@ -2451,6 +2453,8 @@ class BrowserVoiceLab:
             "/voice.js": ("voice.js", "text/javascript; charset=utf-8"),
             "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
             "/studio.css": ("studio.css", "text/css; charset=utf-8"),
+            "/human-recovery.css": ("human-recovery.css", "text/css; charset=utf-8"),
+            "/human-recovery-panel.js": ("human-recovery-panel.js", "text/javascript; charset=utf-8"),
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
@@ -7928,6 +7932,25 @@ class BrowserVoiceLab:
                         if not value["enabled"]:
                             session._reply_wait.clear()
                             session._reply_wait_origin = None
+                elif kind == "studio-human-resume" and set(value) == {"type", "request", "scope", "generation"}:
+                    request_id = value["request"]
+                    if type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id):
+                        raise ValueError("local-voice-request-id")
+                    if request_id in captures:
+                        continue
+                    if len(captures) >= 256:
+                        raise ValueError("local-voice-request-limit")
+                    captures.add(request_id)
+                    from .studio_human_recovery import current as human_resume_current
+
+                    with work_lock, session.lock:
+                        admitted_resume = bool(studio and pending_text is None and not worker_busy and not local_work_busy and not listening and finishing_capture is None and human_resume_current(session, value["scope"], value["generation"]))
+                    if not admitted_resume:
+                        send({"type": "error", "request": request_id, "message": "Local resume is no longer current. Wait for a fresh saved mute before trying again."})
+                        continue
+                    retire_shadow()
+                    reviewed_capture = None
+                    turn("Resume company", request_id=request_id, expected_context=value["scope"])
                 elif kind == "text" and set(value) in (
                     {"type", "text"},
                     {"type", "text", "request"},

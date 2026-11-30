@@ -142,13 +142,17 @@ def commit_approved(pilot, task):
             "SELECT COUNT(*) FROM studio_reminders WHERE account_id=? AND epoch=? AND state IN ('scheduled','due')",
             (account_id, task["epoch"]),
         ).fetchone()[0]
-        if active >= MAX_ACTIVE:
+        replacing = "reminder_replace_source" in task["args"]
+        if active >= MAX_ACTIVE and not replacing:
             raise ProviderError("local-reminder-capacity")
         db.execute(
             "INSERT INTO studio_reminders(action_id,account_id,epoch,action_digest,created_at,due_at,notify_until,state) "
             "VALUES(?,?,?,?,?,?,?,'scheduled')",
             (action_id, account_id, task["epoch"], task["action_digest"], now, due, due + MAX_LATE_SECONDS),
         )
+        if replacing:
+            from .studio_reminder_replace import retire_original
+            retire_original(db, task, store.clock())
         receipt = {
             "provider": PROVIDER,
             "operation": KIND,
@@ -159,7 +163,7 @@ def commit_approved(pilot, task):
             "notify_until": utc(due + MAX_LATE_SECONDS),
         }
         wording = schedule_status("reminder", True, due, now, account["timezone"])
-        reply = wording + " It can appear here in Studio when you're connected. No text or call is scheduled."
+        reply = ("I replaced the previous local reminder. " if replacing else "") + wording + " It can appear here in Studio when you're connected. No text or call is scheduled."
         if not store.finish(task, "verified", result=receipt, reply=reply, _db=db):
             raise ProviderError("local-reminder-authority-changed")
         _record(db, account_id, action_id, "scheduled", now)
@@ -361,7 +365,17 @@ def _rows(session, db, *, due_only, offset):
         if text is not None:
             snooze = snoozing.current(db, row, now)
             if not due_only or not snooze.active:
-                result.append(_public(row, text, snooze))
+                value = _public(row, text, snooze)
+                from .studio_reminder_replace import offer,replaced_by
+                account = db.execute("SELECT timezone FROM accounts WHERE id=?",(session.account_id,)).fetchone()
+                if account and not session.owner_offline:
+                    replacement = offer(db,row,text,now,account["timezone"])
+                    if replacement is not None:
+                        value["replacement_offer"] = replacement
+                new_id = replaced_by(db,row)
+                if new_id is not None:
+                    value["replaced_by"] = new_id
+                result.append(value)
     return result[offset : offset + 25] if due_only else result
 
 

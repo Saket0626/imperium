@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>VANCE — Your assistant</title>
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/human-recovery.css">
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
   <script src="/calendar-entry.js" defer></script>
@@ -47,6 +48,7 @@
   <script src="/channel-wording-panel.js" defer></script>
   <script src="/quiet-hours-panel.js" defer></script>
   <script src="/studio-listen-panel.js" defer></script>
+  <script src="/human-recovery-panel.js" defer></script>
   <script src="/studio-finish-wait.js" defer></script>
   <script src="/speech-boundary-refinements.js" defer></script>
   <script src="/speech-tail-grouping.js" defer></script>
@@ -166,6 +168,10 @@
             <div class="status-block"><span class="eyebrow">SESSION</span><div id="status" role="status">Connecting…</div><button id="studio-current-lane" class="text-button lane-current-button" type="button" hidden></button></div>
             <button id="priority" type="button" class="outline-danger">Human channel · mute</button>
           </div>
+          <section id="human-recovery" class="human-recovery" aria-label="Human channel recovery" hidden>
+            <div role="status" aria-live="polite"><strong id="human-recovery-title"></strong><p id="human-recovery-description"></p></div>
+            <button id="human-recovery-resume" type="button" class="secondary" disabled hidden>Resume local conversation</button>
+          </section>
           <p id="company-availability" class="availability" role="status" hidden></p>
           <div class="conversation-stage">
             <div id="thread" role="log" aria-label="This session’s conversation" aria-live="polite" tabindex="0"></div>

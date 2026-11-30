@@ -65,6 +65,8 @@ FILES = {
     "/tasks-create-entry-panel.js": (UI / "tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
     "/buffered-stock-gain.js": (UI / "buffered-stock-gain.js", "text/javascript; charset=utf-8"),
     "/studio.css": (UI / "studio.css", "text/css"),
+    "/human-recovery.css": (UI / "human-recovery.css", "text/css"),
+    "/human-recovery-panel.js": (UI / "human-recovery-panel.js", "text/javascript; charset=utf-8"),
     "/assets/assistant-workspace.jpg": (UI / "assets/assistant-workspace.jpg", "image/jpeg"),
     "/assets/sound-study.jpg": (UI / "assets/sound-study.jpg", "image/jpeg"),
     "/assets/rhythm-study.jpg": (UI / "assets/rhythm-study.jpg", "image/jpeg"),

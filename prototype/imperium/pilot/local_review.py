@@ -29,6 +29,9 @@ def _read_binding_current(session, args):
         from .studio_calendar_cancel import available, binding_current
 
         return available(session) and binding_current(session.pilot,session.account_id,args)
+    if "reminder_replace_source" in args:
+        from .studio_reminder_replace import available
+        return available(session)
     if "task_calendar_source" in args:
         from .studio_task_calendar import available,binding_current
         return available(session) and binding_current(session.pilot,session.account_id,args)
@@ -240,6 +243,7 @@ def _row(session, db, action_id, *, require_turn):
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
             or (task["state"] != "verified" and not session.store.calendar_reminder_source_current(db, session.account_id, action_id, args))
+            or (task["state"] != "verified" and not session.store.reminder_replace_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.task_calendar_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.calendar_task_source_current(db,session.account_id,action_id,args))
             or (task["state"] != "verified" and not session.store.gmail_calendar_source_current(db, session.account_id, action_id, args))
@@ -292,8 +296,15 @@ def prepare(session, action_id):
         task = _row(session, db, action_id, require_turn=True)
         if task is None or task["state"] != "proposed" or task["expires"] <= session.store.clock():
             return None
+        view = _review_json(task)
+        if "reminder_replace_source" in task["args"]:
+            from .studio_reminder_replace import review_projection
+            original = review_projection(db, task)
+            if original is None:
+                return None
+            view["replacement"] = original
         session._local_review_offer = (action_id, task["action_digest"])
-        return _review_json(task)
+        return view
 
 
 def approve(session, action_id, digest):

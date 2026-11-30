@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Google Search Console
+
+38 independent read families / 62 read operations / 39 scoped directory surfaces including Google action family. [Search Console](google-search-console-exact-property-read.md) independently fixture-verifies exact admitted standard site property role and separate finalized web-search clicks/impressions for one completed Pacific day. Provider-reported aggregate only, not total traffic or guaranteed coverage. No page/query/device/location data, indexing, mutation, retained provider result or live consent.
+
 ### Newest scoped surface: Google Analytics
 
 37 independent read families / 60 read operations / 38 scoped directory surfaces including Google action family. [Google Analytics](google-analytics-exact-property-read.md) independently fixture-verifies current pinned account and property metadata and a separate read-only aggregate activeUsers report for 1–31 completed property-local days. Reject uncertain coverage; no search, dimensions, visitor identities, content import, mutation or live consent.

@@ -96,6 +96,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "search-console.property.get",
+        "search-console.performance.get",
         "analytics.property.get",
         "analytics.active_users.get",
         "confluence.page.get",
@@ -290,6 +292,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        search_console_manager=None,
+        search_console_connector=None,
+        search_console_capabilities=None,
         analytics_manager=None,
         analytics_connector=None,
         analytics_capabilities=None,
@@ -399,6 +404,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.search_console_manager, self.search_console_connector = search_console_manager, search_console_connector
+        self.search_console_capabilities = dict(search_console_capabilities or {})
         self.analytics_manager, self.analytics_connector = analytics_manager, analytics_connector
         self.analytics_capabilities = dict(analytics_capabilities or {})
         self.confluence_manager, self.confluence_connector = confluence_manager, confluence_connector
@@ -1125,6 +1132,9 @@ class Pilot:
 
         if selected_cancel(text) or cancel_check(text):
             return self._reply(task,"Use the exact selected event in normal connected Studio. Nothing was removed or retried.")
+        from .studio_reminder_replace import recognizes as reminder_replacement_request
+        if reminder_replacement_request(text):
+            return self._reply(task,"Choose the exact current scheduled reminder in normal Studio. Nothing was replaced.")
         from .studio_task_calendar import recognizes as task_calendar_request
         if task_calendar_request(text):
             return self._reply(task,"Choose the current exact Google task in connected Studio. No event was created.")

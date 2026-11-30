@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    search_console_enabled=False,
+    include_search_console=False,
     analytics_enabled=False,
     include_analytics=False,
     confluence_enabled=False,
@@ -2231,6 +2233,17 @@ def default_catalog(
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
         ))
+    if search_console_enabled is True or include_search_console is True:
+        from .google_search_console_provider import CAPABILITIES as SEARCH_CAPABILITIES, PROPERTY_GET, PERFORMANCE_GET, _FIELDS
+        app = AppContract("search-console", "google-search-console", "Google Search Console", ("google search console", "search console"))
+        apps = (*apps, app)
+        fields = (*sorted(_FIELDS), "task_epoch")
+        for name, hints in ((PROPERTY_GET, ("search console metadata", "site property")), (PERFORMANCE_GET, ("web performance", "web search performance", "search console performance"))):
+            operations = (*operations, OperationContract.from_capability(
+                name, app, SEARCH_CAPABILITIES[name],
+                ReceiptContract(fields, "Exact separately reviewed Search Console property or finalized aggregate; temporary display only, not complete traffic.", True),
+                hints, implementation="pilot" if search_console_enabled is True else "candidate",
+            ))
     if analytics_enabled is True or include_analytics is True:
         from .google_analytics_provider import CAPABILITIES as ANALYTICS_CAPABILITIES, PROPERTY_GET, ACTIVE_USERS, _FIELDS
 

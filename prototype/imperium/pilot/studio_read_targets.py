@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    SEARCH_CONSOLE,
     ANALYTICS,
     CONFLUENCE,
 )
@@ -75,6 +76,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        SEARCH_CONSOLE.namespace,
         ANALYTICS.namespace,
         CONFLUENCE.namespace,
     )
@@ -546,6 +548,12 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == SEARCH_CONSOLE.namespace:
+        from .google_search_console_provider import PROPERTY_GET
+        return (SEARCH_CONSOLE, "Property", tuple(
+            (target, ((PROPERTY_GET, "Prepare property metadata", f'Read Google Search Console metadata for property "{target}"'),))
+            for target in grant.property_ids
+        ))
     if namespace == ANALYTICS.namespace:
         from .google_analytics_provider import PROPERTY_GET
 

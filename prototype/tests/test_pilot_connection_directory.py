@@ -124,6 +124,7 @@ class ConnectionDirectoryTests(unittest.TestCase):
                 "miro-read": "provider-policy-and-admission",
                 "monday-read": "provider-policy-and-admission",
                 "box-read": "provider-policy-and-admission",
+                "google-search-console-read": "provider-policy-and-admission",
                 "google-analytics-read": "provider-policy-and-admission",
                 "confluence-read": "provider-policy-and-admission",
                 "google-chat-read": "provider-policy-and-admission",

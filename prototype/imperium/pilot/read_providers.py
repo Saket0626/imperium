@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+SEARCH_CONSOLE = ReadProvider(
+    "google-search-console-read", "google-search-console", "search_console", "google_search_console",
+    "google_search_console_provider", "GoogleSearchConsoleConnector", "google_search_console_connection", "GoogleSearchConsoleConnectionStore",
+    frozenset({"search-console.property.get", "search-console.performance.get"}), (("search-console", "Google Search Console"),),
+    "Connected Google Search Console account", ("search console account",), "search-console", "google_subject",
+    ("google-search-console", "google-search-console-read"), ("search-console:%", "google-search-console:%", "google-search-console-read:%"), "google_search_console_plan",
+    metadata_retention="transient-only",
+)
 ANALYTICS = ReadProvider(
     "google-analytics-read", "google-analytics", "analytics", "google_analytics",
     "google_analytics_provider", "GoogleAnalyticsConnector", "google_analytics_connection", "GoogleAnalyticsConnectionStore",
@@ -701,6 +709,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    SEARCH_CONSOLE,
     ANALYTICS,
     CONFLUENCE,
 )

@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Search Console independent exact trusted OAuth subject/property/role; canonical domain/HTTPS root, separate one finalized completed Pacific-day Google-reported web byProperty clicks/impressions only (no total traffic/completeness claim). No visitor query, origin follow, write, reusable grant or live claim.
+- Local reminder replacement only future owner-authored exact one-shot same current source/digest and explicit reviewed replacement; atomic new schedule + cancellation of exact still-future old, immutable old receipt and rollback/race fences. No provider-derived durable copy.
+- Human-channel recovery only explicit current authenticated private Offline personal/habitat or separated dry-crew saved mute and scope/generation + latest operator barrier; exact existing text-only Resume company, no auto mic, speech, work or reconnect.
+
 - Experimental voice startup page exact loopback bearer/Host/Origin, fixed state stages, no-store/CSP/no external requests; immutable one-way validated private trial handoff and startup-only independently authorized cancellation. No owner journal, work authorization or normal voice changes; preserve native/physical evidence boundary.
 
 - GA4 independent trusted expiring exact subject/account/property scope, standard untrashed direct property only; explicit separately reviewed activeUsers report 1–31 completed property-local days, exact decimal and complete coverage only. No visitor identity, search, mutation, import or live claim.

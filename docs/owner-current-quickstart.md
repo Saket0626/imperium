@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Edit reminders and recover a private conversation
+
+- **Activity → Reminders → Manage → Edit reminder** on an eligible future owner-authored one-shot reminder. Change the literal text or time, inspect the exact original and replacement, and approve. Original remains active while drafting/reviewing; one atomic local replacement retires it only on verified success.
+- After an acknowledged human-channel mute in private Offline personal/habitat Company, **Resume local conversation** is an explicit text-only recovery (clear or copy an unsent draft first). Microphone/speech remain off; contact loss requires a fresh private session. Dry crew has separate operator-priority barriers.
+- Search Console supports independently authorized exact site property metadata and separately reviewed finalized search aggregate; actual eligible OAuth account/consent required. Google-reported counts are not all website traffic.
+
 ### Experimental alternate voice — preparation
 
 Start Menu **VANCE Studio - Experimental alternate voice** opens its local preparation page first. It shows the current real load/check/voice setup stage, with a Cancel preparation button. When ready it opens the private trial automatically. Actual local page appeared in 0.812 s, full native readiness 29.3 s on one run; timing varies. No connected accounts or standard voice change. Cancelling before handoff closes the owned local trial, not external work.
