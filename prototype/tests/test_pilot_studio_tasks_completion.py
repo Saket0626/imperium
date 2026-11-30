@@ -16,6 +16,8 @@ from imperium.pilot import (
     google_tasks_provider as read,
 )
 from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot import tasks_completion_admission as admission
+from imperium.pilot.google_tasks_completion_connection import GoogleTasksCompletionConnectionStore
 import test_pilot_tasks_create_workflow as create
 from test_pilot_google_tasks_reschedule import (
     ACCOUNT as OWNER,
@@ -164,25 +166,31 @@ class CompletionWorkflow(unittest.TestCase):
             self.assertTrue(local_review.run_approved(f.pilot, OWNER, self.source))
         self.current = f.provider.created[TASK]
         f.session.close()
-        grant = p.CompletionGrant(
-            p.NAMESPACE,
-            OWNER,
-            SUBJECT,
-            1,
-            f.store.account(OWNER)["epoch"],
-            p.SCOPES,
-            (LIST,),
-            TOKEN,
-            f.now + 1800,
+        key = Fernet.generate_key()
+        self.fence = admission.current_fence(f.store, OWNER)
+        self.manager = GoogleTasksCompletionConnectionStore(
+            f.path / "google-tasks-completion",
+            key,
+            current_epoch=lambda owner: admission.admission_epoch(f.store, owner),
+            on_change=lambda *values: admission.apply_change(
+                f.store, *values, expected_owner_epoch=self.fence.owner_epoch
+            ),
+            clock=f.store.clock,
         )
-        self.grant = grant
-
-        class Manager:
-            def load(inner, owner):
-                return self.grant
-
-        self.manager = Manager()
-        self.journal = p.CompletionJournal(f.path / "completion-journal", Fernet.generate_key())
+        self.manager.publish(
+            OWNER,
+            expected_revision=0,
+            expected_epoch=self.fence.admission_epoch,
+            credentials={
+                "subject": SUBJECT,
+                "scopes": sorted(p.SCOPES),
+                "tasklist_ids": [LIST],
+                "access_token": TOKEN,
+                "expires_at": f.now + 1800,
+            },
+        )
+        self.grant = self.manager.load(OWNER)
+        self.journal = p.CompletionJournal(f.path / "google-tasks-completion", key)
         h = self.http = HttpFixture()
         h.current, h.journal = self.current, self.journal
         h.calls, h.effects, h.mode, h.patch_hook, h.after_change, h.error, h.approval = (
@@ -215,7 +223,6 @@ class CompletionWorkflow(unittest.TestCase):
                     h.patch_hook = old
 
         f.pilot.tasks_completion_service = host.Service(OWNER, self.manager, self.journal, Connector)
-        f.pilot.tasks_completion_service.admit_fixture(f.pilot, grant)
         self.session = f.session = LocalVoiceSession(
             f.pilot, OWNER, browser_live=lambda: True, studio_origin=True
         )
@@ -311,7 +318,9 @@ class CompletionWorkflow(unittest.TestCase):
     def test_revoked_grant(self):
         with self.http.server():
             _, view = self.preview()
-            self.grant = None
+            fence = admission.current_fence(self.f.store, OWNER)
+            self.fence = fence
+            self.manager.revoke(OWNER, expected_revision=fence.revision, expected_epoch=fence.admission_epoch)
             self.http.calls.clear()
             self.assertEqual(self.confirm(view), ("unavailable", None))
             self.assertEqual(self.methods(), [])
@@ -378,3 +387,66 @@ class CompletionWorkflow(unittest.TestCase):
             self.assertEqual(self.http.effects, 1)
             self.assertFalse(host.detail(self.session, operation, self.scope)["verified"])
             self.assertEqual(self.preview(), ("unavailable", None))
+
+    def test_terminal_receipt_erasure_after_revocation_retains_replay_fence(self):
+        from imperium.pilot.google_tasks_completion_setup import revoke_owner_tasks_completion
+        from imperium.pilot.tasks_completion_receipt_erase import erase_receipt, receipt_erased
+
+        with self.http.server():
+            _, view = self.preview()
+            status, action = self.confirm(view)
+            self.assertEqual(status, "verified")
+            self.session.close()
+            self.fence = admission.current_fence(self.f.store, OWNER)
+            result = revoke_owner_tasks_completion(
+                self.f.store,
+                self.manager,
+                OWNER,
+                current_fence=lambda owner: admission.current_fence(self.f.store, owner),
+                confirm=lambda owner, rev: owner == OWNER and rev == self.fence.revision,
+            )
+            self.assertTrue(result["locally_revoked"])
+            self.assertFalse(result["provider_revoked"])
+            self.assertIsNone(self.manager.load(OWNER))
+            self.http.calls.clear()
+            self.assertEqual(
+                erase_receipt(self.f.store, self.journal, OWNER, action, confirm=lambda *_: False),
+                "cancelled",
+            )
+            self.assertEqual(
+                erase_receipt(
+                    self.f.store,
+                    self.journal,
+                    OWNER,
+                    action,
+                    confirm=lambda a, state: a == action and state == "verified",
+                ),
+                "erased",
+            )
+            self.assertEqual(
+                erase_receipt(self.f.store, self.journal, OWNER, action, confirm=lambda *_: False),
+                "already-erased",
+            )
+            with self.f.store.read_db() as db:
+                self.assertTrue(receipt_erased(db, self.journal, OWNER, action))
+                self.assertTrue(host._pending(db, OWNER, self.source))
+            self.assertEqual(self.methods(), [])
+            self.assertEqual(self.http.effects, 1)
+            self.assertEqual(self.f.store.task(action)["state"], "verified")
+
+    def test_uncertain_erasure_refused_and_no_retry(self):
+        from imperium.pilot.tasks_completion_receipt_erase import erase_receipt
+
+        with self.http.server():
+            _, view = self.preview()
+            self.http.mode = "close"
+            status, action = self.confirm(view)
+            self.assertEqual(status, "uncertain")
+            self.session.close()
+            self.http.calls.clear()
+            self.assertEqual(
+                erase_receipt(self.f.store, self.journal, OWNER, action, confirm=lambda *_: True),
+                "unavailable",
+            )
+            self.assertEqual(self.methods(), [])
+            self.assertEqual(self.f.store.task(action)["state"], "uncertain")

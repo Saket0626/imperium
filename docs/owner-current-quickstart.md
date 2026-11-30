@@ -1,5 +1,9 @@
 # Use VANCE now — owner pilot
 
+### Faster repeat previews and optional level-matching
+
+The same actual fixed voice preview can replay quickly after its first native render, without caching your conversation; actual matched local digital signal fell to ~100ms for George/Alba. Optional **Match digital levels** affects only this A/B comparison, default original levels, not the normal speech voice or volume. [Evidence](studio-stock-native-digital-render.md). Jira exact issue read is fixture-verified; actual site-restricted authorization remains separate. Google task completion protected setup can be inspected via PlanOnly; live activation remains gated.
+
 ### Texting and speaking can have different wording
 
 In normal/Offline Studio Settings, **Wording by channel** previews the exact reference phrase and lets you separately save or follow default for SMS and voice. Voice identity and speaking settings are independent. [Guide](studio-channel-wording.md). HubSpot read-only Requirements are available, but eligible independently authorized app and exact company binding are still needed. Google Tasks completion UI remains fixture-admitted only until its independent live scope and conditional provider semantics are validated.

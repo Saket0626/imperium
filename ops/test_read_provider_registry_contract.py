@@ -56,6 +56,7 @@ CATALOG_FLAGS = {
     "figma-read": "figma",
     "zoom-read": "zoom",
     "hubspot-read": "hubspot",
+    "jira-read": "jira",
 }
 
 

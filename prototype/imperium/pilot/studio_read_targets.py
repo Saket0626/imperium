@@ -33,6 +33,7 @@ from .read_providers import (
     FIGMA,
     ZOOM,
     HUBSPOT,
+    JIRA,
 )
 from .studio_connections import _current
 
@@ -63,6 +64,7 @@ SUPPORTED = frozenset(
         FIGMA.namespace,
         ZOOM.namespace,
         HUBSPOT.namespace,
+        JIRA.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -532,6 +534,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == JIRA.namespace:
+        from .jira_provider import ISSUE_GET
+
+        return (JIRA, "Issue", tuple(
+            (target, ((ISSUE_GET, "Prepare issue metadata", f'Read Jira metadata for issue ID "{target}"'),))
+            for target in grant.targets
+        ))
     if namespace == HUBSPOT.namespace:
         from .hubspot_provider import COMPANY_GET
 

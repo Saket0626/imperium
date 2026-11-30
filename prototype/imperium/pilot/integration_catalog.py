@@ -563,6 +563,8 @@ def default_catalog(
     include_zoom=False,
     hubspot_enabled=False,
     include_hubspot=False,
+    jira_enabled=False,
+    include_jira=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2131,5 +2133,22 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed HubSpot company metadata; temporary display only.", True),
             ("metadata for company id", "company metadata", "company"),
             implementation="pilot" if hubspot_enabled is True else "candidate",
+        ))
+    if jira_enabled is True or include_jira is True:
+        from .jira_provider import CAPABILITIES as JIRA_CAPABILITIES, ISSUE_GET
+
+        app = AppContract("jira", "jira", "Jira", ("jira",))
+        apps = (*apps, app)
+        fields = (
+            "issue_id", "issue", "account_id", "jira_subject", "cloud_id", "site_url",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content", "resource_before", "resource_after",
+            "identity_before", "identity_after", "issue_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            ISSUE_GET, app, JIRA_CAPABILITIES[ISSUE_GET],
+            ReceiptContract(fields, "Exact reviewed Jira Cloud issue metadata; temporary display only.", True),
+            ("metadata for issue id", "issue metadata", "issue"),
+            implementation="pilot" if jira_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

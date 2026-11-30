@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Exact public preview replay, comparison-only level match, Jira and protected task lifecycle
+
+Actual native Pocket/owned Windows render replay George1780.7→99.0ms and Alba1475.9→102.3ms one exact fixed public sample each, same native PCM digest and duration, no new synthesis on replay, no owner conversation cached, no physical hearing. Optional comparison-only level match 45 V8 guards and 9 actual muted Chrome stages, original default and gain isolation. Jira exact independently admitted site/account/issue metadata 13 tests incl15 negatives, five actual browser stages. Protected Google Tasks completion fixture lifecycle 68 related tests +5 actual browser stages; independent credential/CAS/review/revoke/terminal erasure with uncertain duplicate protection; live scope/conditional semantics gated. Prior exact `b5c8d0ce` archive46/46,449 runtime bytes. $0.
+
 ### Channel wording, reviewed fixture task completion, HubSpot and actual stock digital rendering
 
 Actual independent SMS/voice settings in authenticated normal/Offline Studio, seven Chrome stages/16 exact V8 guards/40 related Python tests, no carrier or voice-setting coupling. HubSpot exact admitted company transient metadata, 13 tests incl16 negatives and five actual browser stages. Exact Google ordinary VANCE-created task completion fixture only, seven focused +22 related tests and five Chrome stages, separate conditional status-only review and GET-only uncertainty reconciliation; no production admission/live provider claim. Actual fresh native George/Alba A/B digital Windows process output both nonzero with tone control and strict closure; no physical hearing, raw saved audio or automatic gain. Final integrated source78/78. $0.

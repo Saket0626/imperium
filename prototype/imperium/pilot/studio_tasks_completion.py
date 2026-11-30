@@ -13,6 +13,8 @@ import time
 from . import google_tasks_completion_provider as p
 from . import studio_tasks_reschedule as shared
 from . import google_tasks_provider as read
+from . import tasks_completion_admission as admission
+from .google_tasks_completion_connection import GoogleTasksCompletionConnectionStore
 from .tasks_reschedule_admission import source_current as create_source_current
 from .contracts import ProviderError
 from .store import encode, identity, utc
@@ -26,73 +28,27 @@ _ERR = (ProviderError, ValueError, TypeError, KeyError, AttributeError, sqlite3.
 
 
 def _binding(grant):
-    return {"revision": grant.revision, "account_epoch": grant.account_epoch}
+    return {"revision": grant.revision, "admission_epoch": grant.account_epoch}
 
 
 class Service:
     """Deliberately not wired from production config; purpose-specific admission only."""
 
     def __init__(self, owner, manager, journal, connector_factory):
-        if type(journal) is not p.CompletionJournal or not callable(connector_factory):
+        if (
+            type(manager) is not GoogleTasksCompletionConnectionStore
+            or type(journal) is not p.CompletionJournal
+            or not callable(connector_factory)
+        ):
             raise ValueError("completion-explicit-protected-service-required")
         self.owner, self.manager, self.journal, self.factory = owner, manager, journal, connector_factory
 
-    def admit_fixture(self, pilot, grant):
-        """Trusted test setup only; explicit independent authority, no OAuth or provider effect."""
-        if (
-            type(grant) is not p.CompletionGrant
-            or grant.account_id != self.owner
-            or not grant.tasklist_ids
-            or self.manager.load(self.owner) != grant
-        ):
-            raise ProviderError("tasks-completion-grant-unavailable")
-        p.valid_grant(grant, self.owner, grant.subject, grant.tasklist_ids[0], pilot.store.clock())
-        with pilot.store.db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            owner = db.execute(
-                "SELECT epoch,enabled,provisioned FROM accounts WHERE id=?", (self.owner,)
-            ).fetchone()
-            if (
-                owner is None
-                or not owner["enabled"]
-                or not owner["provisioned"]
-                or owner["epoch"] != grant.account_epoch
-            ):
-                raise ProviderError("tasks-completion-grant-unavailable")
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS tasks_completion_admission(account_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,account_epoch INTEGER NOT NULL)"
-            )
-            old = db.execute(
-                "SELECT revision FROM tasks_completion_admission WHERE account_id=?", (self.owner,)
-            ).fetchone()
-            if old and old[0] >= grant.revision:
-                raise ProviderError("tasks-completion-admission-stale")
-            db.execute(
-                "INSERT OR REPLACE INTO tasks_completion_admission VALUES(?,?,?)",
-                (self.owner, grant.revision, grant.account_epoch),
-            )
-
     def current(self, db, owner, grant):
-        if type(grant) is not p.CompletionGrant or owner != self.owner:
-            return False
-        try:
-            account = db.execute(
-                "SELECT epoch,enabled,provisioned,sms_provider FROM accounts WHERE id=?", (owner,)
-            ).fetchone()
-            row = db.execute(
-                "SELECT revision,account_epoch FROM tasks_completion_admission WHERE account_id=?", (owner,)
-            ).fetchone()
-            return bool(
-                account
-                and account["enabled"]
-                and account["provisioned"]
-                and account["sms_provider"] != "local"
-                and account["epoch"] == grant.account_epoch
-                and row
-                and dict(row) == _binding(grant)
-            )
-        except sqlite3.Error:
-            return False
+        return bool(
+            type(grant) is p.CompletionGrant
+            and owner == self.owner
+            and admission.current(db, owner, _binding(grant))
+        )
 
     def grant(self, pilot, owner):
         if owner != self.owner or pilot.owner_offline:
@@ -178,11 +134,15 @@ def _central_args(approval):
         "name": _OPERATION,
         "arguments": approval.args,
         "approval_required": True,
-        _BINDING: {"revision": approval.preview.revision, "account_epoch": approval.preview.admission_epoch},
+        _BINDING: {
+            "revision": approval.preview.revision,
+            "admission_epoch": approval.preview.admission_epoch,
+        },
         _MARKER: {
             "session_id": approval.preview.session_id,
             "review_id": approval.preview.review_id,
             "review_digest": approval.preview.digest,
+            "approval_digest": approval.digest,
         },
     }
 
@@ -717,13 +677,22 @@ def detail(session, action, scope, *, recover=True):
             receipt = "Verified saved creation of this exact ordinary task."
             extra = {"tasks_completion": {"mode": "complete"}} if eligible else {}
         elif op == _OPERATION:
-            grant = svc.grant(session.pilot, session.account_id)
+            from .tasks_completion_receipt_erase import receipt_erased
+
+            with session.store.read_db() as db:
+                erased = receipt_erased(db, svc.journal, session.account_id, action)
+            grant = svc.grant(session.pilot, session.account_id) if not erased else None
             approval = svc.journal.recover(session.account_id, action) if grant else None
             result = None
             receipt = None
             args = {}
             extra = {}
-            if approval and _source_task(session, approval.args["source_operation_id"]):
+            if erased:
+                extra = {"completion_evidence_unavailable": True, "receipt_content_erased": True}
+                receipt = (
+                    "The protected local completion receipt was removed. No new provider check was made."
+                )
+            elif approval and _source_task(session, approval.args["source_operation_id"]):
                 with session.store.read_db() as db:
                     current = _central_current(
                         db, task, approval, grant, svc, session.store.clock(), recovery=True

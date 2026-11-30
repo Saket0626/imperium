@@ -73,6 +73,7 @@ _CARDS = {
     "figma-read": ("work", "Figma", "Exact Design file · temporary metadata only", "FG"),
     "zoom-read": ("work", "Zoom", "Own hosted meetings · temporary first page", "ZM"),
     "hubspot-read": ("work", "HubSpot", "Exact company · temporary metadata only", "HS"),
+    "jira-read": ("work", "Jira", "Exact Cloud issue · temporary metadata only", "JR"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -107,6 +108,7 @@ _SETUP_GUIDES = {
     "figma-read": "figma",
     "zoom-read": "zoom",
     "hubspot-read": "hubspot",
+    "jira-read": "jira",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -123,6 +125,7 @@ _SETUP_DEPENDENCIES = {
     "figma-read": "provider-policy-and-admission",
     "zoom-read": "provider-policy-and-admission",
     "hubspot-read": "provider-policy-and-admission",
+    "jira-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

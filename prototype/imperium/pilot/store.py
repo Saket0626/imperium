@@ -658,6 +658,9 @@ class Store:
             from .tasks_reschedule_admission import migrate as migrate_tasks_reschedule
 
             migrate_tasks_reschedule(db)
+            from .tasks_completion_admission import migrate as migrate_tasks_completion
+
+            migrate_tasks_completion(db)
 
     @contextmanager
     def db(self, *, timeout=None):
@@ -1384,6 +1387,13 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def jira_literal(content):
+            if "jira" not in content.casefold():
+                return False
+            from .jira_plan import exact_arguments
+
+            return exact_arguments(content, "jira.issue.get") is not None
+
         def hubspot_literal(content):
             if "hubspot" not in content.casefold():
                 return False
@@ -1546,6 +1556,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and jira_literal(content):
+                content = "I asked Vance to review exact Jira issue metadata in Studio."
             elif for_reasoning and row["role"] == "user" and hubspot_literal(content):
                 content = "I asked Vance to review exact HubSpot company metadata in Studio."
             elif for_reasoning and row["role"] == "user" and zoom_literal(content):
@@ -1586,6 +1598,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and jira_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact Jira issue metadata in Studio."
             elif for_reasoning and hubspot_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact HubSpot company metadata in Studio."
             elif for_reasoning and zoom_literal(current["content"]):

@@ -14,8 +14,9 @@ routes, providers, personal audio, or cloned voices.
    current host; there is no guessed label, unsupported stock ID or URL.
 2. Play A and B separately. Each click requests the same fixed English
    reference through the existing authenticated `/stock-preview` endpoint.
-   The comparison uses the original sample levels, with no normal playback
-   gain adjustment or rate choice applied to either sample. No autoplay,
+   The comparison defaults to original sample levels, with no normal playback
+   gain adjustment or rate choice applied to either sample. An optional
+   **Match digital levels** control is described below. No autoplay,
    overlap or automatic setting change. **Stop comparison** stops owned media
    during playback. Browser completion is shown separately from hearing.
 3. After both browser samples complete, optionally choose **Prefer A**,
@@ -96,3 +97,65 @@ Chromium stages after the shared preview refactor, with 12 pinned exact
 preview requests, separate tone/voice report, failure and timeout recovery,
 normal/Offline scope, mobile label bounds and strict owned-browser closure.
 Evidence `.vance/evidence/studio-audition-stock-ab-regression-20261129/report.json`.
+
+## Optional digital level matching (2026-11-30)
+
+Original levels remain the default. To compare delivery without as much
+digital level disparity, explicitly turn on **Match digital levels** within
+the open A/B panel. This does not change the saved voice, wording, normal
+speech gain, device or system volume, or audio elsewhere in the application.
+It resets both comparison results; replay A and B individually. It resets
+to original levels on Stop, scope change, collapse, hidden page or End.
+
+This is a bounded digital comparison, **not equal perceived loudness**,
+LUFS, a hearing check or a quality ranking. The existing complete-wave
+parser/rounding safety is reused, with an independent adjustment restricted
+to the fixed A/B samples: canonical mono signed-16-bit 24 kHz WAV, at most
+20 seconds. Measure median RMS across full 20 ms windows at or above 10%
+of the maximum window RMS, rejecting fewer than eight active windows,
+non-finite/very quiet data, or implausibly small peaks. Apply one constant
+linear gain toward 1,200 RMS units (allowing attenuation; amplification at
+most 2×). Return a transformed buffer only if its measured RMS is within
+3% of target and every output sample stays within ±29,490. The original
+bytes, timing, channels, sample rate and header are unmodified; no compression,
+limiting, EQ, system gain, microphone, storage or streaming manipulation.
+
+If the source cannot be matched safely, including analysis failure, the
+original sample plays and is explicitly labelled as a fallback. An unmatched
+pair cannot enable a preference report or picker transfer in matched mode;
+retry or switch matching off and replay both. No recommendation or automatic
+choice is derived from the measurement.
+
+**Verification:** 25 exact-source V8 controller guards and 20 independent
+numerical guards passed. Numerical tests cover source/header immutability,
+exact linear output and preserved silence, amplification/attenuation,
+signed extremes, and fallback on quiet, high-crest, silent, short, long,
+wrong sample-rate, stereo and malformed buffers. A muted Chromium fixture
+passed all nine stages, including all previous A/B stages and actual
+browser object-URL sample hashes and media events for matching/fallback:
+
+| Stock reference | Original median gated RMS | Matched RMS | Matched peak |
+| --- | ---: | ---: | ---: |
+| George | 4320.040 | 1200.016 | 4480 |
+| Alba | 5632.803 | 1199.993 | 5273 |
+
+Both transformed samples preserved exact byte lengths and the retrieved
+original hashes; disabling matching replayed the original hashes. An
+injected matcher failure actually played the original Alba hash, labelled
+the fallback, and blocked preference reporting until a comparable replay.
+Switching mode invalidated the previous pair; unaltered ordinary Marius
+balance still ran once while A/B ran zero normal-balance calls. Stop,
+late callbacks, hidden-page recovery, private and crew exclusions, and
+independent explicit voice Apply passed. Desktop/mobile screenshots
+inspected, all comparison buttons at least 44 px and no horizontal
+overflow at 320 px. The 21 exact fixed preview requests used pinned
+public-reference fixture WAVs; no new synthesis, physical hearing, model
+call, provider call or spend. Browser closed normally with all owned job
+processes gone and no forced termination.
+
+Evidence `.vance/evidence/stock-level-match-20261130-a/report.json`,
+screenshots and adjacent browser ownership/source records. Reproduce with
+the preceding Chromium command using a fresh output directory and with
+`node ops/test_stock_voice_comparison.mjs` and
+`node ops/test_comparison_level.mjs` (exact-source guards were executed in
+V8 on this host). Ruff and diff whitespace checks passed.

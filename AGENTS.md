@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Public stock reference cache only exact completed fixed phrase per admitted renderer voice in RAM, current/sidecar health recheck; no ordinary speech cache/authority. Comparison digital level match optional session-only, default original, bounded gain/peak and exact fallback, no persistent/OS/normal speech gain or human loudness inference.
+- Jira exact site-restricted admission and current exact site+active user+numeric issue, selected transient metadata only; no search/body/comments/links/writes or live claim.
+- Google Tasks completion independent encrypted CAS/PKCE fixture setup, two reviews, local revoke/exact terminal erasure preserving duplicate prevention, shape-only PlanOnly CLI; no live production enablement or broader credential reuse.
+
 - Channel wording UI: exact current normal/Offline owner CAS per existing SMS/voice channel, preview reference fixtures and explicit save/reset only; separate voice identity/rate/locale/expression, no send/model or private/crew/revoke authority.
 - HubSpot independent exact installation identity/app/client/HUB and company pin, two documented introspections and one exact metadata GET, transient narrow company literal only. No contact/recipient/import/search/writes/live claims.
 - Google Tasks completion only independently injected fixture admission and exact verified ordinary VANCE-created task/version/status under normal owner review, conditional status-only update/readback and GET-only uncertain reconciliation; no production admission/duplicate/other fields.

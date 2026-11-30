@@ -47,3 +47,16 @@ opts out only for one owned test browser and captures that exact owned root's
 render process tree. Report evidence contains no raw PCM. A later test must
 still exercise actual user listening, real microphone, real carrier and
 optional Hume separately. $0.
+
+## Exact in-RAM preview replay
+
+Actual local Studio renderer now caches only the fixed public stock preview phrase per admitted voice and renderer lifetime (not ordinary reply/owner audio). First request renders normally; completed current WAV under the existing 20-second bound can be reused in RAM, maximum admitted stock voices. Exact current authorization is rechecked and cached replay requires a current healthy loopback sidecar; stale/unavailable/unknown voice denied, no persistent PCM. Normal narration and explicitly uncached fixture renderers are unchanged.
+
+Actual authenticated native/unmuted Windows render pair plus replay `.vance/studio-stock-render-cache-20261202/report.json` SHA256 `028419b7ec78d3e3c406093353c94d305f14c7b1dfa1e2ffa0bf7d8849afa612`:
+
+| Voice | Fresh click→digital signal | Exact cached replay click→signal |
+|---|---:|---:|
+| George | 1780.7 ms | 99.0 ms |
+| Alba | 1475.9 ms | 102.3 ms |
+
+Each replay reused the same native PCM SHA256 and length; no new native stream invocation and actual digital signal/browser completion. Same signal spans 4720/4160 ms; tone control and process/bank/native/port closure verified, no setting change, owner data, raw PCM saved, provider/model or physical hearing. One matched sample each; this is public preview latency only, not general conversational first-audio timing. Three cache contract tests plus three existing local speech tests passed. `ops/probe_studio_stock_render.py --cached-replay --output .vance/<new>` with the activity env. $0.

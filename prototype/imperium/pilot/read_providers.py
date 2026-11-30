@@ -609,6 +609,14 @@ HUBSPOT = ReadProvider(
     ("hubspot", "hubspot-read"), ("hubspot:%", "hubspot-read:%"), "hubspot_plan",
     ("subject", "portal_id", "app_id", "client_id"), metadata_retention="transient-only",
 )
+JIRA = ReadProvider(
+    "jira-read", "jira", "jira", "jira",
+    "jira_provider", "JiraConnector", "jira_connection", "JiraConnectionStore",
+    frozenset({"jira.issue.get"}), (("jira", "Jira"),),
+    "Connected Jira account", ("jira account",), "jira", "jira_subject",
+    ("jira", "jira-read"), ("jira:%", "jira-read:%"), "jira_plan",
+    ("subject", "cloud_id", "site_url"), metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -640,6 +648,7 @@ READ_PROVIDERS = (
     FIGMA,
     ZOOM,
     HUBSPOT,
+    JIRA,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

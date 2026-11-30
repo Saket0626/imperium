@@ -31,11 +31,13 @@ HASHES = {
 }
 INSTRUMENT = r"""(()=>{
  const Native=window.Audio,originalTimeout=window.setTimeout.bind(window),fetchActual=window.fetch.bind(window),NativeSocket=window.WebSocket;
- window.qaCompare={mode:'normal',media:[],requests:[],gain:0,out:[],deadline:[],accelerate:false};
+ window.qaCompare={mode:'normal',media:[],requests:[],gain:0,out:[],deadline:[],accelerate:false,levelFail:false,levelCalls:0,blobs:[]};
  window.WebSocket=class extends NativeSocket{send(raw){if(typeof raw==='string')qaCompare.out.push(JSON.parse(raw).type);return super.send(raw);}};
  window.setTimeout=(callback,delay,...args)=>{if(delay===25000&&qaCompare.accelerate){qaCompare.deadline.push(delay);return originalTimeout(callback,220,...args);}return originalTimeout(callback,delay,...args);};
  window.fetch=async(url,...args)=>{const path=new URL(String(url),location.href),response=await fetchActual(url,...args);if(path.pathname==='/stock-preview'){const row={voice:path.searchParams.get('voice'),status:response.status,hash:null};qaCompare.requests.push(row);const read=response.blob.bind(response);response.blob=async()=>{const blob=await read();row.hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');return blob;};}return response;};
  Object.defineProperty(window,'VanceBufferedStockGain',{configurable:true,set(value){const original=value.adjustBlob.bind(value);Object.defineProperty(window,'VanceBufferedStockGain',{configurable:true,value:Object.freeze({...value,adjustBlob(...args){qaCompare.gain++;return original(...args);}})});}});
+ Object.defineProperty(window,'VanceComparisonLevel',{configurable:true,set(value){const original=value.matchBlob.bind(value);Object.defineProperty(window,'VanceComparisonLevel',{configurable:true,value:Object.freeze({...value,matchBlob(...args){qaCompare.levelCalls++;if(qaCompare.levelFail)throw Error('synthetic matcher failure');return original(...args);}})});}});
+ const createURL=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{const url=createURL(blob);if(blob.type==='audio/wav'){const row={hash:null};qaCompare.blobs.push(row);void blob.arrayBuffer().then(async bytes=>{const v=new DataView(bytes),r=[];let peak=0;for(let i=44;i+959<bytes.byteLength;i+=960){let sum=0;for(let j=i;j<i+960;j+=2){const x=v.getInt16(j,true);sum+=x*x;}r.push(Math.sqrt(sum/480));}for(let i=44;i<bytes.byteLength;i+=2)peak=Math.max(peak,Math.abs(v.getInt16(i,true)));const active=r.filter(x=>x>=Math.max(...r)*.1).sort((a,b)=>a-b),m=Math.floor(active.length/2);row.rms=active.length%2?active[m]:(active[m-1]+active[m])/2;row.peak=peak;row.bytes=bytes.byteLength;row.hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');});}return url;};
  window.Audio=class extends Native{constructor(url){super(url);this.row={playing:0,ended:0,paused:0,mode:qaCompare.mode};qaCompare.media.push(this.row);this.addEventListener('playing',()=>this.row.playing++);this.addEventListener('ended',()=>this.row.ended++);}play(){if(qaCompare.mode==='reject')return Promise.reject(Error('fixture output rejected'));if(qaCompare.mode==='hang')return new Promise(()=>{});return super.play();}pause(){this.row.paused++;return super.pause();}};
 })()"""
 
@@ -206,6 +208,28 @@ def run(chrome, output, audio_root):
                         "hash": HASHES[voice],
                     }
 
+                def matched_sample(lane, voice, fallback=False):
+                    gesture(f"#studio-stock-compare-play-{lane}")
+                    expected = "Original level; match unavailable" if fallback else "Digital levels matched"
+                    until(
+                        lambda: js(
+                            f"!stockPreview&&el('studio-stock-compare-{lane}-status').textContent.includes({json.dumps(expected)})&&qaCompare.blobs.at(-1)?.hash"
+                        ),
+                        seconds=15,
+                    )
+                    assert js("qaCompare.media.at(-1).playing>=1&&qaCompare.media.at(-1).ended===1")
+                    assert js("qaCompare.requests.at(-1).hash") == HASHES[voice]
+                    blob = js("qaCompare.blobs.at(-1)")
+                    if fallback:
+                        assert blob["hash"] == HASHES[voice]
+                    else:
+                        assert (
+                            blob["hash"] != HASHES[voice]
+                            and abs(blob["rms"] - 1200) <= 36
+                            and blob["peak"] <= 29490
+                        )
+                    return blob
+
                 def leave():
                     click("#leave")
                     until(lambda: js("el('studio-header-state').textContent==='Session ended'"))
@@ -234,6 +258,53 @@ def run(chrome, output, audio_root):
                         "!el('studio-stock-compare-feedback').hidden&&!el('studio-stock-compare-result').textContent&&qaCompare.out.filter(x=>x==='stock-voice-select').length===0"
                     )
                     assert voice_preferences(store) == baseline and speech.stock_voice == "pocket-george"
+                    originals = js("qaCompare.blobs.slice(-2)")
+                    assert [r["hash"] for r in originals] == [HASHES["pocket-george"], HASHES["pocket-alba"]]
+                    assert js("qaCompare.levelCalls===0")
+                    click("#studio-stock-compare-level-toggle")
+                    assert js(
+                        "el('studio-stock-compare-feedback').hidden&&el('studio-stock-compare-level-toggle').getAttribute('aria-pressed')==='true'"
+                    )
+                    matched_a = matched_sample("a", "pocket-george")
+                    matched_b = matched_sample("b", "pocket-alba")
+                    assert abs(matched_a["rms"] - matched_b["rms"]) <= 72 and js(
+                        "!el('studio-stock-compare-feedback').hidden&&qaCompare.levelCalls===2"
+                    )
+                    js("el('studio-stock-compare-level-toggle').scrollIntoView({block:'center'})")
+                    screenshot("same-phrase-digital-match-desktop")
+                    rpc(
+                        "Emulation.setDeviceMetricsOverride",
+                        width=320,
+                        height=568,
+                        deviceScaleFactor=1,
+                        mobile=False,
+                    )
+                    js("el('studio-stock-compare-level-toggle').scrollIntoView({block:'center'})")
+                    assert js(
+                        "el('studio-stock-compare-level-toggle').getBoundingClientRect().height>=44&&document.documentElement.scrollWidth<=innerWidth"
+                    )
+                    screenshot("same-phrase-digital-match-mobile")
+                    rpc("Emulation.clearDeviceMetricsOverride")
+                    js("qaCompare.levelFail=true")
+                    fallback_b = matched_sample("b", "pocket-alba", fallback=True)
+                    assert js(
+                        "el('studio-stock-compare-feedback').hidden&&el('studio-stock-compare-result').textContent.includes('switch matching off')"
+                    )
+                    js("qaCompare.levelFail=false")
+                    click("#studio-stock-compare-level-toggle")
+                    assert js(
+                        "el('studio-stock-compare-feedback').hidden&&el('studio-stock-compare-level-toggle').getAttribute('aria-pressed')==='false'"
+                    )
+                    sample("a", "pocket-george")
+                    sample("b", "pocket-alba")
+                    assert js("qaCompare.levelCalls===3&&qaCompare.gain===0")
+                    assert voice_preferences(store) == baseline and speech.stock_voice == "pocket-george"
+                    mark(
+                        "comparison-only-digital-match-fallback-and-original-reset",
+                        original_levels=originals,
+                        matched_levels=[matched_a, matched_b],
+                        fallback_level=fallback_b,
+                    )
                     js("el('studio-stock-compare').scrollIntoView({block:'center'})")
                     screenshot("same-phrase-comparison-desktop")
                     click("#studio-stock-compare-report-unheard")
@@ -307,13 +378,14 @@ def run(chrome, output, audio_root):
                         "qaCompare.deadline.at(-1)===25000&&qaCompare.media.at(-1).mode==='hang'&&qaCompare.media.at(-1).paused>=1&&el('studio-stock-compare-feedback').hidden"
                     )
                     js("qaCompare.mode='normal';qaCompare.accelerate=false")
+                    click("#studio-stock-compare-level-toggle")
                     gesture("#studio-stock-compare-play-a")
                     until(lambda: js("stockPreview?.player"))
                     js("window.retiredComparison=stockPreview.player.onended")
                     click("#studio-stock-compare-stop")
                     js("window.retiredComparison();delete window.retiredComparison")
                     assert js(
-                        "!stockPreview&&el('studio-stock-compare-a-status').textContent==='Not played'&&el('studio-stock-compare-feedback').hidden&&qaCompare.media.at(-1).paused>=1"
+                        "!stockPreview&&el('studio-stock-compare-a-status').textContent==='Not played'&&el('studio-stock-compare-feedback').hidden&&qaCompare.media.at(-1).paused>=1&&el('studio-stock-compare-level-toggle').getAttribute('aria-pressed')==='false'"
                     )
                     mark("failed-output-timeout-explicit-stop-and-late-callback-no-report")
 
@@ -382,6 +454,7 @@ def run(chrome, output, audio_root):
                     js("el('voice').closest('details').open=true")
                     until(lambda: js("!el('studio-stock-compare').hidden"))
                     expand()
+                    click("#studio-stock-compare-level-toggle")
                     gesture("#studio-stock-compare-play-a")
                     until(lambda: js("stockPreview?.player"))
                     js(
@@ -391,7 +464,7 @@ def run(chrome, output, audio_root):
                     js("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))")
                     until(lambda: js("!el('studio-stock-compare').hidden"))
                     assert js(
-                        "!el('studio-stock-compare').open&&el('studio-stock-compare-a-status').textContent==='Not played'"
+                        "!el('studio-stock-compare').open&&el('studio-stock-compare-a-status').textContent==='Not played'&&el('studio-stock-compare-level-toggle').getAttribute('aria-pressed')==='false'"
                     )
                     expand()
                     gesture("#studio-stock-compare-play-a")

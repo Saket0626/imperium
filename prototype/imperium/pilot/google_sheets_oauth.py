@@ -94,6 +94,13 @@ _PROFILES = MappingProxyType(
             "/tasks-reschedule/oauth/complete",
             b"Google Tasks reschedule consent returned. Review the exact owner and selected lists in VANCE. Google granted broader task access; VANCE admits only separately reviewed date corrections. No task has changed.",
         ),
+        "tasks-completion": _Profile(
+            "tasks-completion",
+            TASKS_CREATE_SCOPES,
+            "/tasks-completion/oauth/callback",
+            "/tasks-completion/oauth/complete",
+            b"Google Tasks completion consent returned. Review the exact owner and selected lists in VANCE. Google granted broader task access; VANCE admits only separately reviewed completions. No task has changed.",
+        ),
         "slides": _Profile(
             "slides",
             SLIDES_SCOPES,

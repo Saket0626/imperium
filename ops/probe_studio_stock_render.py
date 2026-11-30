@@ -46,7 +46,7 @@ def summarize(packets, start, end):
     }
 
 
-def run(chrome, output, stop):
+def run(chrome, output, stop, *, cached_replay=False):
     output.mkdir(parents=True, exist_ok=False)
     report = {
         "complete": False,
@@ -56,6 +56,7 @@ def run(chrome, output, stop):
         "raw_pcm_stored": False,
         "browser_muted": False,
         "process_scoped_levels_only": True,
+        "cached_replay": cached_replay,
         "rows": [],
         "native_close": {},
     }
@@ -91,7 +92,7 @@ def run(chrome, output, stop):
             )
             try:
                 with pocket.native("float32-default", stop, report["native_close"]) as port:
-                    renderer = MeasuredPocket(port, stock_bank=bank)
+                    renderer = MeasuredPocket(port, stock_bank=bank, cache_stock_previews=cached_replay)
                     with (
                         room(pilot, renderer) as lab,
                         patch(
@@ -122,7 +123,9 @@ def run(chrome, output, stop):
                         )
                         js("el('studio-stock-compare').open=true")
                         until(lambda: js("!el('studio-stock-compare-play-a').disabled"))
-                        baseline = validate_communication(store.account("owner")["preferences"]["communication"])
+                        baseline = validate_communication(
+                            store.account("owner")["preferences"]["communication"]
+                        )
                         worker = threading.Thread(
                             target=measure,
                             args=(root["pid"], ready, ended, capture),
@@ -146,7 +149,11 @@ def run(chrome, output, stop):
                         report["tone_control"] = summarize(capture["packets"], before, clock_ms())
                         if not report["tone_control"]["signal_packets"]:
                             raise RuntimeError("owned-process-tone-no-digital-signal")
-                        for lane, voice in (("a", "pocket-george"), ("b", "pocket-alba")):
+                        comparisons = [("a", "pocket-george", False), ("b", "pocket-alba", False)]
+                        if cached_replay:
+                            comparisons += [("a", "pocket-george", True), ("b", "pocket-alba", True)]
+                        originals = {}
+                        for lane, voice, replay in comparisons:
                             if stop.is_set():
                                 raise RuntimeError("probe-stopped")
                             if lane == "b":
@@ -154,6 +161,7 @@ def run(chrome, output, stop):
                                     "el('studio-stock-compare-candidate').value='pocket-alba';el('studio-stock-compare-candidate').dispatchEvent(new Event('change',{bubbles:true}))"
                                 )
                             before = clock_ms()
+                            prior_renders = len(renderer.rows)
                             rpc(
                                 "Runtime.evaluate",
                                 expression=f"el('studio-stock-compare-play-{lane}').click()",
@@ -167,7 +175,13 @@ def run(chrome, output, stop):
                                 seconds=25,
                             )
                             time.sleep(0.3)
-                            row = renderer.rows[-1]
+                            if replay:
+                                assert len(renderer.rows) == prior_renders
+                                row = originals[voice]
+                            else:
+                                assert len(renderer.rows) == prior_renders + 1
+                                row = renderer.rows[-1]
+                                originals[voice] = row
                             assert (
                                 row["complete"]
                                 and row["voice"] == voice
@@ -180,6 +194,7 @@ def run(chrome, output, stop):
                             report["rows"].append(
                                 {
                                     "voice": voice,
+                                    "replayed_without_new_native_synthesis": replay,
                                     "native_samples": row["samples"],
                                     "native_peak": row["peak"],
                                     "native_first_pcm_ms": row["first_pcm_ms"],
@@ -209,7 +224,7 @@ def run(chrome, output, stop):
         report["bank_closed"] = bank_port is not None and studio.socket_closed(bank_port)
         report["capture_closed"] = worker is not None and not worker.is_alive() and not capture.get("error")
         report["complete"] = (
-            len(report["rows"]) == 2
+            len(report["rows"]) == (4 if cached_replay else 2)
             and report["browser_closed"]
             and report["bank_closed"]
             and report["capture_closed"]
@@ -233,6 +248,7 @@ def run(chrome, output, stop):
 if __name__ == "__main__":
     p = ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--cached-replay", action="store_true")
     p.add_argument(
         "--chrome", type=Path, default=Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     )
@@ -248,4 +264,4 @@ if __name__ == "__main__":
         lifetime = WindowsLifetime()
         guards.callback(lifetime.close)
         with stop_event() as stop:
-            run(args.chrome, output, stop)
+            run(args.chrome, output, stop, cached_replay=args.cached_replay)

@@ -8526,7 +8526,7 @@ def main(argv=None):
         model=model,
         analysis_fixture=args.analysis_fixture,
         activity_factory=activity_model.stream if activity_model else None,
-        speech_renderer=PocketSpeech(args.local_speech_port, stock_bank=stock_bank)
+        speech_renderer=PocketSpeech(args.local_speech_port, stock_bank=stock_bank, cache_stock_previews=True)
         if args.local_speech_port
         else None,
         local_reviews=args.owner_local_review,

@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Jira Cloud
+
+31 independent read families / 53 read operations, 32 supported scoped directory surfaces including Google action family. [Jira Cloud](jira-exact-issue-metadata.md) fixture-verifies exact current site/account and admitted numeric issue metadata, temporary selected fields only. Site-restricted eligible app and actual owner authorization still required; no live account or search/write discovery claim.
+
 ### Newest scoped surface: HubSpot
 
 30 independent read families / 52 registered operations, 31 supported directory surfaces including Google action family. [HubSpot](hubspot-company-metadata.md) is independently scoped fixture-verified exact installation identity and selected company metadata (name/industry/timestamps), temporary literal display; no contact or recipient authority, writes, retention or live OAuth setup claim.

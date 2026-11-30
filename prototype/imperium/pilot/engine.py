@@ -91,6 +91,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "todoist.tasks.list",
         "figma.file.get",
         "hubspot.company.get",
+        "jira.issue.get",
         "zoom.meetings.list",
     }
 )
@@ -267,6 +268,9 @@ class Pilot:
         hubspot_manager=None,
         hubspot_connector=None,
         hubspot_capabilities=None,
+        jira_manager=None,
+        jira_connector=None,
+        jira_capabilities=None,
         zoom_manager=None,
         zoom_connector=None,
         zoom_capabilities=None,
@@ -360,6 +364,8 @@ class Pilot:
         self.figma_capabilities = dict(figma_capabilities or {})
         self.hubspot_manager, self.hubspot_connector = hubspot_manager, hubspot_connector
         self.hubspot_capabilities = dict(hubspot_capabilities or {})
+        self.jira_manager, self.jira_connector = jira_manager, jira_connector
+        self.jira_capabilities = dict(jira_capabilities or {})
         self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
         self.zoom_capabilities = dict(zoom_capabilities or {})
         self.owner_offline = owner_offline is True

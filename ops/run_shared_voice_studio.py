@@ -638,6 +638,9 @@ def owner_review_settings(args, state, *, inherited=None):
                         selected[provider][field] = config[provider][field]
                 elif provider in {"airtable", "todoist", "figma"}:
                     selected[provider]["expected_subject"] = config[provider]["expected_subject"]
+                elif provider == "jira":
+                    for field in ("expected_subject", "expected_cloud_id", "expected_site_url", "account_context"):
+                        selected[provider][field] = config[provider][field]
                 elif provider == "hubspot":
                     for field in ("expected_subject", "expected_portal_id", "expected_app_id", "client_id", "account_context"):
                         selected[provider][field] = config[provider][field]
@@ -703,7 +706,7 @@ def owner_review_settings(args, state, *, inherited=None):
                 "encryption_key_env": key_env,
             }
             keys[key_env] = key
-        for provider in ("todoist", "figma", "zoom", "hubspot"):
+        for provider in ("todoist", "figma", "zoom", "hubspot", "jira"):
             if provider not in selected:
                 continue
             from imperium.pilot.google_tasks_create_setup import _key_material

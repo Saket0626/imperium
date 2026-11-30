@@ -911,12 +911,18 @@ async function previewStockVoice(setup=false,comparison=null){
     if(!response.ok||response.headers.get('Content-Type')!=='audio/wav')throw new Error('preview');
     let content=await response.blob();
     if(stockPreview!==owned||!stockCanUse()||comparison&&!stockComparison?.valid(comparison))return;
+    let levelMatched=false;
+    if(comparison?.matchLevels&&window.VanceComparisonLevel){
+      let adjusted=null;try{adjusted=await window.VanceComparisonLevel.matchBlob(content);}catch{}
+      if(stockPreview!==owned||!stockCanUse()||!stockComparison?.valid(comparison))return;
+      if(adjusted?.matched===true&&adjusted.content instanceof Blob&&adjusted.content.type==='audio/wav'){content=adjusted.content;levelMatched=true;}
+    }
     if(!comparison&&mariusBalanceFor(voice.id)){content=await window.VanceBufferedStockGain.adjustBlob(content,voice.id);if(stockPreview!==owned||!stockCanUse()||!mariusBalanceFor(voice.id))return;}
     owned.url=URL.createObjectURL(content);owned.player=new Audio(owned.url);
     owned.player.onended=()=>finish((audition||comparison)&&!owned.started?'unavailable':'awaiting',(audition||comparison)&&!owned.started?'Preview unavailable. Saved voice unchanged.':`${voice.label} sample finished. Saved voice unchanged.`);
     owned.player.onerror=()=>finish('unavailable','Preview unavailable. Saved voice unchanged.');
     await owned.player.play();
-    if(stockPreview===owned){owned.started=true;if(statusId)el(statusId).textContent=`Playing ${voice.label}. Saved voice unchanged.`;if(comparison&&!stockComparison?.progress(comparison))stopStockPreview();}
+    if(stockPreview===owned){owned.started=true;if(statusId)el(statusId).textContent=`Playing ${voice.label}. Saved voice unchanged.`;if(comparison&&!stockComparison?.progress(comparison,levelMatched))stopStockPreview();}
   }catch{finish('unavailable','Preview unavailable. Saved voice unchanged.');}
   finally{if(stockPreview===owned&&!owned.player)stopStockPreview();}
 }
@@ -1563,7 +1569,7 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   if(value.operation==='confirm')window.VanceStudio?.clearTransientRead?.();
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
-const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read']);
+const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read','jira-read']);
 function readTargetBinding(){
   if(!studioReadConnectionControls||studioOwnerOffline||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};

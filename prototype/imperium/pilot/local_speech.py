@@ -34,7 +34,9 @@ class LocalSpeechError(RuntimeError):
 class PocketSpeech:
     """One bounded, non-generative-text request to a loopback speech renderer."""
 
-    def __init__(self, port: int, *, stock_bank: StockVoiceBank | None = None):
+    def __init__(
+        self, port: int, *, stock_bank: StockVoiceBank | None = None, cache_stock_previews: bool = False
+    ):
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError("invalid-local-speech-port")
         self.port = port
@@ -44,6 +46,11 @@ class PocketSpeech:
         self._stock_bank = stock_bank
         self._stock_voice = "pocket-george"
         self._selection_lock = threading.Lock()
+        # Only the fixed public comparison phrase, never conversation PCM.
+        # The renderer/asset-bank lifetime bounds these few in-memory clips.
+        self._cache_stock_previews = cache_stock_previews is True
+        self._preview_bytes: dict[str, bytes] = {}
+        self._preview_lock = threading.Lock()
 
     @property
     def stock_voices(self):
@@ -271,9 +278,44 @@ class PocketSpeech:
 
     def preview(self, voice_id: str, *, current) -> bytes:
         """Render a fixed reference without changing a saved voice or chat."""
-        return self._closed_wav(
+        if not current():
+            raise LocalSpeechError("stale-local-speech")
+        if voice_id not in self.stock_voices:
+            raise LocalSpeechError("stock-voice-unavailable")
+        if self._cache_stock_previews:
+            with self._preview_lock:
+                cached = self._preview_bytes.get(voice_id)
+            if cached is not None:
+                # Do not present a stored reference as evidence of a current
+                # running renderer when the owned local sidecar has failed.
+                self._preview_health(current)
+                return cached
+        audio = self._closed_wav(
             b"".join(self.stream(STOCK_PREVIEW_TEXT, current=current, _preview_voice=voice_id))
         )
+        if not current():
+            raise LocalSpeechError("stale-local-speech")
+        if self._cache_stock_previews and 44 < len(audio) <= 44 + SAMPLE_RATE * MAX_SECONDS * 2:
+            with self._preview_lock:
+                # Only publish completed current public reference bytes. The
+                # existing speech-slot gate serializes actual preview users.
+                if current() and voice_id in self.stock_voices:
+                    self._preview_bytes[voice_id] = audio
+        return audio
+
+    def _preview_health(self, current):
+        if not current():
+            raise LocalSpeechError("stale-local-speech")
+        try:
+            with closing(HTTPConnection("127.0.0.1", self.port, timeout=0.5)) as connection:
+                connection.request("GET", "/health")
+                with connection.getresponse() as response:
+                    if response.status != 200:
+                        raise LocalSpeechError("local-speech-unavailable")
+        except (OSError, HTTPException) as error:
+            raise LocalSpeechError("local-speech-unavailable") from error
+        if not current():
+            raise LocalSpeechError("stale-local-speech")
 
     @staticmethod
     def _closed_wav(pcm: bytes) -> bytes:

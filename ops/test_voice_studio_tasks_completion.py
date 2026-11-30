@@ -22,6 +22,11 @@ def run(chrome, output):
         "prototype/imperium/pilot/google_tasks_reschedule_journal.py",
         "prototype/imperium/pilot/google_tasks_reschedule_provider.py",
         "prototype/imperium/pilot/google_tasks_completion_provider.py",
+        "prototype/imperium/pilot/google_tasks_completion_connection.py",
+        "prototype/imperium/pilot/google_tasks_completion_setup.py",
+        "prototype/imperium/pilot/tasks_completion_admission.py",
+        "prototype/imperium/pilot/tasks_completion_receipt_erase.py",
+        "prototype/imperium/pilot/google_sheets_oauth.py",
         "prototype/imperium/pilot/store.py",
         "prototype/imperium/pilot/studio_state.py",
         "prototype/imperium/pilot/local_voice.py",
@@ -42,7 +47,7 @@ def run(chrome, output):
         "real_provider_calls": 0,
         "source_sha256": frozen,
         "stages": [],
-        "evidence": "actual owner Studio + disposable Google create/completion HTTP, not live",
+        "evidence": "actual owner Studio + protected independent completion admission + disposable Google create/completion HTTP, not live",
     }
 
     def mark(stage, **extra):
