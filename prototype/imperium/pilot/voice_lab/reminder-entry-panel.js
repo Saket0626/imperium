@@ -36,14 +36,20 @@
       if(!nonceValue(s.request)||checkTime({request:s.request,scope:s.scope,generation:s.generation,date,clock,choice})!==true){resetPreview(s);s.result.append(node('p','note','Time check is unavailable in the current session.'));return;}
       const request=s.request;timer=setTimer(()=>{if(s===active&&s.phase==='checking'&&s.request===request){if(!live(s)){retire();return;}resetPreview(s);s.result.append(node('p','note','Could not confirm the time. Check it again.'));}},8000);
     }
-    function open(zone,binding){
+    function open(zone,binding,prefill=null){
+      // The checklist handoff is an explicitly selected, editable *draft*, never
+      // a review or schedule. It cannot replace another in-progress reminder.
+      if(prefill!==null&&(active||!keys(prefill,'date,text')||!(prefill.date===null||validDate(prefill.date))||!validText(prefill.text)))return false;
       retire();if(!validZone(zone)||!binding||!Number.isSafeInteger(binding.scope)||binding.scope<0||!Number.isSafeInteger(binding.generation)||binding.generation<0)return false;
       const date=node('input'),clock=node('input'),text=node('textarea');date.type='date';clock.type='time';clock.step=60;text.maxLength=1200;text.rows=3;text.autocomplete='off';date.autocomplete=clock.autocomplete='off';
+      if(prefill!==null){date.value=prefill.date??'';text.value=prefill.text;}
       const result=node('div','reminder-entry-result'),s={zone,scope:binding.scope,generation:binding.generation,date,clock,text,result,phase:'entry',request:null,selected:null};active=s;root.hidden=false;
       const actions=node('div','controls');s.check=button('Check time','primary',()=>sendCheck(s));actions.append(s.check,button('Cancel','text-button',()=>retire()));
-      root.append(node('h3','','New local reminder'),node('p','task-meta','Saved time zone: '+zone),node('p','note','Choose a date and local time. The exact review below shows the time and offset. This is a local visual notice; quiet hours still apply. No text or call is scheduled.'),label('Date',date),label('Local time',clock),label('Reminder text',text),actions,result);
+      root.append(node('h3','','New local reminder'),node('p','task-meta','Saved time zone: '+zone),node('p','note','Choose a date and local time. The exact review below shows the time and offset. This is a local visual notice; quiet hours still apply. No text or call is scheduled.'));
+      if(prefill!==null)root.append(node('p','note','Draft copied from the selected displayed checklist item. Choose the time and check or edit the date and text. This is a separate reminder; changing or completing the checklist item later will not change or cancel it. Nothing scheduled.'));
+      root.append(label('Date',date),label('Local time',clock),label('Reminder text',text),actions,result);
       for(const input of [date,clock,text])input.addEventListener('input',()=>resetPreview(s));
-      if(!live(s)){retire();return false;}onState(true);date.focus();return true;
+      if(!live(s)){retire();return false;}onState(true);if(prefill!==null&&prefill.date!==null)clock.focus();else date.focus();return true;
     }
     function requestReview(s){
       if(!live(s)||s.phase!=='review'||!s.selected||s.date.value!==s.checkedDate||s.clock.value!==s.checkedClock||s.text.value!==s.checkedText){resetPreview(s);return;}

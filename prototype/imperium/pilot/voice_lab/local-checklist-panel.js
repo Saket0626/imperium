@@ -68,7 +68,7 @@
     return v.after.title===s.item.title&&v.after.due_date===s.item.due_date&&v.after.state===(s.operation==='complete'?'completed':'open')&&v.after.state!==s.item.state?v:null;
   }
   function resultView(v,s){if(keys(v,'status')&&['unavailable','changed','capacity'].includes(v.status))return v.status;if(!keys(v,'digest,id,status')||v.status!=={create:'created',replace:'replaced',complete:'completed',reopen:'reopened',delete:'deleted'}[s.operation]||!hex(v.id,32)||s.operation!=='create'&&v.id!==s.item?.id)return null;return s.operation==='delete'?v.digest===null?v.status:null:hex(v.digest,64)?v.status:null;}
-  function create({document:doc,root,request,binding,nonce,setTimer=setTimeout,clearTimer=clearTimeout}){
+  function create({document:doc,root,request,binding,nonce,openReminder=null,canOpenReminder=()=>true,setTimer=setTimeout,clearTimer=clearTimeout}){
     if(!root)return null;
     const node=(tag,id,cls,value)=>{const n=doc.createElement(tag);if(id)n.id=BASE+id;if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n;};
     const button=(id,label,cls,fn)=>{const n=node('button',id,cls,label);n.type='button';n.addEventListener('click',fn);return n;};
@@ -117,7 +117,18 @@
             const entry=node('li');entry.append(itemView(x));const actions=node('div','','controls'),op=x.state==='open'?'complete':'reopen';
             const exact=()=>stillCurrent()&&s.listVersion===rev&&s.page.items.includes(x);
             const selected=which=>{if(exact()){search.value='';s.item=x;preview(s,which,{id:x.id,digest:x.digest});}};
-            if(x.state==='open')actions.append(button('','Edit exact item','',()=>{if(exact()){search.value='';edit(s,x);}}));
+            if(x.state==='open'){
+              actions.append(button('','Edit exact item','',()=>{if(exact()){search.value='';edit(s,x);}}));
+              const source={scope:s.scope,generation:s.generation,timezone:page.timezone,title:x.title,due_date:x.due_date};
+              if(typeof openReminder==='function'&&canOpenReminder(source)===true)actions.append(button('','Prepare local reminder','',()=>{
+                if(!exact())return;
+                // The displayed snapshot is a literal draft source only. No checklist mutation,
+                // provider request, reminder time, action proposal or approval is implied.
+                const opened=canOpenReminder(source)===true&&openReminder(source);
+                if(opened===true)retire({message:'Opened a separate reminder draft from the selected displayed item. Nothing scheduled.'});
+                else status.textContent='Could not open a new reminder draft. Check for an existing reminder draft or reopen the checklist. Nothing scheduled.';
+              }));
+            }
             actions.append(button('',op==='complete'?'Review mark complete':'Review reopen','',()=>selected(op)),button('','Review delete','',()=>selected('delete')));entry.append(actions);items.append(entry);
           }
           section.append(heading,items);list.append(section);

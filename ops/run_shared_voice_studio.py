@@ -710,6 +710,14 @@ def voice_child_environment(args, base, review_environment):
     # Explicit public operator identifier only; never propagate it to the
     # model/speech children or Offline/private profile. The relay validates it.
     if getattr(args, "owner_local_review", False) and not getattr(args, "owner_offline", False):
+        # Existing public, pinned SDK wheels only; relay admission revalidates
+        # the lock and exact bytes. No new download or ambient SDK import.
+        learn_sdk = Path(
+            os.environ.get("VANCE_LEARN_PUBLIC_SDK_ROOT")
+            or ROOT / ".vance/microsoft-learn-mcp-20261201-pinned-query"
+        )
+        if (learn_sdk / "wheel-lock.json").is_file():
+            selected["VANCE_LEARN_PUBLIC_SDK_ROOT"] = str(learn_sdk.resolve())
         public_agent = os.environ.get("VANCE_WIKIPEDIA_PUBLIC_USER_AGENT")
         if public_agent:
             selected["VANCE_WIKIPEDIA_PUBLIC_USER_AGENT"] = public_agent

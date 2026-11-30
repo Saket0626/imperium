@@ -35,7 +35,7 @@
   let conversationActivityPanel=null;
   let recentDialoguePanel=null,dialogueErasurePanel=null,conversationFocusPanel=null,conversationLanesPanel=null,conversationLaneBadge=null,referenceShelfPanel=null,localChecklistPanel=null,localChecklistComposerText=null;
   let nwsPublicForecastPanel=null,nwsPublicForecastBinding=null;
-  let crossrefPublicDoiPanel=null,openLibraryPublicIsbnPanel=null,openLibraryPublicIsbnBinding=null,wikipediaPublicArticlePanel=null,publicResearchIntent=null,wikipediaPublicArticleBinding=null,wikipediaPublicArticleVisibility=null,wikipediaPublicArticleConfigured=null,crossrefPublicDoiBinding=null;
+  let crossrefPublicDoiPanel=null,openLibraryPublicIsbnPanel=null,openLibraryPublicIsbnBinding=null,learnPublicDocsPanel=null,learnPublicDocsBinding=null,wikipediaPublicArticlePanel=null,publicResearchIntent=null,wikipediaPublicArticleBinding=null,wikipediaPublicArticleVisibility=null,wikipediaPublicArticleConfigured=null,crossrefPublicDoiBinding=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
   let readTargetRequest=null, readTargetBinding=null, readTargetSelection=null, readTargetTimer=null;
   let leadQueueAvailable=false,leadQueueRequest=null,leadQueueBinding=null,leadQueueSelection=null,leadQueueTimer=null;
@@ -95,7 +95,7 @@
   function stage(index, focus=true) {
     if(index<0||index>=steps.length)return;
     conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();
-    clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearWikipediaPublicArticle();
+    clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearWikipediaPublicArticle();
     clearTasksCreateEntry();
     clearTasksCreateRecovery();
     clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
@@ -292,7 +292,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)actionReviewDeadline?.clear();else if(currentReview?.state==='proposed')renderReview();if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){dateCorrectionPanel?.clear();publicResearchIntent?.clear();conversationLaneBadge?.clear();clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearWikipediaPublicArticle();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncWikipediaPublicArticle();syncTasksCreateEntry();syncCalendarEntry();if(!document.hidden)scheduleRefresh();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){dateCorrectionPanel?.clear();publicResearchIntent?.clear();conversationLaneBadge?.clear();clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearWikipediaPublicArticle();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncLearnPublicDocs();syncWikipediaPublicArticle();syncTasksCreateEntry();syncCalendarEntry();if(!document.hidden)scheduleRefresh();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -1466,6 +1466,17 @@
     const zone=$('studio-zone').textContent,b=reminderEntryBinding();
     return b&&typeof zone==='string'&&/^[A-Za-z0-9_+/-]{1,128}$/.test(zone)&&zone!=='Unavailable'&&b.scope===reminderScope&&b.scope===latestScope&&Number.isSafeInteger(b.generation)&&b.generation>=0?{...b,zone}:null;
   }
+  function checklistReminderEligible(item){
+    const b=reminderEntryLive();
+    return !!b&&!!item&&b.scope===item.scope&&b.generation===item.generation&&b.zone===item.timezone;
+  }
+  function openChecklistReminder(item){
+    const b=reminderEntryLive();
+    if(!b||!checklistReminderEligible(item)||reminderEntryPanel.active())return false;
+    const opened=reminderEntryPanel.open(b.zone,b,{date:item.due_date,text:item.title});
+    if(opened)$('studio-reminder-entry-panel').scrollIntoView({block:'center',behavior:'auto'});
+    return opened;
+  }
   function clearReminderEntry(){reminderEntryPanel?.retire();reminderSeriesPanel?.clearReview();$('studio-reminder-new').setAttribute('aria-expanded','false');}
   function nwsPublicForecastLive(){return nwsPublicForecastPanel&&ready&&!ended&&!muted&&typeof nwsPublicForecastBinding==='function'&&!document.hidden&&!$('studio-room').hidden?nwsPublicForecastBinding():null;}
   function clearNwsPublicForecast(){nwsPublicForecastPanel?.retire();text('studio-nws-public-forecast-status','');}
@@ -1475,8 +1486,8 @@
   }
   button('studio-nws-public-forecast-open',()=>{
     if(!nwsPublicForecastLive())return;
-    if(nwsPublicForecastPanel.active())clearNwsPublicForecast();else{ clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearWikipediaPublicArticle();text('studio-nws-public-forecast-status','');nwsPublicForecastPanel.open(); }
-    syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncWikipediaPublicArticle();
+    if(nwsPublicForecastPanel.active())clearNwsPublicForecast();else{ clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearWikipediaPublicArticle();text('studio-nws-public-forecast-status','');nwsPublicForecastPanel.open(); }
+    syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncLearnPublicDocs();syncWikipediaPublicArticle();
   });
   function crossrefPublicDoiLive(){return crossrefPublicDoiPanel&&ready&&!ended&&!muted&&typeof crossrefPublicDoiBinding==='function'&&!document.hidden&&!$('studio-room').hidden?crossrefPublicDoiBinding():null;}
   function clearCrossrefPublicDoi(){crossrefPublicDoiPanel?.retire();text('studio-crossref-public-doi-status','');}
@@ -1486,8 +1497,8 @@
   }
   button('studio-crossref-public-doi-open',()=>{
     if(!crossrefPublicDoiLive())return;
-    if(crossrefPublicDoiPanel.active())clearCrossrefPublicDoi();else{clearNwsPublicForecast();clearOpenLibraryPublicIsbn();clearWikipediaPublicArticle();text('studio-crossref-public-doi-status','');crossrefPublicDoiPanel.open();}
-    syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncWikipediaPublicArticle();
+    if(crossrefPublicDoiPanel.active())clearCrossrefPublicDoi();else{clearNwsPublicForecast();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearWikipediaPublicArticle();text('studio-crossref-public-doi-status','');crossrefPublicDoiPanel.open();}
+    syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncLearnPublicDocs();syncWikipediaPublicArticle();
   });
   function openLibraryPublicIsbnLive(){return openLibraryPublicIsbnPanel&&ready&&!ended&&!muted&&typeof openLibraryPublicIsbnBinding==='function'&&!document.hidden&&!$('studio-room').hidden?openLibraryPublicIsbnBinding():null;}
   function clearOpenLibraryPublicIsbn(){openLibraryPublicIsbnPanel?.retire();text('studio-openlibrary-public-isbn-status','');}
@@ -1498,13 +1509,25 @@
   }
   button('studio-openlibrary-public-isbn-open',()=>{
     if(!openLibraryPublicIsbnLive())return;
-    if(openLibraryPublicIsbnPanel.active())clearOpenLibraryPublicIsbn();else{clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();text('studio-openlibrary-public-isbn-status','');openLibraryPublicIsbnPanel.open();}
+    if(openLibraryPublicIsbnPanel.active())clearOpenLibraryPublicIsbn();else{clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();clearLearnPublicDocs();text('studio-openlibrary-public-isbn-status','');openLibraryPublicIsbnPanel.open();}
     syncOpenLibraryPublicIsbn();
+  });
+  function learnPublicDocsLive(){return learnPublicDocsPanel&&ready&&!ended&&!muted&&typeof learnPublicDocsBinding==='function'&&!document.hidden&&!$('studio-room').hidden?learnPublicDocsBinding():null;}
+  function clearLearnPublicDocs(){learnPublicDocsPanel?.retire();if($('studio-learn-public-docs-status'))text('studio-learn-public-docs-status','');}
+  function syncLearnPublicDocs(){
+    const section=$('studio-learn-public-docs'),btn=$('studio-learn-public-docs-open');if(!section||!btn)return;
+    const b=learnPublicDocsLive();section.hidden=!b;btn.disabled=!b;
+    if(!b&&learnPublicDocsPanel?.active())clearLearnPublicDocs();else learnPublicDocsPanel?.sync();
+  }
+  button('studio-learn-public-docs-open',()=>{
+    if(!learnPublicDocsLive())return;
+    if(learnPublicDocsPanel.active())clearLearnPublicDocs();else{clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();clearOpenLibraryPublicIsbn();text('studio-learn-public-docs-status','');learnPublicDocsPanel.open();}
+    syncLearnPublicDocs();
   });
   function wikipediaPublicArticleLive(){return wikipediaPublicArticlePanel&&ready&&!ended&&!muted&&typeof wikipediaPublicArticleBinding==='function'&&!document.hidden&&!$('studio-room').hidden?wikipediaPublicArticleBinding():null;}
   function clearWikipediaPublicArticle(){wikipediaPublicArticlePanel?.retire();text('studio-wikipedia-public-article-status','');}
   function syncWikipediaPublicArticle(){const visible=ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&wikipediaPublicArticleVisibility?.()===true;const b=wikipediaPublicArticleLive();$('studio-wikipedia-public-article').hidden=!visible;$('studio-wikipedia-public-article-open').disabled=!b;$('studio-wikipedia-public-article-availability').hidden=!visible||wikipediaPublicArticleConfigured?.()===true;if(!b&&wikipediaPublicArticlePanel?.active())clearWikipediaPublicArticle();else wikipediaPublicArticlePanel?.sync();}
-  button('studio-wikipedia-public-article-open',()=>{if(!wikipediaPublicArticleLive())return;if(wikipediaPublicArticlePanel.active())clearWikipediaPublicArticle();else{clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearNwsPublicForecast();text('studio-wikipedia-public-article-status','');wikipediaPublicArticlePanel.open();}syncWikipediaPublicArticle();});
+  button('studio-wikipedia-public-article-open',()=>{if(!wikipediaPublicArticleLive())return;if(wikipediaPublicArticlePanel.active())clearWikipediaPublicArticle();else{clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearNwsPublicForecast();text('studio-wikipedia-public-article-status','');wikipediaPublicArticlePanel.open();}syncWikipediaPublicArticle();});
   function checklistComposerNotice(message='',original=null){
     localChecklistComposerText=original;
     const line=$('studio-local-checklist-composer-status');line.textContent=message;line.hidden=!message;
@@ -1536,15 +1559,16 @@
     const selected={
       'crossref-doi':{panel:crossrefPublicDoiPanel,binding:crossrefPublicDoiLive,section:'studio-crossref-public-doi'},
       'openlibrary-isbn':{panel:openLibraryPublicIsbnPanel,binding:openLibraryPublicIsbnLive,section:'studio-openlibrary-public-isbn'},
+      'learn-docs':{panel:learnPublicDocsPanel,binding:learnPublicDocsLive,section:'studio-learn-public-docs'},
       'wikipedia-article':{panel:wikipediaPublicArticlePanel,binding:wikipediaPublicArticleLive,section:'studio-wikipedia-public-article'},
       'nws-forecast':{panel:nwsPublicForecastPanel,binding:nwsPublicForecastLive,section:'studio-nws-public-forecast'}
     }[details?.kind];
     const b=selected?.binding();if(!b||!selected.panel||b.scope!==details.scope||b.generation!==details.generation)return false;
     // Only fill the already-reviewed public panel entry. Review and explicit
     // public-target consent remain separate owner clicks.
-    clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearWikipediaPublicArticle();
+    clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearWikipediaPublicArticle();
     const opened=selected.panel.open(details.args)===true;
-    if(opened){$(selected.section).scrollIntoView({block:'center',behavior:'auto'});syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncWikipediaPublicArticle();}
+    if(opened){$(selected.section).scrollIntoView({block:'center',behavior:'auto'});syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncLearnPublicDocs();syncWikipediaPublicArticle();}
     return opened;
   }
   function syncReminderEntry(){
@@ -2881,7 +2905,7 @@
     syncWorkspaceNavigation();syncLeadQueueControls();syncBriefingControls();
     syncReminderEntry();reminderSeriesPanel?.sync();
     conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();
-    syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncWikipediaPublicArticle();publicResearchIntent?.sync();
+    syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncLearnPublicDocs();syncWikipediaPublicArticle();publicResearchIntent?.sync();
     syncTasksCreateEntry();
     syncTodoCreateEntry();
     syncTasksCreateRecovery();
@@ -2963,7 +2987,7 @@
     setConversationFocus(send,binding,onStarted){conversationFocusPanel=window.VanceConversationFocus?.create({document,root:$('studio-conversation-focus'),send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,onStarted:review=>{conversationLaneBadge?.invalidate();scheduleRefresh();conversationLanesPanel?.clear();recentDialoguePanel?.clear();conversationActivityPanel?.clear();dialogueErasurePanel?.clear();return onStarted(review);}})||null;conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     setReferenceShelf(request,binding){referenceShelfPanel=window.VanceReferenceShelf?.create({document,root:$('studio-reference-shelf'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     clearReferenceShelf(){referenceShelfPanel?.clear();localChecklistPanel?.clear();},
-    setLocalChecklist(request,binding){localChecklistPanel=window.VanceLocalChecklist?.create({document,root:$('studio-local-checklist'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;localChecklistPanel?.sync();},
+    setLocalChecklist(request,binding){localChecklistPanel=window.VanceLocalChecklist?.create({document,root:$('studio-local-checklist'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,openReminder:openChecklistReminder,canOpenReminder:checklistReminderEligible})||null;localChecklistPanel?.sync();},
     clearLocalChecklist(){localChecklistPanel?.clear();checklistComposerNotice();},
     prepareLocalChecklistComposer,
     syncLocalChecklistComposer,
@@ -2971,11 +2995,11 @@
     setNwsPublicForecast(send,binding){
       nwsPublicForecastPanel?.retire();nwsPublicForecastBinding=binding;
       nwsPublicForecastPanel=window.VanceNwsPublicForecastPanel?.create({document,send,binding:nwsPublicForecastLive,nonce:connectionNonce,notice:value=>text('studio-nws-public-forecast-status',value),onState:open=>$('studio-nws-public-forecast-open').setAttribute('aria-expanded',String(open))})||null;
-      syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncWikipediaPublicArticle();
+      syncNwsPublicForecast();syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncLearnPublicDocs();syncWikipediaPublicArticle();
     },
     clearNwsPublicForecast,
     setPublicResearchIntent(request,binding){publicResearchIntent=window.VancePublicResearchIntent?.create({document,root:$('studio-public-research-suggestion'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,getComposer:()=>$('text').value,onOpen:openPublicResearchReview,consumeComposer:original=>{const input=$('text');if(input.value!==original)return false;input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));return true;}})||null;publicResearchIntent?.sync();},
-    preparePublicResearch(text){if(!window.VancePublicResearchIntent?.recognize(text))return false;clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearWikipediaPublicArticle();return publicResearchIntent?.prepare(text)===true;},
+    preparePublicResearch(text){if(!window.VancePublicResearchIntent?.recognize(text))return false;clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearWikipediaPublicArticle();return publicResearchIntent?.prepare(text)===true;},
     clearPublicResearchIntent(){publicResearchIntent?.clear();},
     syncPublicResearchIntent(){publicResearchIntent?.sync();},
     setWikipediaPublicArticle(send,binding,visibility,configured){wikipediaPublicArticleBinding=binding;wikipediaPublicArticleVisibility=visibility;wikipediaPublicArticleConfigured=configured;wikipediaPublicArticlePanel=window.VanceWikipediaPublicArticlePanel?.create({document,send,binding:wikipediaPublicArticleLive,nonce:connectionNonce,notice:value=>text('studio-wikipedia-public-article-status',value),onState:open=>$('studio-wikipedia-public-article-open').setAttribute('aria-expanded',String(open))})||null;syncWikipediaPublicArticle();},
@@ -2983,11 +3007,13 @@
     setCrossrefPublicDoi(send,binding){
       crossrefPublicDoiPanel?.retire();crossrefPublicDoiBinding=binding;
       crossrefPublicDoiPanel=window.VanceCrossrefPublicDoiPanel?.create({document,send,binding:crossrefPublicDoiLive,nonce:connectionNonce,notice:value=>text('studio-crossref-public-doi-status',value),onState:open=>$('studio-crossref-public-doi-open').setAttribute('aria-expanded',String(open))})||null;
-      syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncWikipediaPublicArticle();
+      syncCrossrefPublicDoi();syncOpenLibraryPublicIsbn();syncLearnPublicDocs();syncWikipediaPublicArticle();
     },
     clearCrossrefPublicDoi,
     setOpenLibraryPublicIsbn(send,binding){openLibraryPublicIsbnPanel?.retire();openLibraryPublicIsbnBinding=binding;openLibraryPublicIsbnPanel=window.VanceOpenLibraryPublicIsbnPanel?.create({document,send,binding:openLibraryPublicIsbnLive,nonce:connectionNonce,notice:value=>text('studio-openlibrary-public-isbn-status',value),onState:open=>$('studio-openlibrary-public-isbn-open').setAttribute('aria-expanded',String(open))})||null;syncOpenLibraryPublicIsbn();},
     clearOpenLibraryPublicIsbn,
+    setLearnPublicDocs(send,binding){learnPublicDocsPanel?.retire();learnPublicDocsBinding=binding;learnPublicDocsPanel=window.VanceLearnPublicDocsPanel?.create({document,send,binding:learnPublicDocsLive,nonce:connectionNonce,notice:value=>text('studio-learn-public-docs-status',value),onState:open=>$('studio-learn-public-docs-open').setAttribute('aria-expanded',String(open))})||null;syncLearnPublicDocs();},
+    clearLearnPublicDocs,
     setMemoryMutation(callback){memoryWrite=callback;renderMemoryControls();},
     setConnectionRequest(callback){connectionRequest=callback;renderConnectionControls();},
     setReadTargets(request,binding){readTargetRequest=request;readTargetBinding=binding;renderConnectionControls();},
@@ -3040,7 +3066,7 @@
         }
         retireStarters();
         conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();
-        clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearWikipediaPublicArticle();publicResearchIntent?.clear();
+        clearNwsPublicForecast();clearCrossrefPublicDoi();clearOpenLibraryPublicIsbn();clearLearnPublicDocs();clearWikipediaPublicArticle();publicResearchIntent?.clear();
         clearTasksCreateEntry();
         dateCorrectionPanel?.clear();
         clearTasksCreateRecovery();
@@ -3075,6 +3101,7 @@
       else if(value.type==='nws-public-forecast-preview'||value.type==='nws-public-forecast-result'){nwsPublicForecastPanel?.receive(value);}
       else if(value.type==='crossref-public-doi-preview'||value.type==='crossref-public-doi-result'){crossrefPublicDoiPanel?.receive(value);}
       else if(value.type==='openlibrary-public-isbn-preview'||value.type==='openlibrary-public-isbn-result'){openLibraryPublicIsbnPanel?.receive(value);}
+      else if(value.type==='learn-public-docs-preview'||value.type==='learn-public-docs-result'){learnPublicDocsPanel?.receive(value);}
       else if(value.type==='wikipedia-public-article-preview'||value.type==='wikipedia-public-article-result'){wikipediaPublicArticlePanel?.receive(value);}
       else if(value.type==='studio-public-research-prepared'){publicResearchIntent?.receive(value);}
       else if(value.type==='studio-memory-result'){memoryResult(value);}

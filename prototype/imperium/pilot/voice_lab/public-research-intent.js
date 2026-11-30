@@ -4,22 +4,23 @@
   const VERSION='studio-public-research-suggestion-v1',BASE='studio-public-research-';
   const DOI='(?:please )?(?:read|show|check|look up) (?:the )?(?:crossref metadata for doi|public doi metadata for)';
   const ISBN='(?:please )?(?:read|show|check|look up) (?:the )?(?:open library metadata for isbn|public isbn metadata for)';
+  const LEARN='(?:please )?(?:search|find) Microsoft Learn public docs for';
   const WIKI='(?:please )?(?:read|show|check|look up) (?:the )?(?:english wikipedia introduction for title|public wikipedia introduction for)';
   const NWS='(?:read|check|show) +(?:the +)?nws +forecast +for +public +coordinates';
-  const P={ 'crossref-doi':new RegExp('^'+DOI+'(?: |$)','i'),'openlibrary-isbn':new RegExp('^'+ISBN+'(?: |$)','i'),'wikipedia-article':new RegExp('^'+WIKI+'(?: |$)','i'),'nws-forecast':new RegExp('^'+NWS+'(?: |$)','i')};
-  const doiLiteral=new RegExp('^'+DOI+' "([^"\\r\\n]+)"\\.?$','i'),isbnLiteral=new RegExp('^'+ISBN+' "([^"\\r\\n]+)"\\.?$','i'),wikiLiteral=new RegExp('^'+WIKI+' "([^"\\r\\n]+)"\\.?$','i');
+  const P={ 'crossref-doi':new RegExp('^'+DOI+'(?: |$)','i'),'openlibrary-isbn':new RegExp('^'+ISBN+'(?: |$)','i'),'learn-docs':new RegExp('^'+LEARN+'(?: |$)','i'),'wikipedia-article':new RegExp('^'+WIKI+'(?: |$)','i'),'nws-forecast':new RegExp('^'+NWS+'(?: |$)','i')};
+  const doiLiteral=new RegExp('^'+DOI+' "([^"\\r\\n]+)"\\.?$','i'),isbnLiteral=new RegExp('^'+ISBN+' "([^"\\r\\n]+)"\\.?$','i'),learnLiteral=new RegExp('^'+LEARN+' "([^"\\r\\n]+)"\\.?$','i'),wikiLiteral=new RegExp('^'+WIKI+' "([^"\\r\\n]+)"\\.?$','i');
   const point='-?(?:0|[1-9][0-9]{0,2})(?:\\.[0-9]{1,4})?',nwsLiteral=new RegExp('^'+NWS+' +('+point+') *, *('+point+') +for +([1-4]) +periods?\\.?$','i');
-  const labels={'crossref-doi':'DOI metadata','openlibrary-isbn':'Open Library ISBN metadata','wikipedia-article':'Wikipedia introduction','nws-forecast':'Public forecast'};
-  const examples={'openlibrary-isbn':'Read Open Library metadata for ISBN "9780140328721"','crossref-doi':'Read Crossref metadata for DOI "10.5555/example"','wikipedia-article':'Read English Wikipedia introduction for title "Ada Lovelace"','nws-forecast':'Read NWS forecast for public coordinates 39.7456, -97.0892 for 2 periods'};
+  const labels={'crossref-doi':'DOI metadata','openlibrary-isbn':'Open Library ISBN metadata','learn-docs':'Microsoft Learn public docs','wikipedia-article':'Wikipedia introduction','nws-forecast':'Public forecast'};
+  const examples={'openlibrary-isbn':'Read Open Library metadata for ISBN "9780140328721"','learn-docs':'Search Microsoft Learn public docs for "How does .NET garbage collection work?"','crossref-doi':'Read Crossref metadata for DOI "10.5555/example"','wikipedia-article':'Read English Wikipedia introduction for title "Ada Lovelace"','nws-forecast':'Read NWS forecast for public coordinates 39.7456, -97.0892 for 2 periods'};
   const whole=v=>Number.isSafeInteger(v)&&v>=0,hex=(v,n)=>typeof v==='string'&&v.length===n&&!/[^a-f0-9]/.test(v);
   const keys=(v,s)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===s;
   const strip=t=>t.replace(/^ +| +$/g,'');
   function bytes(v){if(typeof v!=='string')return Infinity;let n=0;for(const c of v){const p=c.codePointAt(0);if(p>=0xd800&&p<=0xdfff)return Infinity;n+=p<128?1:p<2048?2:p<65536?3:4;}return n;}
   function recognize(text){if(typeof text!=='string')return null;const t=strip(text);return Object.keys(P).find(k=>P[k].test(t))||null;}
-  function standardValidators(){return {'crossref-doi':window.VanceCrossrefPublicDoiPanel?.argumentsFor,'openlibrary-isbn':window.VanceOpenLibraryPublicIsbnPanel?.argumentsFor,'wikipedia-article':window.VanceWikipediaPublicArticlePanel?.argumentsFor,'nws-forecast':window.VanceNwsPublicForecastPanel?.argumentsFor};}
+  function standardValidators(){return {'crossref-doi':window.VanceCrossrefPublicDoiPanel?.argumentsFor,'openlibrary-isbn':window.VanceOpenLibraryPublicIsbnPanel?.argumentsFor,'learn-docs':window.VanceLearnPublicDocsPanel?.argumentsFor,'wikipedia-article':window.VanceWikipediaPublicArticlePanel?.argumentsFor,'nws-forecast':window.VanceNwsPublicForecastPanel?.argumentsFor};}
   function argsFor(text,kind,validators=standardValidators()){
     if(recognize(text)!==kind||bytes(text)>1024||/[\u0000-\u001f\u007f-\u009f]/u.test(text)||typeof validators[kind]!=='function')return null;
-    const t=strip(text),match=(kind==='crossref-doi'?doiLiteral:kind==='openlibrary-isbn'?isbnLiteral:kind==='wikipedia-article'?wikiLiteral:nwsLiteral).exec(t);if(!match||match[0]!==t)return null;
+    const t=strip(text),match=(kind==='crossref-doi'?doiLiteral:kind==='openlibrary-isbn'?isbnLiteral:kind==='learn-docs'?learnLiteral:kind==='wikipedia-article'?wikiLiteral:nwsLiteral).exec(t);if(!match||match[0]!==t)return null;
     try{return kind==='nws-forecast'?validators[kind](match[1],match[2],Number(match[3])):validators[kind](match[1]);}catch{return null;}
   }
   function equal(a,b){return !!a&&!!b&&typeof a==='object'&&typeof b==='object'&&!Array.isArray(a)&&!Array.isArray(b)&&Object.keys(a).sort().join(',')===Object.keys(b).sort().join(',')&&Object.keys(a).every(k=>a[k]===b[k]);}
@@ -36,7 +37,7 @@
     function clear(){const old=active;active=null;terminalText=null;sequence++;stop();root.replaceChildren();root.hidden=true;if(old){old.text='';old.suggestion=null;}}
     function status(message,text=null,kind=null){clear();if(doc.hidden||doc.visibilityState==='hidden')return;terminalText=text;const p=node('p','status','note',message);p.setAttribute('role','status');const controls=node('div','','controls');controls.append(button('cancel','Close','',clear));root.replaceChildren(node('h3','','','Public research review'),p);if(kind)root.append(node('p','','task-meta','Use an exact, separate request: '+examples[kind]));root.append(controls);root.hidden=false;}
     function sync(){if(doc.hidden||doc.visibilityState==='hidden'){clear();return;}if(active&&!live(active))clear();else if(terminalText!==null&&getComposer()!==terminalText)clear();}
-    function target(v){if(v.kind==='crossref-doi')return 'Public DOI: '+v.args.doi;if(v.kind==='openlibrary-isbn')return 'Public ISBN: '+v.args.isbn;if(v.kind==='wikipedia-article')return 'Exact English Wikipedia title: '+v.args.title;return `Public coordinates: ${v.args.latitude}, ${v.args.longitude} · ${v.args.periods} ${v.args.periods===1?'period':'periods'}`;}
+    function target(v){if(v.kind==='crossref-doi')return 'Public DOI: '+v.args.doi;if(v.kind==='openlibrary-isbn')return 'Public ISBN: '+v.args.isbn;if(v.kind==='learn-docs')return 'Public Microsoft Learn question: '+v.args.query;if(v.kind==='wikipedia-article')return 'Exact English Wikipedia title: '+v.args.title;return `Public coordinates: ${v.args.latitude}, ${v.args.longitude} · ${v.args.periods} ${v.args.periods===1?'period':'periods'}`;}
     function prepare(text){
       const kind=recognize(text);if(!kind)return false;
       // This hook is called only on an explicit owner composer submission.

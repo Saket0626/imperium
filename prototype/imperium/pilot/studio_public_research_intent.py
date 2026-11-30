@@ -10,26 +10,31 @@ from . import crossref_public_plan as crossref, wikipedia_public_plan as wikiped
 from .crossref_public_provider import DOI_GET
 from . import openlibrary_public_plan as openlibrary
 from .openlibrary_public_provider import ISBN_GET
+from . import learn_public_plan as learn
+from .learn_public_provider import SEARCH
 from .wikipedia_public_provider import ARTICLE_GET
 from .nws_public_provider import FORECAST_GET
 
 VERSION = "studio-public-research-suggestion-v1"
-KINDS = ("crossref-doi", "openlibrary-isbn", "wikipedia-article", "nws-forecast")
+KINDS = ("crossref-doi", "openlibrary-isbn", "learn-docs", "wikipedia-article", "nws-forecast")
 MAX_TEXT_BYTES = 1024
 _DOI_PREFIX = (
     r"(?:please )?(?:read|show|check|look up) (?:the )?(?:crossref metadata for doi|public doi metadata for)"
 )
 _ISBN_PREFIX = r"(?:please )?(?:read|show|check|look up) (?:the )?(?:open library metadata for isbn|public isbn metadata for)"
+_LEARN_PREFIX = r"(?:please )?(?:search|find) Microsoft Learn public docs for"
 _WIKI_PREFIX = r"(?:please )?(?:read|show|check|look up) (?:the )?(?:english wikipedia introduction for title|public wikipedia introduction for)"
 _NWS_PREFIX = r"(?:read|check|show) +(?:the +)?nws +forecast +for +public +coordinates"
 _PREFIXES = {
     "crossref-doi": re.compile(_DOI_PREFIX + r"(?: |\Z)", re.IGNORECASE | re.ASCII),
     "openlibrary-isbn": re.compile(_ISBN_PREFIX + r"(?: |\Z)", re.IGNORECASE | re.ASCII),
+    "learn-docs": re.compile(_LEARN_PREFIX + r"(?: |\Z)", re.IGNORECASE | re.ASCII),
     "wikipedia-article": re.compile(_WIKI_PREFIX + r"(?: |\Z)", re.IGNORECASE | re.ASCII),
     "nws-forecast": re.compile(_NWS_PREFIX + r"(?: |\Z)", re.IGNORECASE | re.ASCII),
 }
 _DOI_LITERAL = re.compile(_DOI_PREFIX + r' "([^"\r\n]+)"\.?\Z', re.IGNORECASE | re.ASCII)
 _ISBN_LITERAL = re.compile(_ISBN_PREFIX + r' "([^"\r\n]+)"\.?\Z', re.IGNORECASE | re.ASCII)
+_LEARN_LITERAL = re.compile(_LEARN_PREFIX + r' "([^"\r\n]+)"\.?\Z', re.IGNORECASE | re.ASCII)
 _WIKI_LITERAL = re.compile(_WIKI_PREFIX + r' "([^"\r\n]+)"\.?\Z', re.IGNORECASE | re.ASCII)
 
 
@@ -67,6 +72,13 @@ def arguments(text, kind):
         match = _ISBN_LITERAL.fullmatch(literal)
         return (
             openlibrary.exact_arguments(f'Read Open Library metadata for ISBN "{match[1]}"', ISBN_GET)
+            if match
+            else None
+        )
+    if kind == "learn-docs":
+        match = _LEARN_LITERAL.fullmatch(literal)
+        return (
+            learn.exact_arguments(f'Search Microsoft Learn public docs for "{match[1]}"', SEARCH)
             if match
             else None
         )

@@ -45,6 +45,7 @@ from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapsh
 from .studio_nws_public import PublicForecastPanel
 from .studio_crossref_public import PublicDoiPanel
 from .studio_openlibrary_public import PublicIsbnPanel
+from .studio_learn_public import PublicLearnPanel
 from .studio_wikipedia_public import PublicArticlePanel
 from .studio_local_checklist import CHECKLIST_HISTORY_REFERENCE as _CHECKLIST_HISTORY_MARKER
 from .studio_listen_control import parse as parse_studio_listen_control
@@ -1832,6 +1833,7 @@ class BrowserVoiceLab:
         nws_public_user_agent="VANCE-Pilot/1.0",
         crossref_public_user_agent="VANCE-Pilot/1.0",
         openlibrary_public_user_agent="VANCE-Pilot/1.0",
+        learn_public_sdk_root=None,
         wikipedia_public_user_agent=None,
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
@@ -1922,6 +1924,20 @@ class BrowserVoiceLab:
 
             self.openlibrary_public_user_agent = validate_isbn_agent(openlibrary_public_user_agent)
             self.openlibrary_public_rate_gate = PROCESS_RATE_GATE
+        self.learn_public_sdk_root = None
+        self.learn_public_rate_gate = None
+        if (
+            local_reviews
+            and not getattr(pilot, "owner_offline", False)
+            and pilot.store.account(account_id)["sms_provider"] != "local"
+            and learn_public_sdk_root is not None
+        ):
+            from .learn_public_provider import sdk_available
+            from .studio_learn_public import PROCESS_RATE_GATE as LEARN_RATE_GATE
+
+            if sdk_available(learn_public_sdk_root):
+                self.learn_public_sdk_root = Path(learn_public_sdk_root).resolve()
+                self.learn_public_rate_gate = LEARN_RATE_GATE
         self.wikipedia_public_user_agent = None
         self.wikipedia_public_rate_gate = None
         if (
@@ -2419,6 +2435,7 @@ class BrowserVoiceLab:
                 "crossref-public-doi-panel.js",
                 "text/javascript; charset=utf-8",
             ),
+            "/learn-public-docs-panel.js": ("learn-public-docs-panel.js", "text/javascript; charset=utf-8"),
             "/openlibrary-public-isbn-panel.js": (
                 "openlibrary-public-isbn-panel.js",
                 "text/javascript; charset=utf-8",
@@ -2506,6 +2523,7 @@ class BrowserVoiceLab:
         public_forecast: PublicForecastPanel | None = None
         public_doi: PublicDoiPanel | None = None
         public_isbn: PublicIsbnPanel | None = None
+        public_learn: PublicLearnPanel | None = None
         public_article: PublicArticlePanel | None = None
         word_game = None
         next_word_game_poll = 0.0
@@ -2591,6 +2609,8 @@ class BrowserVoiceLab:
                 public_article.retire()
             if public_isbn is not None:
                 public_isbn.retire()
+            if public_learn is not None:
+                public_learn.retire()
 
         def retire_lead_review():
             nonlocal lead_review
@@ -3003,6 +3023,56 @@ class BrowserVoiceLab:
                                     return
                                 db.execute(
                                     "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'public-isbn-verified',?,?)",
+                                    (
+                                        session.account_id,
+                                        json.dumps(audit, ensure_ascii=True),
+                                        session.store.clock(),
+                                    ),
+                                )
+                    except (sqlite3.Error, ProviderError, ValueError, TypeError, KeyError, OverflowError):
+                        frame.update(status="unavailable", view=None, display_ms=0)
+                if panel.current(review):
+                    try:
+                        send(frame)
+                    except ConnectionClosed:
+                        pass
+
+        def publish_public_learn(panel: PublicLearnPanel, review, frame, audit):
+            # Same narrow normal-owner gate as the public forecast, but an
+            # independent source and rate gate. Never persist the public question or source metadata.
+            with work_lock:
+                if panel is not public_learn or not panel.current(review) or session is None:
+                    return
+                if audit is not None:
+                    try:
+                        from datetime import datetime
+                        from .transient_read import audit_receipt_matches
+
+                        if not audit_receipt_matches(
+                            audit, "microsoft-learn-public", "microsoft.learn.docs.search"
+                        ):
+                            return
+                        expiry = datetime.fromisoformat(frame["view"]["display_until"]).timestamp()
+                        remaining = min(frame["display_ms"], int((expiry - time.time()) * 1000))
+                        if remaining < 1:
+                            frame.update(status="unavailable", view=None, display_ms=0)
+                        else:
+                            frame["display_ms"] = remaining
+                            with session.lock, session.store.db() as db:
+                                db.execute("BEGIN IMMEDIATE")
+                                company = db.execute(
+                                    "SELECT generation,enabled,muted FROM company_state WHERE account_id=?",
+                                    (session.account_id,),
+                                ).fetchone()
+                                if (
+                                    session._active_session(db) is None
+                                    or session.generation != review.generation
+                                    or (company["generation"] if company else 0) != review.scope
+                                    or (company and (company["enabled"] or company["muted"]))
+                                ):
+                                    return
+                                db.execute(
+                                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'public-learn-verified',?,?)",
                                     (
                                         session.account_id,
                                         json.dumps(audit, ensure_ascii=True),
@@ -3985,6 +4055,18 @@ class BrowserVoiceLab:
             if (
                 session.local_review_enabled
                 and not session.owner_offline
+                and self.learn_public_sdk_root is not None
+            ):
+                public_learn = PublicLearnPanel(
+                    session.id,
+                    self.learn_public_sdk_root,
+                    self.learn_public_rate_gate,
+                    current_public_forecast,
+                    publish_public_learn,
+                )
+            if (
+                session.local_review_enabled
+                and not session.owner_offline
                 and self.wikipedia_public_user_agent is not None
             ):
                 public_article = PublicArticlePanel(
@@ -4246,6 +4328,7 @@ class BrowserVoiceLab:
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_crossref_public_doi": public_doi is not None,
                             "studio_openlibrary_public_isbn": public_isbn is not None,
+                            "studio_learn_public_docs": public_learn is not None,
                             "studio_wikipedia_public_article": public_article is not None,
                             "studio_public_research_intent": not session.crew_profile,
                             "studio_word_game": session.studio_word_game_enabled,
@@ -4592,6 +4675,7 @@ class BrowserVoiceLab:
                             available={
                                 "crossref-doi": bool(admitted and public_doi is not None),
                                 "openlibrary-isbn": bool(admitted and public_isbn is not None),
+                                "learn-docs": bool(admitted and public_learn is not None),
                                 "wikipedia-article": bool(admitted and public_article is not None),
                                 "nws-forecast": bool(admitted and public_forecast is not None),
                             },
@@ -4622,6 +4706,14 @@ class BrowserVoiceLab:
                 }:
                     with work_lock:
                         public_isbn.retire()
+                if public_learn is not None and kind not in {
+                    "studio-state",
+                    "learn-public-docs-preview",
+                    "learn-public-docs-confirm",
+                    "learn-public-docs-retire",
+                }:
+                    with work_lock:
+                        public_learn.retire()
                 if type(kind) is str and kind.startswith("nws-public-forecast-"):
                     if public_forecast is not None:
                         from .studio_nws_public import PREVIEW, CONFIRM, RETIRE
@@ -4693,6 +4785,29 @@ class BrowserVoiceLab:
                                 response = public_isbn.confirm(value)
                             elif kind == RETIRE:
                                 public_isbn.retire(value)
+                            if response is not None:
+                                send(response)
+                    continue
+                if type(kind) is str and kind.startswith("learn-public-docs-"):
+                    if public_learn is not None:
+                        from .studio_learn_public import PREVIEW, CONFIRM, RETIRE
+
+                        with work_lock:
+                            response = None
+                            if kind == PREVIEW:
+                                if public_forecast is not None:
+                                    public_forecast.retire()
+                                if public_doi is not None:
+                                    public_doi.retire()
+                                if public_article is not None:
+                                    public_article.retire()
+                                if public_isbn is not None:
+                                    public_isbn.retire()
+                                response = public_learn.preview(value)
+                            elif kind == CONFIRM:
+                                response = public_learn.confirm(value)
+                            elif kind == RETIRE:
+                                public_learn.retire(value)
                             if response is not None:
                                 send(response)
                     continue
@@ -7723,6 +7838,8 @@ class BrowserVoiceLab:
                 cleanup("public_article", public_article.close)
             if public_isbn is not None:
                 cleanup("public_isbn", public_isbn.close)
+            if public_learn is not None:
+                cleanup("public_learn", public_learn.close)
 
             if session:
                 if owns_session:
@@ -7863,7 +7980,7 @@ def main(argv=None):
     if args.owner_offline and (not args.owner_local_review or args.crew_timezone):
         parser.error("Owner offline mode requires explicit owner-local-review and an existing owner")
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
-        parser.error("Use a port above 1023 and a duration of 1â€“30 minutes")
+        parser.error("Use a port above 1023 and a duration of 1Ã¢â‚¬â€œ30 minutes")
     if args.local_speech_port is not None and not 1024 <= args.local_speech_port <= 65535:
         parser.error("Local speech port must be above 1023")
     if (args.stock_voice_root is None) != (args.stock_george is None) or (
@@ -7975,6 +8092,7 @@ def main(argv=None):
         local_reviews=args.owner_local_review,
         transcript_shadow_decoder=transcript_shadow_decoder,
         wikipedia_public_user_agent=os.environ.get("VANCE_WIKIPEDIA_PUBLIC_USER_AGENT"),
+        learn_public_sdk_root=os.environ.get("VANCE_LEARN_PUBLIC_SDK_ROOT"),
     )
     logger = logging.getLogger("vance.voice-lab.silent")
     logger.addHandler(logging.NullHandler())
