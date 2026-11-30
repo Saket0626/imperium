@@ -131,6 +131,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "miro.board.get",
                 "monday.board.get",
                 "box.file.get",
+                "mastodon.list.get",
                 "vimeo.video.get",
                 "smartsheet.cell.get",
                 "zotero.item.get",

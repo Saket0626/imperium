@@ -166,6 +166,8 @@ try {
     if ($vanceBoxConfigured -and ($vanceConfig['box']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['box']['account_context'] -cne 'oauth-user')) { throw 'Box transient-only runtime required' }
     $vanceSentryConfigured = -not $Offline -and $vanceConfig['sentry'] -is [Collections.IDictionary] -and $vanceConfig['sentry']['enabled'] -eq $true
     if ($vanceSentryConfigured -and ($vanceConfig['sentry']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['sentry']['account_context'] -cne 'oauth-org-scoped')) { throw 'Sentry transient-only runtime required' }
+    $vanceMastodonConfigured = -not $Offline -and $vanceConfig['mastodon'] -is [Collections.IDictionary] -and $vanceConfig['mastodon']['enabled'] -eq $true
+    if ($vanceMastodonConfigured -and ($vanceConfig['mastodon']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['mastodon']['account_context'] -cne 'expiring-owner-oauth')) { throw 'Mastodon transient-only runtime required' }
     $vanceVimeoConfigured = -not $Offline -and $vanceConfig['vimeo'] -is [Collections.IDictionary] -and $vanceConfig['vimeo']['enabled'] -eq $true
     if ($vanceVimeoConfigured -and ($vanceConfig['vimeo']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['vimeo']['account_context'] -cne 'expiring-owner-oauth')) { throw 'Vimeo transient-only runtime required' }
     $vanceZoteroConfigured = -not $Offline -and $vanceConfig['zotero'] -is [Collections.IDictionary] -and $vanceConfig['zotero']['enabled'] -eq $true
@@ -438,6 +440,13 @@ try {
         $vanceFailure='existing-protected-sentry-key-unavailable'
         $vanceProviderKeys[$vanceSentryEnv] = Get-VanceProviderSecret $vanceSentryEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceSentryEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Sentry read key required' }
+    }
+    if ($vanceMastodonConfigured) {
+        $vanceMastodonEnv = $vanceConfig['mastodon']['encryption_key_env']
+        if ($vanceMastodonEnv -cnotmatch '^VANCE_MASTODON_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Mastodon key reference' }
+        $vanceFailure='existing-protected-mastodon-key-unavailable'
+        $vanceProviderKeys[$vanceMastodonEnv] = Get-VanceProviderSecret $vanceMastodonEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceMastodonEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Mastodon read key required' }
     }
     if ($vanceVimeoConfigured) {
         $vanceVimeoEnv = $vanceConfig['vimeo']['encryption_key_env']
@@ -797,6 +806,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Sentry key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceMastodonConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'mastodon-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceMastodonEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceMastodonEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Mastodon key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

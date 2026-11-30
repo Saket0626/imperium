@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    mastodon_enabled=False,
+    include_mastodon=False,
     vimeo_enabled=False,
     include_vimeo=False,
     smartsheet_enabled=False,
@@ -2248,6 +2250,15 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if mastodon_enabled is True or include_mastodon is True:
+        from .mastodon_provider import CAPABILITIES as MASTODON_CAPABILITIES, LIST_GET, _FIELDS
+        app = AppContract("mastodon", "mastodon", "Mastodon", ("mastodon",))
+        apps = (*apps, app)
+        operations = (*operations, OperationContract.from_capability(
+            LIST_GET, app, MASTODON_CAPABILITIES[LIST_GET],
+            ReceiptContract((*sorted(_FIELDS), "task_epoch"), "Exact reviewed owned personal list settings only, no members or timeline; temporary display.", True),
+            ("list metadata", "list settings"), implementation="pilot" if mastodon_enabled is True else "candidate",
         ))
     if vimeo_enabled is True or include_vimeo is True:
         from .vimeo_provider import CAPABILITIES as VIMEO_CAPABILITIES, VIDEO_GET, _FIELDS

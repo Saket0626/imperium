@@ -30,7 +30,7 @@ def pins():
     return {name:sha256((ROOT/name).read_bytes()).hexdigest() for name in PINNED}
 
 
-def run(output,chrome):
+def run(output,chrome,prefer_warm=False):
     output.mkdir(parents=True,exist_ok=False)
     state=output/"synthetic-state"
     store=Store(state/"pilot.sqlite3")
@@ -43,7 +43,7 @@ def run(output,chrome):
     url,startup,log=(output/name for name in ("session.url","startup.url","child.log"))
     prior=set(studio.PRIVATE.glob("flash-voice-trial-*"))
     report={"complete":False,"spend":0,"actual_owner":False,"physical_mic":False,
-            "physical_hearing":False,"provider_calls":0,"stages":[],"source_sha256":pins()}
+            "physical_hearing":False,"provider_calls":0,"stages":[],"source_sha256":pins(),"warm_lease_expected":bool(prefer_warm)}
     child=None
     port=preparation_port=None
     life=WindowsLifetime()
@@ -56,6 +56,8 @@ def run(output,chrome):
         command=[python,"-B",str(ROOT/"ops/run_flash_voice_trial.py"),
                  "--owner-config",str(config),"--owner-account","fixture-owner","--minutes","4",
                  "--quick-seed","--preview-audio","--no-browser","--url-file",str(url),"--startup-url-file",str(startup)]
+        if prefer_warm:
+            command.append("--prefer-warm-model")
         with log.open("wb") as capture:
             began=time.monotonic()
             child=subprocess.Popen(command,cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=capture,
@@ -147,6 +149,11 @@ def run(output,chrome):
                 report["stages"].append("explicit-private-session-end")
             child.wait(timeout=40)
             assert child.returncode==0
+            if prefer_warm:
+                transcript=log.read_text(encoding="utf8",errors="replace")
+                assert "Warm lease authenticated transport and idle slot verified" in transcript
+                assert "Verified warm lease retired and native slot reset; warm host not stopped." in transcript
+                report["warm_lease_reset_verified"]=True
             # The existing synthetic owner database survives the disposable
             # model/renderer state, with actual conversation and local receipt.
             reopened=Store(state/"pilot.sqlite3")

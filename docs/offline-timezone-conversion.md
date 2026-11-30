@@ -1,0 +1,34 @@
+# Explicit offline timezone conversion
+
+## Use
+
+In authenticated Offline owner Studio / **Local Essentials**, including private personal or habitat Company, supply one exact date, local clock, source IANA timezone and destination IANA timezone. For example:
+
+- **Convert 2026-12-01 at 3:30 PM in America/Chicago to Europe/London**
+- **2026-12-01 23:45 UTC to Asia/Kathmandu**
+- **At 3 PM on 2026-12-01 in America/Chicago, what time is it in Asia/Tokyo?**
+
+The date is explicit ISO YYYY-MM-DD; a two-digit HH:MM is a 24-hour clock, or use explicit AM/PM (including 12 AM / 12 PM). No bare ambiguous hour, relative day or slash date is inferred. Use the exact case-sensitive installed IANA key (such as America/Chicago, Asia/Kathmandu or Pacific/Kiritimati), or explicit UTC. The assistant does not guess cities, region aliases from colloquial text, DST abbreviations such as CST/PST/GMT, numeric offsets alone, or absent date/clock/zone. Some exact IANA aliases are recognized only if the installed database actually contains that key.
+
+Each successful reply names both actual local dates/times, their UTC offsets and the same exact minute-precision UTC instant. Date rollovers, nonhour offsets, local seasonal DST and named target repeated-time occurrences are represented rather than inferred from a fixed offset. A missing or ambiguous input receives focused clarification. When the source local wall clock repeats, independently show both possible earlier/first and later/second UTC instants and offsets without selecting one. Restate the full request with **first occurrence** or **second occurrence** after the source zone. E.g. `2027-11-07 01:30 America/Chicago second occurrence to UTC`. A bare occurrence answer does not silently select prior context. A nonexistent source clock or date (spring gap, skipped calendar day) needs another valid explicit local time. A fold choice on an unambiguous local time is rejected.
+
+This is a convenience for ordinary coordination/writing home, not a scheduler, reminder, message, operational clock, medical timing, flight/dive/mission tool or provider check. Compound work or explicitly operational/medical timing is not computed. No response authorizes dispatch or any external effect. Existing normal connected, carrier, independent crew and drycrew routes are unchanged. Ordinary local arithmetic/clock/unit paths and open model conversation retain their existing precedence or eligible fallback; no-model Local Essentials still truthfully cannot generate open conversation.
+
+## Exact resolver and provenance
+
+`offline_timezone.py`, version `vance-offline-timezone-conversion-v1`, reuses the existing pure minute-precision `studio_calendar_entry.wall_time` contract and its UTC roundtrip candidates, not a second invented DST algorithm. Exact local keys are admitted from `zoneinfo.available_timezones()` (including case), and resolved from Python's installed local IANA database. Source wall time is resolved to one explicit UTC instant; target is converted and independently validated through the same resolver roundtrip and actual candidate match. Historical subminute offsets or datetime overflow cannot be silently rounded. No current wall clock is used to choose the date, offset or occurrence; no network lookup is made. Wording profiles alter presentation only, not local values, offsets, UTC or ambiguity.
+
+Source metadata in the existing per-turn timing/evidence path includes conversion version, resolver version, local rule source and database release when the installed source is known (on this Windows local Python environment TZPATH was empty and tzdata 2026.6 / IANA release 2026f was present), exact source/target zone keys and occurrence status. It adds no literal input/output date or time to that metadata. The ordinary reply contains the exact user-requested conversion; no new journal table, model memory, provider work or retention lane. The installed timezone database is **not checked live**; future civil-time changes or revised timezone data may change future conversions. No live geopolitical/legal or mission timing assertion.
+
+## Verification
+
+- Five direct tests and one real Offline owner runtime test passed: exact winter/summer offsets and multiple date rollovers, UTC midnight/noon, half/quarter-hour zones, both source and target DST folds, Lord Howe 30-minute clock change, Samoa skipped local date, nonexistent Chicago wall clock, invalid date, historical subminute offset and overflow refusal, local IANA key case/unknown/missing data, no abbreviation/relative-date/AMPM guess, mixed/operational/medical rejection. Tests positively verify the existing resolver is called for both source and target, identical exact profile values/metadata, no literal date duplication in source metadata, ordinary unit/model quick-path unchanged and no model calls for eligible conversions. **46/46 combined timezone, unit, OfflineOwner and original quick-reply tests passed**; Ruff and diff checks clean.
+- Actual model-free Local Essentials launcher + authenticated Chrome, six stages passed. Evidence `.vance/evidence/offline-timezone-20261130-a/report.json`, SHA-256 `dd1a970f94830c7f462e6a121886b5a0baf9bf38768014b3011d5a1156b800ee`. The actual user typed exact winter and summer Chicago/London conversion, previous-day Pacific rollover, ambiguous source with both candidate UTC times, bare followup refusal, explicit second source occurrence and target first occurrence, nonexistent clock, abbreviations and date/AMPM clarification, unsupported mission timing, existing unit conversion, private habitat Nepal next-day offset and honest no-model open-conversation refusal. Actual zero tasks/usage/home drafts/facts, SQLite integrity OK, no new action or model calls.
+- Actual screenshots `timezone-conversion-desktop.png` and `timezone-clarification-mobile.png` in the A directory; 320px no horizontal overflow. Authenticated private session explicitly ended, source pins unchanged, strict owned Chrome active 11→0, graceful browser closure, launcher child reaped, loopback port closed and private URL retired. Actual launcher reported no model, recognition, native speech or provider worker started. One synthetic run launcher ready 1.078 s, room usable 2.094 s, not a general promise.
+- Spend $0, no real owner data, provider, operational timing validation, physical hearing or actual message/delivery.
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest -q test_pilot_offline_timezone test_pilot_offline_timezone_runtime test_pilot_offline_units test_pilot_offline_units_runtime test_pilot_offline_owner test_pilot_quick_replies
+.\.venv\Scripts\python.exe ops/test_offline_timezone_browser.py --chrome 'C:/Program Files/Google/Chrome/Application/chrome.exe' --output .vance/evidence/offline-timezone-20261130-a
+```

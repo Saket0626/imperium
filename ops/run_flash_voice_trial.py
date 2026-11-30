@@ -15,6 +15,7 @@ import re
 import secrets
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import threading
 import time
 from unittest.mock import patch
@@ -29,7 +30,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.lifecycle import stop_event
 from imperium.pilot.local_voice import BrowserVoiceLab, _studio_reasoner
 from imperium.pilot.model_readiness import synthetic_probe
-from imperium.pilot.model_runtime import WindowsLifetime, model_health
+from imperium.pilot.model_runtime import WindowsLifetime, model_health, model_slot_idle
 from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.store import Store
 from imperium.pilot.studio_warm_model import warm_host_active
@@ -184,26 +185,34 @@ def wait_retired(lab, *, timeout=15):
     return False
 
 
-def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, show_preview=False, progress=None, owner_identity=None):
+def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, show_preview=False, progress=None, owner_identity=None, warm_args=None):
     from vosk import Model, SetLogLevel
 
     def stage(name):
         if stop.is_set() or progress is not None and not progress.update(name):
             raise studio.StudioStopped
 
-    model=engine=reasoner=pilot=None
+    model=lease=engine=reasoner=pilot=None
     model_port=relay_port=seed_path=None
     start=time.monotonic()
     with TemporaryDirectory(prefix='flash-voice-trial-',dir=studio.PRIVATE) as dirname:
         directory=Path(dirname)
         try:
             stage('prepare')
-            key=secrets.token_urlsafe(36)
+            if warm_args is not None:
+                if owner_identity is None:
+                    raise ValueError('flash-warm-lease-requires-owner-offline')
+                lease=studio.acquire_model_lease(warm_args,directory/'model-state',stop)
+                model=lease
+                key=lease.key
+                model_port=lease.port
+            else:
+                key=secrets.token_urlsafe(36)
+                model_port=studio.ports(1)[0]
             env=studio.isolated_environment(key)
             python,child_env=studio.python_executable(env)
-            model_port=studio.ports(1)[0]
             config=studio.model_configuration(directory/'model-state',model_port,6,4096,'vulkan')
-            seed_result,seed_path = stage_public_seed(config,studio.PRIVATE,stop) if quick_seed else ({'state':'standard-cold'},None)
+            seed_result,seed_path = stage_public_seed(config,studio.PRIVATE,stop) if quick_seed and lease is None else ({'state':'warm-lease' if lease else 'standard-cold'},None)
             print('Public synthetic startup seed: '+seed_result['state'],flush=True)
             if stop.is_set():
                 raise studio.StudioStopped
@@ -211,17 +220,24 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
             cfg.write_text(json.dumps(config),encoding='utf8')
             print('Preparing experimental private Offline voice. No connected provider configuration is loaded.' if owner_identity else 'Preparing the local voice trial. The ordinary VANCE account is not loaded.',flush=True)
             stage('model')
-            model=studio.start_process([python,'-m','imperium.pilot.cli','--config',str(cfg),'model-run','--supervised'],child_env,input_pipe=True)
-            studio.wait_until(lambda:model_health(config,environment=env)['ready'],[model],stop,180,'flash-trial-model-not-ready')
+            if lease is None:
+                model=studio.start_process([python,'-m','imperium.pilot.cli','--config',str(cfg),'model-run','--supervised'],child_env,input_pipe=True)
+            else:
+                print('Using the explicitly selected verified warm local model lease.',flush=True)
+            studio.wait_until(lambda:model_health(config,environment=env)['ready'],[model],stop,10 if lease else 180,'flash-trial-model-not-ready')
             stage('check')
-            try:
-                probe=studio.probe_with_stop(synthetic_probe,config,key,stop,model,Cancellation())
-            except Exception:
-                if stop.is_set():
-                    raise studio.StudioStopped from None
-                raise
+            if lease is None:
+                try:
+                    probe=studio.probe_with_stop(synthetic_probe,config,key,stop,model,Cancellation())
+                except Exception:
+                    if stop.is_set():
+                        raise studio.StudioStopped from None
+                    raise
+                print(f'Public canary cached tokens: {int(probe.get("cached_tokens") or 0)}',flush=True)
+            else:
+                studio.wait_until(lambda:model_slot_idle(config,environment=env),[model],stop,8,'flash-warm-model-idle-slot-unverified')
+                print('Warm lease authenticated transport and idle slot verified; reused host canary proof.',flush=True)
             stage('audio')
-            print(f'Public canary cached tokens: {int(probe.get("cached_tokens") or 0)}',flush=True)
             sources,weights=verify_assets(studio.PRIVATE/'tontaube-flash-pinned-20261202')
             dll=check(studio.PRIVATE/'tontaube-public-assets-20261202')
             sys.path.insert(0,str(sources))
@@ -298,7 +314,12 @@ def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False, sh
                 reasoner.close()
             if engine is not None:
                 engine.close()
-            studio.stop_process(model,cooperative=True,timeout=12)
+            if lease is None:
+                studio.stop_process(model,cooperative=True,timeout=12)
+            else:
+                if not lease.close():
+                    raise RuntimeError('flash-warm-model-lease-reset-unverified')
+                print('Verified warm lease retired and native slot reset; warm host not stopped.',flush=True)
             if seed_path is not None:
                 seed_path.unlink(missing_ok=True)
             if model_port is not None and not studio.socket_closed(model_port):
@@ -313,6 +334,7 @@ def main():
     parser.add_argument('--minutes',type=int,default=15)
     parser.add_argument('--owner-config',type=Path,help='Explicit existing owner config for credential-free alternate Offline voice')
     parser.add_argument('--owner-account',help='Explicit existing enabled owner account')
+    parser.add_argument('--prefer-warm-model',action='store_true',help='Owner Offline only: lease an already verified matching idle warm host, otherwise cold only if none held')
     parser.add_argument('--url-file',type=Path)
     parser.add_argument('--startup-url-file',type=Path,help='Headless test only: private preparation page URL')
     parser.add_argument('--no-browser',action='store_true')
@@ -321,6 +343,8 @@ def main():
     args=parser.parse_args()
     if bool(args.owner_config)!=bool(args.owner_account) or (args.owner_account and not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',args.owner_account)):
         parser.error('owner mode requires explicit matching config and existing account')
+    if args.prefer_warm_model and not args.owner_config:
+        parser.error('warm model preference requires explicit owner Offline mode')
     if not 1<=args.minutes<=30 or args.no_browser and args.url_file is None:
         parser.error('choose 1–30 minutes; no-browser requires a private URL file')
     if args.startup_url_file is not None and not args.no_browser:
@@ -344,7 +368,13 @@ def main():
             if state!=studio.read_owner_state(args.owner_config,args.owner_account):
                 raise studio.StudioError('owner-state-changed')
             owner_identity=(state,args.owner_account)
-        if warm_host_active(studio.STUDIO/'warm-model'):
+        warm_args=None
+        if args.prefer_warm_model:
+            choice=SimpleNamespace(prefer_warm_model=True,warm_model=False,threads=6,context_size=4096,device='vulkan',minutes=args.minutes)
+            studio.check_model_mode(choice)
+            if choice.warm_model:
+                warm_args=choice
+        elif warm_host_active(studio.STUDIO/'warm-model'):
             raise studio.StudioError('warm-model-running')
         lifetime=WindowsLifetime()
         guards.callback(lifetime.close)
@@ -361,7 +391,7 @@ def main():
                     raise RuntimeError('trial-browser-unavailable')
             try:
                 run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser,
-                    quick_seed=args.quick_seed,show_preview=args.preview_audio,progress=progress,owner_identity=owner_identity)
+                    quick_seed=args.quick_seed,show_preview=args.preview_audio,progress=progress,owner_identity=owner_identity,warm_args=warm_args)
             except studio.StudioStopped:
                 if not stop.is_set():
                     raise

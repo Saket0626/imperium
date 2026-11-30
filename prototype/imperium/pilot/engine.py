@@ -96,6 +96,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "mastodon.list.get",
         "vimeo.video.get",
         "smartsheet.cell.get",
         "zotero.item.get",
@@ -302,6 +303,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        mastodon_manager=None,
+        mastodon_connector=None,
+        mastodon_capabilities=None,
         vimeo_manager=None,
         vimeo_connector=None,
         vimeo_capabilities=None,
@@ -438,6 +442,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.mastodon_manager, self.mastodon_connector = mastodon_manager, mastodon_connector
+        self.mastodon_capabilities = dict(mastodon_capabilities or {})
         self.vimeo_manager, self.vimeo_connector = vimeo_manager, vimeo_connector
         self.vimeo_capabilities = dict(vimeo_capabilities or {})
         self.smartsheet_manager, self.smartsheet_connector = smartsheet_manager, smartsheet_connector

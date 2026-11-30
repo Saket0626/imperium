@@ -124,6 +124,7 @@ class ConnectionDirectoryTests(unittest.TestCase):
                 "miro-read": "provider-policy-and-admission",
                 "monday-read": "provider-policy-and-admission",
                 "box-read": "provider-policy-and-admission",
+                "mastodon-read": "provider-policy-and-admission",
                 "vimeo-read": "provider-policy-and-admission",
                 "smartsheet-read": "provider-policy-and-admission",
                 "zotero-read": "provider-policy-and-admission",

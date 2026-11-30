@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    MASTODON,
     VIMEO,
     SMARTSHEET,
     ZOTERO,
@@ -84,6 +85,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        MASTODON.namespace,
         VIMEO.namespace,
         SMARTSHEET.namespace,
         ZOTERO.namespace,
@@ -564,6 +566,9 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == MASTODON.namespace:
+        from .mastodon_provider import LIST_GET
+        return (MASTODON, "List", ((grant.list_id, ((LIST_GET, "Prepare list metadata", f'Read Mastodon list metadata ID "{grant.list_id}"'),)),))
     if namespace == VIMEO.namespace:
         from .vimeo_provider import VIDEO_GET
         return (VIMEO, "Video", ((grant.video_id, ((VIDEO_GET, "Prepare video metadata", f'Read Vimeo video metadata ID "{grant.video_id}"'),)),))

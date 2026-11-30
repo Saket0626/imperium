@@ -19,7 +19,7 @@ import run_flash_voice_trial as trial
 class AlternateOwnerOfflineTests(unittest.TestCase):
     def test_owner_arguments_are_paired_before_runtime(self):
         for args in (["--owner-config","unused.json"],["--owner-account","fixture"],
-                     ["--owner-config","unused.json","--owner-account","invalid account"]):
+                     ["--owner-config","unused.json","--owner-account","invalid account"],["--prefer-warm-model"]):
             with patch.object(sys,"argv",["run_flash_voice_trial.py",*args]),redirect_stderr(StringIO()),self.assertRaises(SystemExit) as caught:
                 trial.main()
             self.assertEqual(caught.exception.code,2)
@@ -59,6 +59,7 @@ class AlternateOwnerOfflineTests(unittest.TestCase):
                                       capture_output=True,text=True,timeout=15,check=True)
                 plan=json.loads(result.stdout)
                 self.assertEqual(plan["mode"],mode)
+                self.assertEqual(plan["existingVerifiedWarmHostPreferred"],bool(opts))
                 self.assertFalse(plan["ownerProfileLoaded"] or plan["providerWorkEnabled"] or plan["started"] or plan["normalVoiceChanged"])
                 self.assertEqual(plan["spend"],0)
 

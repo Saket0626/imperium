@@ -1430,6 +1430,12 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def mastodon_literal(content):
+            if "mastodon" not in content.casefold():
+                return False
+            from .mastodon_plan import exact_arguments
+            return exact_arguments(content, "mastodon.list.get") is not None
+
         def vimeo_literal(content):
             if "vimeo" not in content.casefold():
                 return False
@@ -1730,6 +1736,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and mastodon_literal(content):
+                content = "I asked Vance to review exact Mastodon list metadata in Studio."
             elif for_reasoning and row["role"] == "user" and vimeo_literal(content):
                 content = "I asked Vance to review exact Vimeo video metadata in Studio."
             elif for_reasoning and row["role"] == "user" and smartsheet_literal(content):
@@ -1824,6 +1832,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and mastodon_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact Mastodon list metadata in Studio."
             elif for_reasoning and vimeo_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Vimeo video metadata in Studio."
             elif for_reasoning and smartsheet_literal(current["content"]):

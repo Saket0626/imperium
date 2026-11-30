@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+MASTODON = ReadProvider(
+    "mastodon-read", "mastodon", "mastodon", "mastodon",
+    "mastodon_provider", "MastodonConnector", "mastodon_connection", "MastodonConnectionStore",
+    frozenset({"mastodon.list.get"}), (("mastodon", "Mastodon"),),
+    "Connected Mastodon account", ("mastodon account",), "mastodon", "mastodon_subject",
+    ("mastodon", "mastodon-read"), ("mastodon:%", "mastodon-read:%"), "mastodon_plan",
+    ("subject", "list_id", "app_id"), metadata_retention="transient-only",
+)
 VIMEO = ReadProvider(
     "vimeo-read", "vimeo", "vimeo", "vimeo",
     "vimeo_provider", "VimeoConnector", "vimeo_connection", "VimeoConnectionStore",
@@ -773,6 +781,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    MASTODON,
     VIMEO,
     SMARTSHEET,
     ZOTERO,

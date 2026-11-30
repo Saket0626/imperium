@@ -25,6 +25,7 @@ if ($PlanOnly) {
         ownerProfileLoaded=$false
         providerWorkEnabled=$false
         publicSyntheticSeedPreferred=$true
+        existingVerifiedWarmHostPreferred=$ownerMode
         exactPublicVoicePreviewPreferred=$true
         localPreparationPagePreferred=$true
         normalVoiceChanged=$false
@@ -53,7 +54,7 @@ if ($ownerMode) {
     $start.Environment['HF_HUB_OFFLINE']='1'
     $start.Environment['TRANSFORMERS_OFFLINE']='1'
     $start.Environment['NO_PROXY']='127.0.0.1,localhost,::1'
-    foreach ($arg in @('-B',$entry,'--minutes',[string]$Minutes,'--quick-seed','--preview-audio','--owner-config',$OwnerConfig,'--owner-account',$OwnerAccount)) {
+    foreach ($arg in @('-B',$entry,'--minutes',[string]$Minutes,'--quick-seed','--preview-audio','--owner-config',$OwnerConfig,'--owner-account',$OwnerAccount,'--prefer-warm-model')) {
         $start.ArgumentList.Add($arg)
     }
     $child=[Diagnostics.Process]::Start($start)

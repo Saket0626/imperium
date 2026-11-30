@@ -536,6 +536,14 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     # arithmetic/duration paths retain precedence; no connected or crew route
     # is changed.
     if (context is None or context in {"personal", "habitat"}) and not reminder_intent:
+        from .offline_timezone import answer as zone_answer, record_timing as zone_timing
+
+        zone_conversion = zone_answer(text, prefs, channel="voice")
+        if zone_conversion is not None:
+            if not current() or not runtime_current(pilot):
+                raise ProviderError("voice-turn-interrupted")
+            zone_timing(timings, zone_conversion)
+            return zone_conversion.text, None
         from .offline_units import answer as unit_answer, record_timing as unit_timing
 
         conversion = unit_answer(text, prefs, channel="voice")
