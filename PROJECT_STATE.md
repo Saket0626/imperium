@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Experimental native audio streaming
+
+Actual injected Flash renderer in authenticated disposable Studio: exact deterministic Chicago/UTC turns played, date interrupted, native stop and next recovery, 484–750ms submit→digital signal, 118ms Stop→observed settlement, conservative interrupted receipt, no full ACK. Four fixture adapter tests; actual browser report `.vance/flash-studio-native-20261202-b/report.json` SHA256 `e7c70d7341c65c56c7d66916bce35980fd7c90af09971a23091fcd3b3d736770`, strict closure and source pins, no model/provider/work or physical hearing. Experimental only; production voice unchanged. [Details](docs/tontaube-flash-native-lab.md). $0.
+
 ## Current checkpoint — Calendly, Calendar reminder, quiet Company and native Marcus audition
 
 Exact pushed `52d718a4ed887d9fce6420c41895677c9f65ddda` archive 105/105 (47.958s), 461 runtime byte matches, wheel SHA256 `029d9b07084b8a0080a6d8bf23729f2e4c1d37affc59c76c202810118f98bd01`, report `.vance/archive-calendly-quiet-native-20261202/report.json` SHA256 `9909443b183ef0c5317aa7ae7fea77133a1d7a81453d26f9e14cd5a8f9f6a396`. No skips, $0.

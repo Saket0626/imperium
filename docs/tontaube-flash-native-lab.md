@@ -95,3 +95,20 @@ The distinct terminal resume `resume-20261202-c.json` verified all eight files a
 | Alba | 5/6 / 4/6 | 6/6 / 5/6 |
 
 `ops/probe_tontaube_matched_audition.py` rendered a new identical public greeting with all three native engines. Actual WAV durations 5.947s Marcus, 4.92s George, 4.36s Alba; report SHA256 `70aa77f85d6eb4aef26f44aa484dcbf35081b215fc19516d520115f302b28002`. Local standalone VANCE Voice Lab 01 provides fixed blinded A/B/C, direct WAV fallbacks, exclusive playback, Stop and reveal. Actual Chrome completed embedded metadata, playback/stop/reveal, 320/390px and direct WAV fallback, strict closure. No actual human hearing or preference observed. This is not a production runtime integration or proof of emotional delivery. Joint ASR evidence remains mixed; keep existing default until controlled listening and stronger critical-fact acceptance. All work $0, no provider calls or owner audio.
+
+
+## Authenticated Studio experimental streaming path
+
+`ops/flash_lab_speech.py` is an isolated adapter (not a configured production renderer). It holds two native frames (6400 samples) to support redraw, publishes only irreversible aligned PCM16 chunks of at most 4096 bytes, rejects gaps/replacements behind the committed boundary, enforces one renderer slot/20 seconds/180 characters, discards stale tails and closes the native generator before slot recovery. Four focused fixture tests passed with the actual existing NumPy environment. No credentials, model, work or provider access.
+
+`ops/test_flash_studio_native.py` injects that renderer into the real authenticated disposable owner Studio, exact existing clock fast path, existing PCM socket and browser AudioWorklet. First browser attempt failed because instrumentation queried `el` before the page defined it; original A report preserved, Chrome and native closed. Corrected B actual report `.vance/flash-studio-native-20261202-b/report.json`, SHA256 `e7c70d7341c65c56c7d66916bce35980fd7c90af09971a23091fcd3b3d736770`, source pins unchanged and all owned native/Chrome/relay processes closed:
+
+| Synthetic turn | Submit → digital signal | Reply → digital signal | Receipt |
+|---|---:|---:|---|
+| Chicago clock | 749.9ms | 553.1ms | Full exact 35 chars |
+| Local date (Stop) | 605.9ms | 515.8ms | Interrupted, zero conservative chars; no complete ACK |
+| UTC clock after Stop | 483.5ms | 387.2ms | Full exact 17 chars |
+
+The Stop case settled with browser media closed and interrupted receipt observed in 118.0ms from the instrumentation click boundary; the native stream did not complete and only 5268 PCM samples were handed off. This is an observed polling/settlement duration, not direct acoustic interruption measurement. Actual native first PCM 279.6–407.2ms. No work, usage, model calls, provider calls, owner audio or physical listening. Browser was muted and signal measured inside the worklet, not intelligibility. This is three synthetic turns on an injected renderer, not a completed general conversation or speaker preference. Production selection and normal Pocket renderer unchanged. $0.
+
+Reproduce with `PYTHONPATH=prototype;prototype/tests;ops` in the existing isolated activity environment; `python -B -m unittest -v test_flash_lab_speech`, then `python -B ops/test_flash_studio_native.py --output .vance/flash-studio-native-NEW` using existing exact verified native artifacts. Do not substitute unverified source or weights.
