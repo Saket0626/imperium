@@ -968,6 +968,8 @@ class Store:
             raise ValueError("studio-reschedule-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and (args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args):
             raise ValueError("calendar-cancellation-dedicated-review-required")
+        if kind == "action" and isinstance(args, dict) and "task_calendar_source" in args:
+            raise ValueError("task-calendar-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "calendar_task_source" in args:
             raise ValueError("calendar-task-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "gmail_calendar_source" in args:
@@ -1408,6 +1410,13 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def analytics_literal(content):
+            if "analytics" not in content.casefold():
+                return False
+            from .google_analytics_plan import exact_arguments
+
+            return any(exact_arguments(content, operation) is not None for operation in ("analytics.property.get", "analytics.active_users.get"))
+
         def confluence_literal(content):
             if "confluence" not in content.casefold():
                 return False
@@ -1594,6 +1603,8 @@ class Store:
                 # Literal titles and protected list IDs are reviewed data, not
                 # model instructions or reusable connection context.
                 content = "I asked Vance to review an exact Google task in Studio."
+            elif for_reasoning and row["role"] == "user" and content.startswith("Create Calendar event for selected Google task from exact form "):
+                content = "I asked Vance to review an exact Calendar event from a selected Google task in Studio."
             elif for_reasoning and row["role"] == "user" and (selected_cancel(content) or cancel_check(content)):
                 content = "I asked Vance to review or check an exact Calendar event cancellation in Studio."
             elif for_reasoning and row["role"] == "user" and (gmail_calendar_request(content) or gmail_calendar_details(content)):
@@ -1624,6 +1635,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and analytics_literal(content):
+                content = "I asked Vance to review an exact Google Analytics property read in Studio."
             elif for_reasoning and row["role"] == "user" and confluence_literal(content):
                 content = "I asked Vance to review exact Confluence page metadata in Studio."
             elif for_reasoning and row["role"] == "user" and box_literal(content):
@@ -1674,6 +1687,8 @@ class Store:
                 "Create Google calendar event from exact form "
             ):
                 entry["content"] = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and current["content"].startswith("Create Calendar event for selected Google task from exact form "):
+                entry["content"] = "I asked Vance to review an exact Calendar event from a selected Google task in Studio."
             elif for_reasoning and current["content"].startswith("Create Google task for selected Calendar event from exact form "):
                 entry["content"] = "I asked Vance to review an exact Google task in Studio."
             elif for_reasoning and current["content"].startswith("Create Microsoft To Do task "):
@@ -1688,6 +1703,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and analytics_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact Google Analytics property read in Studio."
             elif for_reasoning and confluence_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Confluence page metadata in Studio."
             elif for_reasoning and box_literal(current["content"]):
@@ -2466,6 +2483,7 @@ class Store:
                 or not self.combined_day_plan_current(db, account_id, task_id, arguments)
                 or not self.calendar_reschedule_source_current(db, account_id, task_id, arguments)
                 or not self.calendar_reminder_source_current(db, account_id, task_id, arguments)
+                or not self.task_calendar_source_current(db, account_id, task_id, arguments)
                 or not self.calendar_task_source_current(db, account_id, task_id, arguments)
                 or not self.gmail_calendar_source_current(db, account_id, task_id, arguments)
                 or not self.gmail_reminder_source_current(db, account_id, task_id, arguments)
@@ -2544,6 +2562,10 @@ class Store:
                 deadline = min(deadline, arguments["combined_day_plan"]["expires_at"])
             if "calendar_cancel_source" in arguments:
                 deadline = min(deadline, arguments["calendar_cancel_source"]["expires_at"])
+                if deadline <= now:
+                    return "unavailable"
+            if "task_calendar_source" in arguments:
+                deadline = min(deadline, arguments["task_calendar_source"]["expires_at"])
                 if deadline <= now:
                     return "unavailable"
             if "calendar_task_source" in arguments:
@@ -2974,6 +2996,7 @@ class Store:
         combined_day_plan=None,
         calendar_reschedule_source=None,
         calendar_reminder_source=None,
+        task_calendar_source=None,
         calendar_task_source=None,
         gmail_calendar_source=None,
         gmail_reminder_source=None,
@@ -3074,6 +3097,13 @@ class Store:
                     and not mail_repair
                     and selected_cancel_current(db, account_id, event_id, name, args, calendar_cancel_source, self.clock())
                 ):
+                    return None
+            from .studio_task_calendar import recognizes as task_calendar_request, source_current as task_calendar_current, duplicate as task_calendar_duplicate
+            task_calendar_requested = form_source is not None and task_calendar_request(form_source[0])
+            if task_calendar_requested or task_calendar_source is not None:
+                if not (task_calendar_requested and task_calendar_source is not None and local_review is True and source == "voice" and messages_binding is None
+                    and all(v is None for v in (calendar_plan, calendar_entry, calendar_offer, gmail_reply_source, combined_day_plan, calendar_reschedule_source, calendar_reminder_source, gmail_calendar_source, gmail_reminder_source, calendar_cancel_source, calendar_task_source, revision_id, mail_contact, mail_recipient_answer, tasks_create_binding, todo_create_binding)) and not mail_repair
+                    and task_calendar_current(db,account_id,event_id,name,args,task_calendar_source,self.clock()) and not task_calendar_duplicate(db,account_id,args,task_calendar_source) and not unresolved_calendar_entry(db,account_id,args)):
                     return None
             from .studio_calendar_task import recognizes as calendar_task_request, source_current as calendar_task_current, duplicate as calendar_task_duplicate
             selected_task_requested = form_source is not None and calendar_task_request(form_source[0])
@@ -3348,6 +3378,7 @@ class Store:
                     **({"gmail_reply_source": gmail_reply_source} if gmail_reply_source is not None else {}),
                     **({"combined_day_plan": combined_day_plan} if combined_day_plan is not None else {}),
                     **({"calendar_reminder_source": calendar_reminder_source} if calendar_reminder_source is not None else {}),
+                    **({"task_calendar_source": task_calendar_source} if task_calendar_source is not None else {}),
                     **({"calendar_task_source": calendar_task_source} if calendar_task_source is not None else {}),
                     **({"gmail_calendar_source": gmail_calendar_source} if gmail_calendar_source is not None else {}),
                     **({"gmail_reminder_source": gmail_reminder_source} if gmail_reminder_source is not None else {}),
@@ -3363,6 +3394,7 @@ class Store:
                 expires=(
                     calendar_reschedule_source
                     or calendar_reminder_source
+                    or task_calendar_source
                     or calendar_task_source
                     or gmail_calendar_source
                     or gmail_reminder_source
@@ -3676,6 +3708,20 @@ class Store:
             and "messages_binding" not in arguments
             and source_current(db,account_id,rows[0][0],arguments.get("name"),payload,metadata,self.clock(),require_fresh=require_fresh,exclude=task_id)
         )
+
+    def task_calendar_source_current(self,db,account_id,task_id,arguments):
+        from .studio_task_calendar import recognizes,source_current,duplicate
+        if arguments.get("name") != "calendar.create" and "task_calendar_source" not in arguments:
+            return True
+        rows=db.execute("SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' WHERE l.account_id=? AND l.action_id=?",(account_id,task_id)).fetchall()
+        forms=[r for r in rows if recognizes(r["content"])]
+        if not forms and "task_calendar_source" not in arguments:
+            return True
+        marker=arguments.get("local_review")
+        payload=arguments.get("arguments")
+        metadata=arguments.get("task_calendar_source")
+        return bool(len(rows)==len(forms)==1 and type(marker) is dict and marker.get("event_id")==forms[0]["event_id"] and arguments.get("approval_required") is True and "messages_binding" not in arguments and "calendar_plan" not in arguments
+                    and source_current(db,account_id,forms[0]["event_id"],arguments.get("name"),payload,metadata,self.clock()) and not duplicate(db,account_id,payload,metadata,exclude=task_id))
 
     def calendar_task_source_current(self, db, account_id, task_id, arguments):
         from .studio_calendar_task import recognizes, source_current, duplicate
@@ -4075,7 +4121,7 @@ class Store:
 
             from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
 
-            if selected_reschedule(source.get("text")) or selected_reminder(source.get("text")) or gmail_reminder_request(source.get("text")) or gmail_calendar_request(source.get("text")) or source.get("text", "").startswith("Create Google task for selected Calendar event from exact form ") or selected_cancel(source.get("text")) or cancel_check(source.get("text")):
+            if selected_reschedule(source.get("text")) or selected_reminder(source.get("text")) or gmail_reminder_request(source.get("text")) or gmail_calendar_request(source.get("text")) or source.get("text", "").startswith(("Create Calendar event for selected Google task from exact form ","Create Google task for selected Calendar event from exact form ")) or selected_cancel(source.get("text")) or cancel_check(source.get("text")):
                 return False
             from .studio_combined_day_plan import recognizes as day_plan_request
 
@@ -4523,6 +4569,7 @@ class Store:
                         db, task["account_id"], task["id"], task["args"]
                     )
                     or not self.calendar_reminder_source_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.task_calendar_source_current(db, task["account_id"], task["id"], task["args"])
                     or not self.calendar_task_source_current(db, task["account_id"], task["id"], task["args"])
                     or not self.gmail_calendar_source_current(db, task["account_id"], task["id"], task["args"])
                     or not self.gmail_reminder_source_current(db, task["account_id"], task["id"], task["args"])

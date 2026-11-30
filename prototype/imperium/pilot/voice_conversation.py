@@ -371,6 +371,11 @@ def respond(
         if cancel_check(text):
             return respond_cancel_check(local_session,text,current,timings=timings)
         return respond_cancel(local_session,account,text,event_id,current,timings=timings)
+    from .studio_task_calendar import recognizes as task_calendar_request,respond_exact as respond_task_calendar
+    if task_calendar_request(text):
+        if not local_review or local_session is None:
+            return "Choose the current exact Google task in connected Studio. No event was created.",None
+        return respond_task_calendar(local_session,account,text,event_id,current,timings=timings)
     from .studio_calendar_task import recognizes as calendar_task_request, respond_exact as respond_calendar_task
     if calendar_task_request(text):
         if not local_review or local_session is None:

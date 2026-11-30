@@ -860,6 +860,7 @@ class LocalVoiceSession:
                         from .studio_combined_day_plan import recognizes as day_plan_request
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
+                        from .studio_task_calendar import recognizes as selected_task_calendar
                         from .studio_calendar_task import recognizes as selected_calendar_task
                         from .studio_calendar_reminder import recognizes as selected_reminder
                         from .gmail_calendar_event import recognizes as gmail_calendar_request, answer_lane as gmail_calendar_answer, answer_candidate as gmail_calendar_details
@@ -912,6 +913,7 @@ class LocalVoiceSession:
                             or selected_reschedule(text)
                             or selected_cancel(text)
                             or cancel_check(text)
+                            or selected_task_calendar(text)
                             or selected_calendar_task(text)
                             or selected_reminder(text)
                             or gmail_calendar_request(text)
@@ -1873,8 +1875,15 @@ class BrowserVoiceLab:
         openlibrary_public_user_agent="VANCE-Pilot/1.0",
         learn_public_sdk_root=None,
         wikipedia_public_user_agent=None,
+        checkin_schedule_admission=None,
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
+        if checkin_schedule_admission is not None:
+            from .studio_checkin_schedule import RouteAdmission
+
+            if type(checkin_schedule_admission) is not RouteAdmission:
+                raise ValueError("checkin-schedule-admission-invalid")
+        self.checkin_schedule_admission = checkin_schedule_admission
         self.model, self.clock = model, clock
         self.origin = f"http://127.0.0.1:{port}"
         self.token = secrets.token_urlsafe(32)
@@ -2502,6 +2511,7 @@ class BrowserVoiceLab:
             "/company-quiet-panel.js": ("company_quiet_panel.js", "text/javascript; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
             "/private-context-export.js": ("private_context_export.js", "text/javascript; charset=utf-8"),
+            "/checkin-schedule-panel.js": ("checkin_schedule_panel.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/stock-voice-comparison.js": ("stock_voice_comparison.js", "text/javascript; charset=utf-8"),
             "/channel-wording-panel.js": ("channel_wording_panel.js", "text/javascript; charset=utf-8"),
@@ -2582,6 +2592,7 @@ class BrowserVoiceLab:
         public_article: PublicArticlePanel | None = None
         word_game = None
         handoff_requests = set()
+        checkin_schedule_review = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
         next_transient_poll = 0.0
@@ -4645,6 +4656,8 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                if kind not in ("studio-checkin-schedule", "studio-state"):
+                    checkin_schedule_review = None
                 # This review is a one-use local destructive offer. Any other
                 # substantive command retires it even if that command is denied.
                 if kind not in (
@@ -5228,6 +5241,45 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-checkin-schedule" and studio and not session.crew_profile:
+                    request_id, scope, checkin_generation = value.get("request"), value.get("scope"), value.get("generation")
+                    operation = value.get("operation")
+                    fields = {"preview": {"cadence", "time", "timezone", "weekday"}, "confirm": {"token", "confirmed"}, "cancel": {"token"}}
+                    if (
+                        type(operation) is not str or operation not in fields
+                        or set(value) != {"type", "request", "scope", "generation", "operation"} | fields[operation]
+                        or type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int or scope < 0 or type(checkin_generation) is not int or checkin_generation < 0
+                    ):
+                        checkin_schedule_review = None
+                        continue
+                    from .studio_checkin_schedule import preview as checkin_preview, confirm as checkin_confirm
+
+                    result = {"status": "unavailable"}
+                    saved_checkin = False
+                    with work_lock, session.lock:
+                        checkin_idle = pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy
+                        if operation == "preview":
+                            checkin_schedule_review = None
+                            if checkin_idle:
+                                checkin_schedule_review, result = checkin_preview(session, scope, checkin_generation, value["cadence"], value["time"], value["timezone"], value["weekday"], self.checkin_schedule_admission)
+                        elif operation == "cancel":
+                            if checkin_schedule_review is not None and checkin_schedule_review.token == value["token"] and checkin_schedule_review.scope == scope and checkin_schedule_review.generation == checkin_generation:
+                                checkin_schedule_review = None
+                                result = {"status": "cancelled"}
+                        else:
+                            review, checkin_schedule_review = checkin_schedule_review, None
+                            if checkin_idle:
+                                result = checkin_confirm(session, review, scope, checkin_generation, value["token"], value["confirmed"], request_id, self.checkin_schedule_admission)
+                            saved_checkin = result["status"] == "saved"
+                            if saved_checkin:
+                                foreground_work = None
+                                session.interrupt()
+                    send({"type": "studio-checkin-schedule-result", "request": request_id, "scope": scope, "generation": checkin_generation, "result": result})
+                    if saved_checkin:
+                        abandon()
+                        echo_reply = None
+                        publish_context_changed(session)
                 elif kind == "studio-private-context-export" and studio and not session.crew_profile:
                     request_id, scope, export_generation = value.get("request"), value.get("scope"), value.get("generation")
                     if (
@@ -6835,6 +6887,14 @@ class BrowserVoiceLab:
                                         cancel_view=cancel_preview(session,scope,generation,action_id)
                                         if cancel_view is not None:
                                             detail["calendar_cancel"]=cancel_view | {"generation":generation}
+                            if current_detail and detail and detail.get("operation") == "tasks.tasks.list" and detail.get("state") == "verified" and external_execution:
+                                from .studio_task_calendar import preview as schedule_task_preview
+                                with work_lock,session.lock:
+                                    generation=session.generation
+                                    if not (pending_text is not None or listening or finishing_capture is not None or local_work_busy or worker_busy or session.busy):
+                                        view=schedule_task_preview(session,scope,generation,action_id)
+                                        if view is not None:
+                                            detail["task_calendar"]=view|{"generation":generation}
                             if current_detail and detail and reschedule_broker is not None:
                                 with work_lock, session.lock:
                                     correction_idle = not (

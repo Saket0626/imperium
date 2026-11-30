@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Google Analytics
+
+37 independent read families / 60 read operations / 38 scoped directory surfaces including Google action family. [Google Analytics](google-analytics-exact-property-read.md) independently fixture-verifies current pinned account and property metadata and a separate read-only aggregate activeUsers report for 1–31 completed property-local days. Reject uncertain coverage; no search, dimensions, visitor identities, content import, mutation or live consent.
+
 ### Newest scoped surface: Confluence
 
 36 independent read families / 58 read operations / 37 scoped directory surfaces including Google action family. [Confluence](confluence-exact-page-metadata.md) independently fixture-verifies exact site-restricted grant, current signed-in actor and exact personally owned current page metadata, transient title/version/timestamps only. No content/body/expansions/drafts/history, search, writes, Jira scope reuse or live consent.

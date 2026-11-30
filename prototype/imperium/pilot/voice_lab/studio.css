@@ -866,6 +866,16 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .studio-quiet-hours #studio-quiet-hours-checkin p { font-size:12px; }
 .studio-quiet-hours [hidden],.studio-quiet-hours #studio-quiet-hours-status:empty { display:none; }
 @media(max-width:380px){.studio-quiet-hours .quiet-hours-clocks{grid-template-columns:minmax(0,1fr);} }
+.studio-checkin-plan .checkin-plan-form { display:grid; gap:5px; min-width:0; }
+.studio-checkin-plan input,.studio-checkin-plan select { width:100%; min-width:0; max-width:100%; min-height:44px; }
+.studio-checkin-plan button { min-height:44px; max-width:100%; white-space:normal; }
+.checkin-plan-review { margin-top:10px; padding:10px; border:1px solid #d9ceba; background:#f6f2e9; overflow-wrap:anywhere; }
+.checkin-plan-review p { font-size:12px; }
+.checkin-plan-sample { padding:9px; border:1px solid #dfd4c1; background:#fbf9f4; }
+.checkin-plan-consent { display:flex; align-items:flex-start; gap:8px; font-size:12px; min-height:44px; margin:9px 0; }
+.studio-checkin-plan .checkin-plan-consent input { width:18px;height:18px;min-height:18px;flex:0 0 18px;accent-color:#9c7547; }
+.checkin-plan-review button { width:100%; margin-top:6px; }
+.studio-checkin-plan [hidden],.studio-checkin-plan #studio-checkin-plan-status:empty { display:none; }
 
 /* Literal local references must stay within the responsive privacy panel. */
 #studio-reference-shelf{min-width:0;overflow-wrap:anywhere;}

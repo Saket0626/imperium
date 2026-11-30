@@ -78,6 +78,7 @@ _CARDS = {
     "miro-read": ("work", "Miro", "Own board · temporary metadata only", "MI"),
     "monday-read": ("work", "monday.com", "Own private board · temporary metadata only", "MO"),
     "box-read": ("work", "Box", "Own file · temporary metadata only", "BX"),
+    "google-analytics-read": ("work", "Google Analytics", "Exact property and active-user aggregate - temporary", "GA"),
     "confluence-read": ("work", "Confluence", "Own current page · temporary metadata only", "CF"),
     "outlook-contacts-read": (
         "work",
@@ -118,6 +119,7 @@ _SETUP_GUIDES = {
     "miro-read": "miro",
     "monday-read": "monday",
     "box-read": "box",
+    "google-analytics-read": "google-analytics",
     "confluence-read": "confluence",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
@@ -140,6 +142,7 @@ _SETUP_DEPENDENCIES = {
     "miro-read": "provider-policy-and-admission",
     "monday-read": "provider-policy-and-admission",
     "box-read": "provider-policy-and-admission",
+    "google-analytics-read": "provider-policy-and-admission",
     "confluence-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",

@@ -15,7 +15,7 @@ let preferredVoice=null,confirmedVoice=null;
 let localeSaved=null,localeFingerprint=null;
 let stockVoiceState=null,stockPreview=null,stockSelectionPending=false;
 let setupAudition=null;
-let stockComparison=null,studioOwnerWorkspace=false;
+let stockComparison=null,studioOwnerWorkspace=false,studioOwnerZone=null;
 let channelWordingPanel=null,quietHoursPanel=null;
 let mariusBalanced=false,smoothPlayback=false;
 let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
@@ -30,7 +30,7 @@ let tasksCreateDraftRetiredRequest=null;
 let tasksDraftFollowupHiddenRequest=null;
 let studioActionReview=null;
 let studioWordGameAvailable=false,companyGamePanel=null,wordGameStopPending=null;
-let companyLetterPanel=null,companyQuietPanel=null,offlineHandoffPanel=null,privateExportPanel=null;
+let companyLetterPanel=null,companyQuietPanel=null,offlineHandoffPanel=null,privateExportPanel=null,checkinPlanPanel=null;
 let studioBriefingAvailable=false;
 let captureId=null, extraSilence=0, explicitPatience=false, savedPatience=null;
 let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTranscript=null,submittedRequest=null;
@@ -1553,12 +1553,13 @@ window.VanceStudio?.setCalendarEntry?.(value=>{
   for(const edge of ['start','end'])if(typeof value[edge+'_date']!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value[edge+'_date'])||value[edge+'_date'].length!==10||typeof value[edge+'_clock']!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value[edge+'_clock'])||value[edge+'_clock'].length!==5||!(value[edge+'_choice']===null||['only','first','second'].includes(value[edge+'_choice'])))return false;
   send({type:'studio-calendar-entry-check',...value});return true;
 },calendarEntryBinding,command=>{
-  const b=calendarEntryBinding(),createPrefix='Create Google calendar event from exact form ',updatePrefix='Reschedule selected Calendar event from exact form ';
+  const b=calendarEntryBinding(),createPrefix='Create Google calendar event from exact form ',updatePrefix='Reschedule selected Calendar event from exact form ',taskPrefix='Create Calendar event for selected Google task from exact form ';
   if(!b||!crewContactCurrent()||typeof command!=='string'||command.length>1800||el('text').value!==''||el('send').disabled)return false;
-  const prefix=command.startsWith(createPrefix)?createPrefix:command.startsWith(updatePrefix)?updatePrefix:null;if(!prefix)return false;
+  const prefix=command.startsWith(createPrefix)?createPrefix:command.startsWith(updatePrefix)?updatePrefix:command.startsWith(taskPrefix)?taskPrefix:null;if(!prefix)return false;
   let form;try{form=JSON.parse(command.slice(prefix.length));}catch{return false;}
+  if(prefix===taskPrefix){if(!form||Object.keys(form).sort().join(',')!=='event,source_action_id,source_digest,task_digest,task_id'||!studioReviewHex(form.source_action_id,32)||!studioReviewHex(form.source_digest,64)||!studioReviewHex(form.task_digest,64)||typeof form.task_id!=='string'||!/^[A-Za-z0-9_-]{1,254}={0,2}$/.test(form.task_id))return false;form=form.event;}
   if(!form||form.timezone!==b.zone||typeof form.start!=='string'||typeof form.end!=='string')return false;
-  if(prefix===createPrefix){if(Object.keys(form).sort().join(',')!=='end,start,summary,timezone'||typeof form.summary!=='string'||!form.summary.trim()||Array.from(form.summary).length>200)return false;}
+  if(prefix===createPrefix||prefix===taskPrefix){if(Object.keys(form).sort().join(',')!=='end,start,summary,timezone'||typeof form.summary!=='string'||!form.summary.trim()||Array.from(form.summary).length>200)return false;}
   else if(Object.keys(form).sort().join(',')!=='end,event_digest,event_id,source_action_id,source_digest,start,timezone'||!studioReviewHex(form.source_action_id,32)||!studioReviewHex(form.source_digest,64)||!studioReviewHex(form.event_digest,64)||typeof form.event_id!=='string'||!/^[A-Za-z0-9_-]{1,1024}$/.test(form.event_id))return false;
   submitText(command);return true;
 });
@@ -1594,7 +1595,7 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   if(value.operation==='confirm')window.VanceStudio?.clearTransientRead?.();
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
-const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read','jira-read','calendly-read','miro-read','monday-read','box-read','confluence-read']);
+const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read','jira-read','calendly-read','miro-read','monday-read','box-read','confluence-read','google-analytics-read']);
 function readTargetBinding(){
   if(!studioReadConnectionControls||studioOwnerOffline||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};
@@ -2102,10 +2103,15 @@ if(window.VanceCompanyWordGamePanel&&el('studio-word-game-panel')){
     window.VancePrivateContextExport.mount(el('studio-private-export-panel'),{binding:privateExportBinding,
       request:value=>{const b=privateExportBinding();if(!b||value.scope!==b.scope||value.generation!==b.generation||!studioReviewHex(value.request,24)||value.type!=='studio-private-context-export')return false;send(value);return true;},
     }):null;
+  const checkinPlanBinding=()=>{const b=offlineHandoffBinding();return b&&!b.offline&&typeof studioOwnerZone==='string'?{scope:b.scope,generation:b.generation,context:b.context,zone:studioOwnerZone}:null;};
+  checkinPlanPanel=window.VanceCheckinSchedule&&el('studio-checkin-plan-panel')?
+    window.VanceCheckinSchedule.mount(el('studio-checkin-plan-panel'),{binding:checkinPlanBinding,
+      request:value=>{const b=checkinPlanBinding();if(!b||value.scope!==b.scope||value.generation!==b.generation||!studioReviewHex(value.request,24)||value.type!=='studio-checkin-schedule')return false;send(value);return true;},
+    }):null;
   companyGamePanel=Object.freeze({
-    sync(){game.sync();companyLetterPanel?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();},
-    retire(){game.retire();companyLetterPanel?.retire();companyQuietPanel?.retire();offlineHandoffPanel?.retire();privateExportPanel?.retire();},
-    end(){game.end();companyLetterPanel?.end();companyQuietPanel?.end();offlineHandoffPanel?.end();privateExportPanel?.end();},
+    sync(){game.sync();companyLetterPanel?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();checkinPlanPanel?.sync();},
+    retire(){game.retire();companyLetterPanel?.retire();companyQuietPanel?.retire();offlineHandoffPanel?.retire();privateExportPanel?.retire();checkinPlanPanel?.retire();},
+    end(){game.end();companyLetterPanel?.end();companyQuietPanel?.end();offlineHandoffPanel?.end();privateExportPanel?.end();checkinPlanPanel?.end();},
     receive(value){game.receive(value);},
   });
   const gameObserver=new MutationObserver(()=>companyGamePanel?.sync());
@@ -2173,7 +2179,7 @@ ws.onmessage=({data})=>{
   if(['studio-word-game-reply','studio-word-game-result','studio-word-game-retired'].includes(value.type)){companyGamePanel?.receive(value);return;}
   if(value.type==='studio-state'&&connected){
     const scope=value.studio?.scope;
-    if(!Number.isSafeInteger(scope)||scope>=companyScope){studioOwnerWorkspace=scope===companyScope&&value.studio?.account_kind==='owner'&&value.studio.enabled===true;stockComparison?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();if(studioOwnerWorkspace){channelWordingPanel?.accept(value.studio.wording_channels);quietHoursPanel?.accept(value.studio.quiet_hours,value.studio.checkin_schedule);}else{channelWordingPanel?.clear();quietHoursPanel?.clear();}}
+    if(!Number.isSafeInteger(scope)||scope>=companyScope){studioOwnerWorkspace=scope===companyScope&&value.studio?.account_kind==='owner'&&value.studio.enabled===true;studioOwnerZone=studioOwnerWorkspace&&typeof value.studio?.time_zone==='string'?value.studio.time_zone:null;stockComparison?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();checkinPlanPanel?.sync();if(studioOwnerWorkspace){channelWordingPanel?.accept(value.studio.wording_channels);quietHoursPanel?.accept(value.studio.quiet_hours,value.studio.checkin_schedule);}else{channelWordingPanel?.clear();quietHoursPanel?.clear();}}
   }
   if(value.type==='studio-state'){if(connected){if(Number.isSafeInteger(value.studio?.scope)&&value.studio.scope>companyScope){studioListenPanel?.clear();clearPendingReply();retireTasksCreateDraftRequest();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();studioCalendarEntryAvailable=false;studioCalendarZone=null;}if(value.studio?.scope===companyScope){if(studioReminderSeriesAvailable&&typeof value.studio.time_zone==='string'){if(studioReminderSeriesZone!==value.studio.time_zone)window.VanceStudio?.clearReminderSeries?.();studioReminderSeriesZone=value.studio.time_zone;}if(typeof value.studio.todo_create_available==='boolean'){studioTodoCreateAvailable=value.studio.todo_create_available;if(!studioTodoCreateAvailable)window.VanceStudio?.clearTodoCreateEntry?.();}studioLeadQueueAvailable=value.studio.lead_queue_available===true;studioBriefingAvailable=value.studio.briefing_controls_available===true;if(typeof value.studio.tasks_create_available==='boolean'){studioTasksCreateAvailable=value.studio.tasks_create_available;if(!studioTasksCreateAvailable)retireTasksCreateDraftRequest();}const zone=value.studio.calendar_entry_available===true&&typeof value.studio.time_zone==='string'?value.studio.time_zone:null;if(studioCalendarZone!==zone||zone===null){window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}studioCalendarZone=zone;studioCalendarEntryAvailable=zone!==null;}studioMessage(value);}return;}
   if(value.type==='transcript-shadow'){readTranscriptShadow(value);return;}
@@ -2337,6 +2343,7 @@ ws.onmessage=({data})=>{
   if(value.type==='ready'){
     connected=true;studioListenPanel?.reset();
     studioOwnerWorkspace=value.studio?.account_kind==='owner'&&value.studio?.enabled===true;
+    studioOwnerZone=studioOwnerWorkspace&&typeof value.studio?.time_zone==='string'?value.studio.time_zone:null;
     studioLocalReview=value.local_review===true;
     studioReminderAvailable=value.local_reminders===true;studioReminderSeriesAvailable=value.studio_reminder_series===true&&studioReminderAvailable;studioReminderSeriesZone=studioReminderSeriesAvailable&&typeof value.studio?.time_zone==='string'?value.studio.time_zone:null;
     studioMemoryAvailable=value.studio_memory===true;
@@ -2444,6 +2451,7 @@ ws.onmessage=({data})=>{
   if(value.type==='studio-quiet-hours-result'){quietHoursPanel?.receive(value);return;}
   if(value.type==='studio-offline-handoff-result'){offlineHandoffPanel?.receive(value);return;}
   if(value.type==='studio-private-context-export-result'){privateExportPanel?.receive(value);return;}
+  if(value.type==='studio-checkin-schedule-result'){checkinPlanPanel?.receive(value);return;}
   if(value.type==='voice-selection-error'){if(confirmedVoice&&voices.some(v=>v.voiceURI===confirmedVoice))el('voice').value=confirmedVoice;status(value.message);return;}
   if(value.type==='interrupted'){if(!Number.isSafeInteger(value.generation)||value.generation<generation)return;companyGamePanel?.retire();retireReplyCopy();window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearCombinedDayPlan?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearLearnPublicDocs?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearTasksCompletion?.();window.VanceStudio?.clearCalendarOffer?.();window.VanceStudio?.clearGmailReply?.();dismissTranscriptShadow(false);if(studioReviewCurrent()&&Number.isSafeInteger(value.generation)&&value.generation>=generation)studioActionReview.generation=value.generation;generation=value.generation;acceptStudioListening(value);confirmWordGameStop(generation);if(pendingReplyPresentation&&pendingReplyPresentation.generation!==null&&Number.isSafeInteger(generation)&&generation>pendingReplyPresentation.generation)clearPendingReply();heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
   if(value.type==='status-withdrawn'){

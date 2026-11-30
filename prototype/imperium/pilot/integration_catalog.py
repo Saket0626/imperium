@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    analytics_enabled=False,
+    include_analytics=False,
     confluence_enabled=False,
     include_confluence=False,
 ):
@@ -2229,6 +2231,18 @@ def default_catalog(
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
         ))
+    if analytics_enabled is True or include_analytics is True:
+        from .google_analytics_provider import CAPABILITIES as ANALYTICS_CAPABILITIES, PROPERTY_GET, ACTIVE_USERS, _FIELDS
+
+        app = AppContract("analytics", "google-analytics", "Google Analytics", ("google analytics", "analytics"))
+        apps = (*apps, app)
+        fields = (*sorted(_FIELDS), "task_epoch")
+        for name, hints in ((PROPERTY_GET, ("analytics metadata", "property metadata")), (ACTIVE_USERS, ("analytics active users", "active users"))):
+            operations = (*operations, OperationContract.from_capability(
+                name, app, ANALYTICS_CAPABILITIES[name],
+                ReceiptContract(fields, "Exact separately reviewed Analytics property read; temporary display only.", True),
+                hints, implementation="pilot" if analytics_enabled is True else "candidate",
+            ))
     if confluence_enabled is True or include_confluence is True:
         from .confluence_provider import CAPABILITIES as CONFLUENCE_CAPABILITIES, PAGE_GET as CONFLUENCE_PAGE_GET
 

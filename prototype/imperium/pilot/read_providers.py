@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+ANALYTICS = ReadProvider(
+    "google-analytics-read", "google-analytics", "analytics", "google_analytics",
+    "google_analytics_provider", "GoogleAnalyticsConnector", "google_analytics_connection", "GoogleAnalyticsConnectionStore",
+    frozenset({"analytics.property.get", "analytics.active_users.get"}), (("analytics", "Google Analytics"),),
+    "Connected Google Analytics account", ("google analytics account",), "analytics", "google_subject",
+    ("google-analytics", "google-analytics-read"), ("analytics:%", "google-analytics:%", "google-analytics-read:%"), "google_analytics_plan",
+    ("subject", "analytics_account_id"), metadata_retention="transient-only",
+)
 CONFLUENCE = ReadProvider(
     "confluence-read", "confluence", "confluence", "confluence",
     "confluence_provider", "ConfluenceConnector", "confluence_connection", "ConfluenceConnectionStore",
@@ -693,6 +701,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    ANALYTICS,
     CONFLUENCE,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}

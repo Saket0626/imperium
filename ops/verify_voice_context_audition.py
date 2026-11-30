@@ -15,6 +15,8 @@ def run(page,output,chrome):
     try:
         with browser(chrome,output,profile_prefix='vance-context-audition-chrome-') as (rpc,js,click,screenshot):
             aud='document.querySelectorAll("audio")'
+            # Never alter the owner's system clipboard during an automated fixture.
+            rpc('Page.addScriptToEvaluateOnNewDocument',source="Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('fixture clipboard blocked')}}})")
             rpc('Page.navigate',url=page.as_uri())
             until(lambda:js(f"document.readyState==='complete'&&{aud}.length===9&&Array.from({aud}).every(a=>a.readyState>=2&&Number.isFinite(a.duration))"),seconds=20)
             assert js('performance.getEntriesByType("resource").every(r=>!/^https?:/i.test(r.name))')
@@ -39,7 +41,11 @@ def run(page,output,chrome):
             assert js("Array.from(document.querySelectorAll('.identity')).every(e=>e.textContent==='Identity hidden')")
             js("document.querySelector('input[name=pref-quiet][value=B]').click();true")
             assert js("document.querySelector('input[name=pref-quiet][value=B]').checked&&document.querySelector('#status').textContent.includes('No settings changed')")
-            report['stages'].append('exclusive-stop-reveal-preference')
+            click('#summarize')
+            until(lambda:js("!document.querySelector('#summary-box').hidden&&document.querySelector('#working-summary').value.includes('Company: B')&&document.querySelector('#working-summary').value.includes('Scheduling: Not selected')"),seconds=5)
+            click('#reset-prefs')
+            assert js("document.querySelector('#summary-box').hidden&&!document.querySelector('input[name=pref-quiet][value=B]').checked")
+            report['stages'].append('exclusive-stop-reveal-preference-summary-reset')
             for width in (390,320):
                 rpc('Emulation.setDeviceMetricsOverride',width=width,height=844,deviceScaleFactor=1,mobile=True)
                 until(lambda:js('document.documentElement.scrollWidth<=innerWidth'),seconds=5)

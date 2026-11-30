@@ -96,6 +96,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "analytics.property.get",
+        "analytics.active_users.get",
         "confluence.page.get",
         "zoom.meetings.list",
     }
@@ -288,6 +290,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        analytics_manager=None,
+        analytics_connector=None,
+        analytics_capabilities=None,
         confluence_manager=None,
         confluence_connector=None,
         confluence_capabilities=None,
@@ -394,6 +399,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.analytics_manager, self.analytics_connector = analytics_manager, analytics_connector
+        self.analytics_capabilities = dict(analytics_capabilities or {})
         self.confluence_manager, self.confluence_connector = confluence_manager, confluence_connector
         self.confluence_capabilities = dict(confluence_capabilities or {})
         self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
@@ -1118,6 +1125,9 @@ class Pilot:
 
         if selected_cancel(text) or cancel_check(text):
             return self._reply(task,"Use the exact selected event in normal connected Studio. Nothing was removed or retried.")
+        from .studio_task_calendar import recognizes as task_calendar_request
+        if task_calendar_request(text):
+            return self._reply(task,"Choose the current exact Google task in connected Studio. No event was created.")
         from .studio_calendar_task import recognizes as calendar_task_request
         if calendar_task_request(text):
             return self._reply(task,"Choose the current exact Calendar event and admitted Google Tasks list in connected Studio. No task was created.")
@@ -1870,6 +1880,10 @@ class Pilot:
         if args.get("name")=="calendar.cancel" or "calendar_cancel_source" in args:
             from .studio_calendar_cancel import binding_current
 
+            if not binding_current(self,task["account_id"],args):
+                return False
+        if "task_calendar_source" in args:
+            from .studio_task_calendar import binding_current
             if not binding_current(self,task["account_id"],args):
                 return False
         if "gmail_calendar_source" in args:

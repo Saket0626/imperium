@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    ANALYTICS,
     CONFLUENCE,
 )
 from .studio_connections import _current
@@ -74,6 +75,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        ANALYTICS.namespace,
         CONFLUENCE.namespace,
     )
 )
@@ -544,6 +546,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == ANALYTICS.namespace:
+        from .google_analytics_provider import PROPERTY_GET
+
+        return (ANALYTICS, "Property", tuple(
+            (target, ((PROPERTY_GET, "Prepare property metadata", f'Read Google Analytics metadata for property ID "{target}"'),))
+            for target in grant.property_ids
+        ))
     if namespace == CONFLUENCE.namespace:
         from .confluence_provider import PAGE_GET
 

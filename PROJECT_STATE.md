@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Current product checkpoint — GA4, Tasks→Calendar, Company schedule and listening feedback
+
+Integrated source regression 234/234, 97.931s. All current browser proofs use authorized disposable synthetic accounts; no new provider consent, live customer data, sends, or spend.
+
+- [Google Analytics](docs/google-analytics-exact-property-read.md): independent pinned subject/account/property grant, current standard exact property metadata plus separate reviewed aggregate activeUsers over 1–31 completed property-local days. Reject sampling, loss, thresholds and uncertain coverage; decimal strings retain exact precision. Exact 6 GETs for metadata and 6 GETs + one fixed read-only report POST. 17 focused checks, authenticated Chrome desktop/mobile proof report SHA256 `75c62d8a51cc7b5bcd90b37f80742d01f7a61b7095d2b03af27d5285362a70ec`. Registry 37 read families / 60 operations / 38 scoped directory surfaces, not live integrations.
+- [Tasks→Calendar](docs/studio-task-calendar.md): exact positively verified current root task, editable title and date-only due suggestion, both clocks blank, forced explicit timezone/independent Calendar review, one fixture event create and readback; source task unchanged. 23 related checks (6 focused), stale/revoked/partial/tampered/duplicate sources denied. Actual Chrome report SHA256 `a84c5417ed6fa4c2608d6ad701b4ebf9ed320dfd560f66011c053f89708c3f59`.
+- [Company check-in schedule](docs/studio-checkin-schedule.md): production preview only of daily/weekly exact time/day/zone/next slot and quiet/contact conflicts; fixture-only exact route-bound reviewed Apply/reschedule, independent one-use consent, scope/mute/revision/route/order fences. No production enablement, worker or SMS. 36 related tests, actual authenticated desktop/mobile Chrome seven stages, 11→0 graceful process closure, report SHA256 `1c74199fed04defd50259b1c0b671adcad44ffff65ece61336545958e32117b4`.
+- Voice Lab 02 now supports an explicit copyable/resettable blinded listening summary, no upload, persisted choice or default voice change. All nine WAV file hashes identical before/after; actual Chrome four stages, mobile 320/390, nine direct fallbacks, exclusive playback/Stop and clipboard-denial fallback, strict close. Report SHA256 `4e3600ed26bacff1582a3286e21027646ab9caab510025e8858c94efa2488099`, canonical HTML SHA256 `3a5bb1fdd2f6562c96e8d8551aade8f1d99a6810112e69ccb1f3a968bf9c89be`. First candidate had JS literal newline syntax error; corrected before promotion. No human hearing observed.
+
+Live SMS, real carrier call, Google current connection/action, Hume access/audio consent, human listening and flight/diving validation remain separate open gates.
+
 ## Separate Company no-tool repair candidate
 
 Actual reply-only local Qwen candidate against five prior failed Company inputs plus two new holdouts, no action schema or old context. Original mechanical 2/7; one false positive inferred inner state/unprovided hum, closer review at most1/7; five unsupported first-person recall outputs withheld by unchanged guard. Actual report SHA256 `db81907351ddcef717193022fc4f6af17b8180c8fc1ef394883f33cfbf19520d`, child/port closed; no production repair pass, no prompt promotion, no human quality claim. [Evidence](docs/current-model-threads.md). $0.

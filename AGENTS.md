@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- GA4 independent trusted expiring exact subject/account/property scope, standard untrashed direct property only; explicit separately reviewed activeUsers report 1–31 completed property-local days, exact decimal and complete coverage only. No visitor identity, search, mutation, import or live claim.
+- Tasks→Calendar exact positively verified current root task, literal editable title/date-only suggestion, explicit times/zone and separate Calendar approval, current source/permission and duplicate fences; task unchanged.
+- Company check-in production preview-only without independently verified messaging route; fixture-only exact route-bound schedule Apply, one-use consent and revision/epoch/order fences. No actual opt-in or SMS.
+- Voice Lab 02 preference summary explicitly copy/reset only, same exact nine WAVs, no automatic preference persistence, send or promotion.
+
 - Confluence exact independent resource-site-restricted scope pair, singleton site, documented current actor and exact owned current page metadata only, no body/drafts/expansions/history or Jira authorization reuse.
 - Calendar→Tasks exact current normal verified event snapshot, editable literal title, blank optional due date and explicitly selected separately admitted list, separate existing Tasks create review and exact duplicate/source/grant proofs through dispatch; no Calendar write.
 - Private offline context export only explicit selected proven facts and literal handoff notes in current authenticated personal/habitat scope; exact preview+confirm, revalidate digests/current scope, separate local plaintext JSON download, no automatic upload/import/retention/other contexts or work/history/provider/connected draft data. Separate device copy not erased by VANCE deletion.

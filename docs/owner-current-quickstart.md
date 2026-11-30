@@ -1,5 +1,12 @@
 # Use VANCE now — owner pilot
 
+### Schedule a verified task and preview check-ins
+
+- Open a positively verified eligible Google Tasks row, select **Schedule in Calendar**, edit the title/date, choose both times and time zone, then review the independent event. The source task is unchanged; live Calendar access is separate.
+- In connected personal/habitat Company, preview the next daily/weekly check-in with explicit local time, zone and quiet-hours conflict. Current production is preview-only; no new sending consent.
+- Connections includes **Google Analytics**, independently admitted exact property metadata and separate completed-date active-user aggregate read. Actual Analytics account/consent required.
+- Voice Lab 02 has an optional copyable blinded listening summary and Reset. Choices stay on the current page; nothing is sent or selected for standard Studio.
+
 ### Calendar follow-ups and private exports
 
 - After a verified eligible Calendar event is displayed, choose **Create Google task**. Review the suggested literal title, select the separately admitted list and optional due date, then approve the independent task. Calendar is unchanged; actual connected prerequisites still apply.

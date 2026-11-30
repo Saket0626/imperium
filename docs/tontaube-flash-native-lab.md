@@ -1,5 +1,9 @@
 # Alternative local streaming voice: Tontaube Flash admission
 
+## Voice Lab 02 listening feedback
+
+The canonical local Voice Lab 02 now offers an explicit copy-preferences summary (A/B/C by context, with whether names were revealed) and Reset. When clipboard is unavailable/denied the exact textarea remains selectable. No automatic upload, durable selection, or regular voice change. All nine audio hashes match the previously verified artifact. Actual Chrome four stages, mobile 320/390, nine direct WAV decodes, exclusive playback/Stop, denied clipboard fallback, strict close; report `Voice Lab 02 candidate-b/preview-summary/report.json` SHA256 `4e3600ed26bacff1582a3286e21027646ab9caab510025e8858c94efa2488099`. Candidate A failed due to a literal newline in JavaScript; corrected and rechecked before replacing canonical HTML. No human hearing/comfort evidence.
+
 **Lab only — not a VANCE voice selection or quality claim.** The current
 stock Pocket renderer remains unchanged. The previous actual clock-word
 candidate failed; a different renderer with its own verbalizer and a
