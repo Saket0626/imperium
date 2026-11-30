@@ -2,6 +2,8 @@
 
 ### Calendly, Calendar reminder handoff, quiet Company and native candidate audition
 
+Exact pushed `52d718a4ed887d9fce6420c41895677c9f65ddda` archive 105/105 (47.958s), 461 runtime byte matches, wheel SHA256 `029d9b07084b8a0080a6d8bf23729f2e4c1d37affc59c76c202810118f98bd01`, report `.vance/archive-calendly-quiet-native-20261202/report.json` SHA256 `9909443b183ef0c5317aa7ae7fea77133a1d7a81453d26f9e14cd5a8f9f6a396`. No skips, $0.
+
 Integrated source 100/100; actual 116-screenshot Showcase six browser stages incl mobile 320/390 and direct WAV fallbacks. Calendly independent read fixture 13 tests/5 browser stages; Calendar reminder exact snapshot 40 related tests/3 browser stages with one independently reviewed durable local reminder; quiet Company 21 V8 guards/8 browser stages with no external effects. Actual native Marcus first appendable audio 206–383ms and cancel release 62.49ms. Held-out 6 phrases per voice, Whisper joint 6/6 Marcus, 4/6 George, 5/6 Alba; Vosk 4/6, 3/6, 4/6. Original strict and format-only grades preserved; no human hearing or default voice promotion. [Native details](tontaube-flash-native-lab.md). $0. No live Calendly, carrier, Hume or external action claim.
 
 ### Exact public preview replay, comparison-only level match, Jira and protected task lifecycle

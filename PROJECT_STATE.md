@@ -2,6 +2,8 @@
 
 ## Current checkpoint — Calendly, Calendar reminder, quiet Company and native Marcus audition
 
+Exact pushed `52d718a4ed887d9fce6420c41895677c9f65ddda` archive 105/105 (47.958s), 461 runtime byte matches, wheel SHA256 `029d9b07084b8a0080a6d8bf23729f2e4c1d37affc59c76c202810118f98bd01`, report `.vance/archive-calendly-quiet-native-20261202/report.json` SHA256 `9909443b183ef0c5317aa7ae7fea77133a1d7a81453d26f9e14cd5a8f9f6a396`. No skips, $0.
+
 Integrated source 100/100 in 45.153s. Actual local Showcase 03 now contains 116 screenshots, four WAVs and 33 scoped surfaces; six Chrome stages, 320/390px, direct WAV fallback and strict close (report SHA256 `b3961d9eb0afbd6360f830696b268a37ae7e1c910523f42863080073abae47db`). $0.
 
 - [Calendly](docs/calendly-exact-event-type-metadata.md): independent identity-bound exact owned solo event-type metadata, 13 tests including 23 negative variants; five actual synthetic browser stages, report SHA256 `0e0559e2c29dd8b5f494e781b4045c4934880c179cdfb0dc7d7915c226be8b75`. 32 read families, 54 read operations, 33 directory surfaces. Live eligible app and consent remain gated.
