@@ -2,6 +2,8 @@
 
 ## Current product checkpoint — GA4, Tasks→Calendar, Company schedule and listening feedback
 
+Exact product `1034d1eb59160746ecab0706d0f935d6ced7ae7a` pushed and verified remotely; clean archive 103/103, 493 matching runtime paths, no skips, 41.529s tests, wheel SHA256 `f58d7557bc5bf257b5a8cc2ea0e2cb741b48f3fc6d5f386b9f4b42b093667e64`, report SHA256 `f9da49a0675e700f9030ac430c7032e59a1d9ab475a0754b1f9e3970fcc38f31`. Refreshed local Showcase 03: 157 actual screenshot panels, 38 scoped surfaces, four exact WAVs, all six actual browser stages including mobile 320/390 and direct WAV fallback; strict closure, no provider/hearing claim. Final report SHA256 `702899e0a8a223963a1a6e099369d28d018496a7c3c453fef4490e4438e9eb1e`. $0.
+
 Integrated source regression 234/234, 97.931s. All current browser proofs use authorized disposable synthetic accounts; no new provider consent, live customer data, sends, or spend.
 
 - [Google Analytics](docs/google-analytics-exact-property-read.md): independent pinned subject/account/property grant, current standard exact property metadata plus separate reviewed aggregate activeUsers over 1–31 completed property-local days. Reject sampling, loss, thresholds and uncertain coverage; decimal strings retain exact precision. Exact 6 GETs for metadata and 6 GETs + one fixed read-only report POST. 17 focused checks, authenticated Chrome desktop/mobile proof report SHA256 `75c62d8a51cc7b5bcd90b37f80742d01f7a61b7095d2b03af27d5285362a70ec`. Registry 37 read families / 60 operations / 38 scoped directory surfaces, not live integrations.
