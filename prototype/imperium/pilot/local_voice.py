@@ -7920,6 +7920,12 @@ def _studio_reasoner(
             and not crew_timezone
             and admitted_topic_prefix_recipe(reasoning, key=key)
         ),
+        _literal_fact_body=bool(
+            admitted_owner
+            and not owner_offline
+            and not crew_timezone
+            and admitted_topic_prefix_recipe(reasoning, key=key)
+        ),
         _same_turn_repair_rewrite=bool(admitted_owner and not owner_offline and not crew_timezone),
         _same_turn_repair_offline=_research_offline_repair,
         _offline_geography=_research_offline_geography,

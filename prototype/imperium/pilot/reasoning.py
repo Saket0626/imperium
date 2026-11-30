@@ -365,6 +365,7 @@ class ChatReasoner:
         _compact_local_clock=False,
         _literal_topic_body=False,
         _literal_topic_prefix_cache=False,
+        _literal_fact_body=False,
         _same_turn_repair=False,
         _same_turn_repair_rewrite=False,
         _same_turn_repair_offline=False,
@@ -418,6 +419,7 @@ class ChatReasoner:
             or type(_literal_topic_body) is not bool
             or type(_literal_topic_prefix_cache) is not bool
             or (_literal_topic_prefix_cache and not _literal_topic_body)
+            or type(_literal_fact_body) is not bool
             or type(_same_turn_repair) is not bool
             or type(_same_turn_repair_rewrite) is not bool
             or type(_same_turn_repair_offline) is not bool
@@ -444,7 +446,7 @@ class ChatReasoner:
                 or system_message_mode != "separate"
                 or _startup_probe
             )
-            or _literal_topic_body
+            or (_literal_topic_body or _literal_fact_body)
             and (
                 parts.scheme != "http"
                 or parts.hostname != "127.0.0.1"
@@ -483,6 +485,7 @@ class ChatReasoner:
         self._compact_local_clock = _compact_local_clock
         self._literal_topic_body = _literal_topic_body
         self._literal_topic_prefix_cache = _literal_topic_prefix_cache
+        self._literal_fact_body = _literal_fact_body
         self._same_turn_repair = _same_turn_repair
         self._same_turn_repair_rewrite = _same_turn_repair_rewrite
         self._same_turn_repair_offline = _same_turn_repair_offline
@@ -642,6 +645,7 @@ class ChatReasoner:
                 and _standalone_composition(history, capabilities)
             )
             topic_body = None
+            fact_body = None
             topic_request = None
             topic_prefix_cache = False
             repair_version = None
@@ -673,6 +677,11 @@ class ChatReasoner:
                         and len(history) >= 3
                         and [row["role"] for row in history[-3:]] == ["user", "assistant", "user"]
                     )
+                if self._literal_fact_body and channel == "voice" and topic_body is None:
+                    from . import literal_fact_composition
+
+                    topic_request = history[-1]["content"]
+                    fact_body = literal_fact_composition.fact_envelope(topic_request)
                 capabilities, catalog, scope = {}, {}, None
                 history, memories = [history[-1]], []
             local_clock = bool(
@@ -712,6 +721,10 @@ class ChatReasoner:
                 if acknowledgment
                 else literal_composition.INSTRUCTION + "\nInstruction version: " + literal_composition.VERSION
                 if topic_body is not None
+                else literal_fact_composition.INSTRUCTION
+                + "\nInstruction version: "
+                + literal_fact_composition.VERSION
+                if fact_body is not None
                 else _COMPOSITION + "\nInstruction version: " + COMPOSITION_INSTRUCTION_VERSION
                 if composition
                 else SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
@@ -763,7 +776,7 @@ class ChatReasoner:
                     "role": "user",
                     "content": reference_extract.envelope(reference_source, history[0]["content"]),
                 }
-            if topic_body is not None:
+            if topic_body is not None or fact_body is not None:
                 if (
                     latest is None
                     or latest["content"] != topic_request
@@ -774,7 +787,7 @@ class ChatReasoner:
                     raise ValueError()
                 # Envelope is request data only; the actual owner turn in
                 # the conversation journal remains untouched.
-                latest = {"role": "user", "content": topic_body.message()}
+                latest = {"role": "user", "content": (topic_body or fact_body).message()}
             if reply_only and latest is None:
                 raise ValueError()
             history_start = len(messages)
@@ -953,6 +966,7 @@ class ChatReasoner:
                         or latest is None
                         or context_reduced
                         or topic_body is not None
+                        or fact_body is not None
                         or drafting
                         or extracting
                     ):
@@ -1064,6 +1078,17 @@ class ChatReasoner:
                 )
                 if metrics is not None:
                     metrics["literal_topic_body"] = "rendered" if valid else "rejected"
+            if fact_body is not None:
+                from .literal_composition import rejected_reply
+
+                valid = literal_fact_composition.body_valid(fact_body, value["reply"], topic_request)
+                value["reply"] = (
+                    literal_fact_composition.render(fact_body, value["reply"])
+                    if valid
+                    else rejected_reply(wording_profile)
+                )
+                if metrics is not None:
+                    metrics["literal_fact_body"] = "rendered" if valid else "rejected"
             if context_reduced:
                 value["host_context_reduced"] = True
             return value, observed

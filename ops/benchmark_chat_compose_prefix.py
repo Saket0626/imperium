@@ -102,6 +102,10 @@ class Observer(ObservedReasoner):
         # arm may inherit production prefix reuse before our exact transform.
         if getattr(reasoner, "_literal_topic_prefix_cache", False):
             reasoner._literal_topic_prefix_cache = False
+        # A future separately measured factual-body lane must not silently
+        # enter either arm of this earlier broad prefix comparison.
+        if getattr(reasoner, "_literal_fact_body", False):
+            reasoner._literal_fact_body = False
         super().__init__(reasoner, stage_metrics=True)
         self.mode = mode
 

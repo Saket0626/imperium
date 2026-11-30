@@ -64,6 +64,9 @@ class LiteralTopicPrefixCacheTests(unittest.TestCase):
     def test_opening_fact_draft_and_unvalidated_response_do_not_gain_new_authority(self):
         baseline, candidate = self.model(), self.model()
         baseline._literal_topic_prefix_cache = False
+        # Isolate the original prefix-only comparison from the independently
+        # measured factual-body lane. Its admission and wire have separate tests.
+        baseline._literal_fact_body = candidate._literal_fact_body = False
         for context, reply in (
             (request_context(SAM), SAM_BODY),
             (request_context(LEE, history=HISTORY), LEE_DRAFT),
@@ -98,3 +101,4 @@ class LiteralTopicPrefixCacheTests(unittest.TestCase):
             self.assertTrue(model._literal_topic_prefix_cache)
             benchmark.Observer(model, arm)
             self.assertFalse(model._literal_topic_prefix_cache)
+            self.assertFalse(model._literal_fact_body)

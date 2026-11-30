@@ -7,6 +7,12 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+In the normal connected Studio, try **Search Microsoft Learn public docs for "How does .NET garbage collection work?"**. Send opens a local review, not an internet request. Verify the exact public query, check the consent and confirm; the temporary view shows official source references rather than an invented answer. Do not enter private information. The launcher reuses the installed pinned public SDK when available. One separately reviewed synthetic production-connector lookup succeeded; the actual Studio browser flow was verified with a fixture. [Microsoft Learn](studio-learn-public-docs.md).
+
+From **Activity → Local checklist**, select **Prepare local reminder** on a current open item. Its exact title/date fill a separate local draft, but the time stays blank. Choose the clock, check it, request review and separately confirm. The checklist is not modified. This works in normal and Offline Studio. [Workflow](studio-checklist-reminder-handoff.md).
+
+For exact supplied facts, try **Draft an email to Nia saying the archive pickup is Friday at 4 PM in Room 18. Sign it Morgan. Just compose the wording; don't send it.** On the admitted pinned normal local model, VANCE validates the model's text against those exact facts and formats the recipient/signature; it does not send anything. Uncovered free-form drafts continue to use normal reasoning. [Factual draft evidence](literal-fact-composition.md).
+
 Type **Read Crossref metadata for DOI "10.1103/PhysRev.47.777"**, or an exact Wikimedia title/public NWS coordinate request, and Send. VANCE offers a temporary local source review. Open the prefilled form, review and explicitly consent before any internet request. This typed shortcut does not use the ordinary model or save the lookup text to chat. [Examples and evidence](studio-public-research-intent.md).
 
 For bounded public knowledge, normal Studio’s **Connections → Public knowledge** can review one exact English Wikipedia article title and show the attributed intro temporarily. It needs an explicitly configured project contact/User-Agent before requests are available; no account connection or inferred personal data. The source is community-edited, not independently verified, and is unavailable offline.

@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Reviewed production MCP, exact local reminder planning and factual drafts
+
+`95050c3b7a44fff443a7cef88533ca7cddd508a7` preserves source-pinned actual authenticated MCP browser six-stage fixture and actual Normal/Offline checklist→reminder four-stage fixture, both strict closed. Separately live production MCP connector disposable exact synthetic review returned eight verified official references in16.922s, no account/model/private data or spend. Actual local reminder one durable exact schedule per mode, no checklist modification/implicit clock; no model/provider. [MCP](studio-learn-public-docs.md) · [Reminder](studio-checklist-reminder-handoff.md). Actual local Qwen strict factual draft paired 0/4→4/4 (two withheld and two strict-format/identity baseline failures; not general model accuracy), exact recipient/fact/signature and body validation/no-effect, actual request equivalence after narrow production selector. [Model](literal-fact-composition.md). Actual George/Alba clock-word synthesis trial rejected 4/8→4/8 machine exact, no automatic pronunciation change, no human claim. [Voice study](spoken-clock-readback-study.md). Live handset, Hume and physical listening remain separate. $0.
+
 Exact `4981b9364763e21c49f9f251ec3b8bc53e443049` archive: 90/90 tests (55.792s), 413 byte-matched runtime paths, verified wheel SHA256 `db61630a5a95838c368b974e357782aeff4765f3ddb64303fbdb6de3aef13626`. Final integrated source 145/145 and ops 17/17. Actual updated showcase 68 screenshots, four decoded WAV clips, 27 scoped surfaces; six Chrome stages including mobile/strict closure `preview-voice-isbn-mcp/report.json`. Physical voice quality and live handset remain unverified.
 
 ### Voice continuity, public research and local inference

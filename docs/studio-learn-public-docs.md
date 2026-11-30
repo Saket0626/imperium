@@ -25,3 +25,32 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 .venv\Scripts\python.exe -m unittest -v test_pilot_learn_public_mcp_guards test_pilot_learn_public_mcp test_pilot_studio_public_research_intent test_pilot_studio_openlibrary_public test_pilot_studio_crossref_public test_pilot_studio_wikipedia_public
 .venv\Scripts\python.exe ops/test_voice_studio_learn_public.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/studio-learn-public-NEW
 ```
+## Actual production connector public lookup
+
+After the authenticated browser fixture passed, the exact production
+`LearnPublicConnector` and pinned worker were exercised through a separate
+one-use disposable review using the same synthetic public .NET question as
+the previous feasibility trial. No owner Store, real account, model or
+credentials were opened. Official [Microsoft Learn MCP availability and
+pricing](https://learn.microsoft.com/en-us/training/support/mcp) document no
+charge and no authentication. Actual private evidence:
+`.vance/learn-public-product-live-20261202/report.json`, SHA-256
+`03c7b39b8057c55aae51e2ba78907d06e2c5cf3f3caf97bbe38ec581f6156b36`.
+
+One reviewed attempt, verified production connector result in **16.922s**
+(including fresh isolated SDK extraction), eight exact projected official
+source references including [garbage collection generations](https://learn.microsoft.com/dotnet/standard/garbage-collection/fundamentals#generations).
+The exact admission/receipt match and temporary result passed; the generic
+audit excludes the query, sources and raw provider text. Worker returned
+through its owned IPC/cleanup boundary, source hashes unchanged, no retry,
+action, owner data, credentials, model or spending. This is live production
+connector evidence plus separately authenticated Studio browser **fixture**
+evidence, not a live human browser session, actual connected account or
+additional app count. Preserve the earlier research/list failures and exact
+browser source commit separately. Reproduce only with a new output directory
+and the same explicitly authorized public test; no automatic live retries:
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.venv\Scripts\python.exe ops/probe_learn_public_product_live.py --output .vance/NEW-learn-product-live
+```

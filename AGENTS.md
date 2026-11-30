@@ -13,10 +13,23 @@
   envelope inside prior conversation on authenticated normal local admitted
   Vulkan recipe with sufficient context. Broad factual draft candidate failed
   holdout and remains unchanged; no new tools, history, data or permissions.
-- MCP public Learn evidence is isolated research: exact official free endpoint,
-  current discovery and pinned observed query-only schema, once-only fixed
-  synthetic search, bounded official-source projection, no credentials/owner
-  data/account integration/execution authority. No new app count.
+- Microsoft Learn public MCP Studio requires current normal authenticated owner,
+  exact visible public query and separate checked consent, pinned verified SDK
+  bytes/fresh child, live discovery and exact query-only observed schema,
+  current permit immediately before one fixed search, bounded literal source
+  projection and generic audit. No arbitrary endpoint/tool, private context,
+  durable query/result, model or account execution. Actual public connector
+  proof uses a disposable synthetic review only; no added app count.
+- Checklist→reminder is an explicit current displayed open-row snapshot
+  transfer of exact title/optional planning date into separate local reminder
+  draft with blank time. Existing time check and explicit durable approval
+  required. No checklist mutation, automatic time, duplicate or link.
+- Factual wording-only draft is an admitted local model lane only for exact
+  explicit supplied name/declarative fact/optional signature/no-send envelope.
+  Model body independently validated against literal fact; exact names host
+  formatted, no provider authorization or generic conversation change.
+- Clock-word readback candidate rejected on eight actual matched Pocket
+  pairs, no production transform, no human quality claim.
 
 - Text Calendar offer: explicit authenticated same-owner/binding/focus native
   or Bandwidth follow-up to one complete delivered saved-opening reply,

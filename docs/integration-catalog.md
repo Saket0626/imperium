@@ -1,13 +1,23 @@
 # Expanding the VANCE integration catalog
 
-The [Microsoft Learn MCP feasibility probe](microsoft-learn-mcp-feasibility.md)
-now completed one real free anonymous public documentation search through the
+The [Microsoft Learn public Studio workflow](studio-learn-public-docs.md)
+now makes the earlier isolated MCP research usable: explicit exact public
+query, separate consent, verified optional SDK, fresh dynamic manifest and
+per-call permit, temporary official source references, no durable query or
+result. Actual authenticated six-stage Chrome fixture and separate live
+production connector synthetic review both passed; eight official-source
+references, 16.922s including fresh extraction, zero spend or credentials.
+This is a public information source, not an owner-connected application or
+a generic unreviewed MCP tool gateway. New app count is unchanged.
+
+The earlier [Microsoft Learn MCP feasibility probe](microsoft-learn-mcp-feasibility.md)
+completed one real free anonymous public documentation search through the
 official pinned MCP SDK after dynamically discovering and admitting the exact
 observed query-only manifest. One tools/call HTTP200, 20 projected
 official-source URLs including relevant garbage-collection references, no owner data or external effects, 4.665s. This is the
 first actual MCP source lookup, not a new live connected account or production
-MCP client. The next slice is an explicit owner-reviewed transient research
-workflow using the same restricted discovery/transport boundary.
+MCP client at that checkpoint. The reviewed Studio workflow above is the
+subsequent product integration using that restricted boundary.
 
 The [Open Library ISBN lookup](openlibrary-public-isbn.md) is a separate
 implemented public-information Studio lane. Exact checksum and reviewed
