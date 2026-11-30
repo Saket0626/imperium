@@ -966,6 +966,7 @@ class GoogleConnector:
         before_write: Callable[[], None] | None = None,
         before_submit: Callable[[], None] | None = None,
         expected_reply_source=None,
+        expected_reschedule_source=None,
     ):
         if operation not in CAPABILITIES:
             raise ProviderError("unsupported-capability")
@@ -988,7 +989,14 @@ class GoogleConnector:
                     operation in ("calendar.create", "calendar.update")
                     and saved["state"] not in _RETRYABLE_WRITE_STATES
                 ):
-                    return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
+                    return self._reconcile_calendar(
+                        operation,
+                        args,
+                        operation_id,
+                        digest,
+                        authorized,
+                        expected_reschedule_source=expected_reschedule_source,
+                    )
         if operation == "gmail.search":
             return self._search(args, authorized)
         if operation == "gmail.read":
@@ -1001,10 +1009,24 @@ class GoogleConnector:
             return self._availability(args, authorized)
         if operation == "calendar.list":
             return self._events(args, authorized)
-        return self._write_event(operation, args, operation_id, digest, authorized)
+        return self._write_event(
+            operation,
+            args,
+            operation_id,
+            digest,
+            authorized,
+            expected_reschedule_source=expected_reschedule_source,
+        )
 
     def reconcile(
-        self, operation, args, operation_id, authorized: Callable[[], bool], *, expected_reply_source=None
+        self,
+        operation,
+        args,
+        operation_id,
+        authorized: Callable[[], bool],
+        *,
+        expected_reply_source=None,
+        expected_reschedule_source=None,
     ):
         """Inspect a recorded write without issuing any business mutation.
 
@@ -1055,9 +1077,18 @@ class GoogleConnector:
                 authorized,
                 expected_reply_source=expected_reply_source,
             )
-        return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
+        return self._reconcile_calendar(
+            operation,
+            args,
+            operation_id,
+            digest,
+            authorized,
+            expected_reschedule_source=expected_reschedule_source,
+        )
 
-    def _reconcile_calendar(self, operation, args, operation_id, digest, authorized):
+    def _reconcile_calendar(
+        self, operation, args, operation_id, digest, authorized, *, expected_reschedule_source=None
+    ):
         operation_hash = _digest([self.account_id, operation_id])
         payload = self._event_payload(args, operation_hash, digest, update=operation == "calendar.update")
         event_id = operation_hash if operation == "calendar.create" else args["event_id"]
@@ -1070,6 +1101,7 @@ class GoogleConnector:
         try:
             current = self._call([CALENDAR_EVENTS], authorized, "GET", url)
             self._verify_event(current, payload, event_id)
+            self._selected_reschedule_verified(current, expected_reschedule_source)
         except ProviderError as error:
             if error.code in {
                 "permission-revoked",
@@ -1680,12 +1712,21 @@ class GoogleConnector:
         rows = result.get("items", [])
         if type(rows) is not list or len(rows) > 50 or any(type(row) is not dict for row in rows):
             raise ProviderError("invalid-google-response")
+        from .calendar_personal_event import snapshot, digest
+
         fields = ("id", "etag", "summary", "start", "end", "status", "attendees", "organizer")
+        projected = []
+        for row in rows:
+            item = {key: row[key] for key in fields if key in row}
+            eligible = snapshot(row) if calendar == "primary" else None
+            if eligible is not None:
+                item["personal_reschedule_digest"] = digest(eligible)
+            projected.append(item)
         return self._evidence(
             "calendar.list",
             calendar,
             {
-                "events": [{key: row[key] for key in fields if key in row} for row in rows],
+                "events": projected,
                 "complete": not bool(result.get("nextPageToken")),
                 "coverage": "selected-owned-calendar-only",
                 "untrusted_content": True,
@@ -1768,7 +1809,26 @@ class GoogleConnector:
         except (ValueError, TypeError, KeyError, AttributeError, ProviderError):
             raise ProviderError("calendar-write-unverified", uncertain=True) from None
 
-    def _write_event(self, operation, args, operation_id, digest, authorized):
+    @staticmethod
+    def _selected_reschedule_verified(event, expected):
+        from .calendar_personal_event import snapshot
+
+        if expected is not None and snapshot(event) is None:
+            raise ProviderError("calendar-selected-update-unverified", uncertain=True)
+
+    def _write_event(
+        self, operation, args, operation_id, digest, authorized, *, expected_reschedule_source=None
+    ):
+        from .calendar_personal_event import snapshot, digest as source_digest
+
+        if expected_reschedule_source is not None and (
+            operation != "calendar.update"
+            or args.get("calendar_id") != "primary"
+            or args.get("attendees") != []
+            or args.get("send_updates") != "none"
+            or "description" in args
+        ):
+            raise ProviderError("calendar-selected-update-invalid")
         operation_hash = _digest([self.account_id, operation_id])
         payload = self._event_payload(args, operation_hash, digest, update=operation == "calendar.update")
         calendar = args.get("calendar_id", "primary")
@@ -1789,6 +1849,7 @@ class GoogleConnector:
         private = extensions.get("private", {})
         if current and private.get("vanceOperation") == operation_hash:
             self._verify_event(current, payload, event_id)
+            self._selected_reschedule_verified(current, expected_reschedule_source)
         else:
             if operation == "calendar.create" and current:
                 raise ProviderError("calendar-id-conflict")
@@ -1796,6 +1857,12 @@ class GoogleConnector:
                 not current or current.get("id") != event_id or current.get("etag") != args["etag"]
             ):
                 raise ProviderError("calendar-version-changed")
+            if expected_reschedule_source is not None:
+                observed = snapshot(current)
+                if observed is None or source_digest(observed) != expected_reschedule_source.get(
+                    "source_identity_digest"
+                ):
+                    raise ProviderError("calendar-selected-source-changed")
             # Preserve unrelated private properties during an update.
             if current:
                 payload["extendedProperties"]["private"] = {
@@ -1810,6 +1877,8 @@ class GoogleConnector:
                     )
                 except (ValueError, ProviderError):
                     raise ProviderError("calendar-attendees-unverified") from None
+                if expected_reschedule_source is not None and not same_attendees:
+                    raise ProviderError("calendar-selected-source-changed")
                 if same_attendees:
                     # Google replaces arrays supplied in a PATCH. Keep existing RSVP and guest metadata.
                     wire_payload = payload.copy()
@@ -1821,7 +1890,14 @@ class GoogleConnector:
                 return self._saved_evidence(reservation["payload"], authorized)
             if reservation["state"] != "new":
                 # Another worker may have reserved this operation after our initial read.
-                return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
+                return self._reconcile_calendar(
+                    operation,
+                    args,
+                    operation_id,
+                    digest,
+                    authorized,
+                    expected_reschedule_source=expected_reschedule_source,
+                )
             if operation == "calendar.create":
                 payload["id"] = event_id
             try:
@@ -1848,6 +1924,7 @@ class GoogleConnector:
             try:
                 current = self._call([CALENDAR_EVENTS], authorized, "GET", url)
                 self._verify_event(current, payload, event_id)
+                self._selected_reschedule_verified(current, expected_reschedule_source)
             except ProviderError:
                 self.tokens.finish(self.account_id, operation_id, digest, "uncertain")
                 raise ProviderError("calendar-write-unverified", uncertain=True) from None

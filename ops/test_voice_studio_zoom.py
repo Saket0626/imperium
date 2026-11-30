@@ -95,7 +95,7 @@ def run(chrome, output):
                 until(lambda: js(f"!!document.querySelector({json.dumps(guide)})&&!document.querySelector({json.dumps(guide)}).disabled"))
                 click(guide)
                 until(lambda: js("!document.getElementById('studio-connection-guide').hidden"))
-                assert js("(()=>{const body=document.getElementById('studio-connection-guide-body');return body.textContent.includes('user:read:user')&&body.textContent.includes('meeting:read:list_meetings')&&body.textContent.includes('never follows, presents or retains')&&body.textContent.includes('docs/zoom-self-meeting-metadata.md')&&!body.querySelector('pre')})()")
+                assert js("(()=>{const body=document.getElementById('studio-connection-guide-body');return body.textContent.includes('user:read:user')&&body.textContent.includes('meeting:read:list_meetings')&&body.textContent.includes('http://127.0.0.1/vance-zoom')&&body.textContent.includes('fresh ephemeral local port')&&body.textContent.includes('PlanOnly')&&body.textContent.includes('never follows, presents or retains')&&body.textContent.includes('docs/zoom-self-meeting-metadata.md')&&!body.querySelector('pre')})()")
                 click('#studio-connection-guide-close')
                 mark('read-only-setup-requirements-guide-no-http')
                 selector='button[data-target-namespace="zoom-read"]'

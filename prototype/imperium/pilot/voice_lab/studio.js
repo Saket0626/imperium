@@ -933,7 +933,7 @@
     if(s.recoveryTimer!==undefined&&s.recoveryTimer!==null)clearTimeout(s.recoveryTimer);
     s.recoveryOffer=null;s.recoveryPending=null;s.recoveryTimer=null;s.recoveryStatus='';
   }
-  function discardDetailSelection(){gmailReplyPanel?.clear();calendarOfferPanel?.clear();dateCorrectionPanel?.clear();retireRecoveryToken(detailSelection);detailSelection=null;}
+  function discardDetailSelection(){calendarEntryPanel?.retireReschedule();gmailReplyPanel?.clear();calendarOfferPanel?.clear();dateCorrectionPanel?.clear();retireRecoveryToken(detailSelection);detailSelection=null;}
   function clearTasksCreateRecovery(){
     const s=detailSelection;if(!s||!recoveryOperation(s.operation))return;
     const changed=!!(s.recoveryOffer||s.recoveryPending||s.recoveryStatus||s.pending);
@@ -1069,8 +1069,26 @@
     const selection=gmailReplySelection();if(!selection||!gmailReplyPanel)return;
     const control=node('button','secondary','Reply to this email');control.type='button';control.onclick=()=>{const current=gmailReplySelection();if(!current||JSON.stringify(current)!==JSON.stringify(selection))return;if(gmailReplyPanel.open(current))$('studio-gmail-reply').scrollIntoView({block:'nearest'});};details.append(control);
   }
+  function calendarRescheduleSelection(){
+    const s=detailSelection,v=s?.value,b=calendarEntryLive(),view=window.VanceCalendarEntryPanel?.rescheduleView(v?.calendar_reschedule);
+    if(!ready||!localReview||muted||ended||document.hidden||$('studio-room').hidden||!s||!b||!view||s.operation!=='calendar.list'||s.state!=='verified'||v.state!=='verified'||s.id!==view.source_action_id||v.action_id!==s.id||s.scope!==latestScope||b.scope!==s.scope||b.generation!==view.generation||b.zone!==view.timezone||Date.now()>=view.expires_at*1000)return null;
+    return {scope:s.scope,generation:b.generation,view};
+  }
+  function renderCalendarReschedule(details){
+    const selection=calendarRescheduleSelection();if(!selection||!calendarEntryPanel)return;
+    const list=node('section','task-detail');list.append(node('h4','','Personal events eligible for exact time update'),node('p','note','Choose an exact event from this saved Calendar read. Only organizer-owned, timed, nonrecurring events without guests qualify.'));
+    for(const event of selection.view.events){
+      const row=node('section','recent-dialogue-pair');row.append(node('strong','',event.summary),node('p','task-meta','Current start: '+event.old_start+' · end: '+event.old_end));
+      const control=node('button','secondary','Reschedule this event');control.type='button';control.onclick=()=>{
+        const current=calendarRescheduleSelection(),b=calendarEntryLive();
+        if(!current||JSON.stringify(current)!==JSON.stringify(selection)||!b||calendarEntryPanel.active())return;
+        if(calendarEntryPanel.openReschedule(b,{...current,event})){$('studio-calendar-entry-panel').scrollIntoView({block:'center'});syncCalendarEntry();}
+      };row.append(control);list.append(row);
+    }
+    details.append(list);
+  }
   function renderTasks(){
-    gmailReplyPanel?.sync();calendarOfferPanel?.sync();
+    calendarEntryPanel?.sync();gmailReplyPanel?.sync();calendarOfferPanel?.sync();
     const list=$('studio-tasks');list.replaceChildren();
     const visible=filteredActivityTasks();
     if(detailSelection&&!visible.some(task=>task.id===detailSelection.id))discardDetailSelection();
@@ -1121,6 +1139,7 @@
             if(value.operation==='calendar.create')renderCalendarOutcomeCheck(details,detailSelection);
             renderCalendarOffer(details);
             renderGmailReply(details);
+            renderCalendarReschedule(details);
             renderCorrectionButton(details);
             details.append(node('code','task-id',`Payload digest: ${value.digest}`));
           }
@@ -2119,14 +2138,14 @@
       note:'Use -TenantId <organization-tenant-guid> for work/school. Only use an existing eligible account and app; do not upgrade or enable a paid resource. Metadata is temporary and independently reviewed; no email, phone, notes, recipient authorization or writes. Read docs/outlook-contacts-owner-setup.md.',
     },
     'zoom':{
-      title:'Zoom read-only requirements',
-      intro:'One temporary first page of your hosted upcoming single meetings. Fixture verified; no connected Zoom account or live setup.',
+      title:'Set up Zoom locally (test only)',
+      intro:'An eligible, separately registered Zoom public client can use a documented numeric loopback OAuth flow for owner-local testing. No live account or production app is claimed.',
       steps:[
-        'Use a separately authorized Zoom user-managed General OAuth app with exactly user:read:user and meeting:read:list_meetings. Do not use administrator, server-to-server, SDK, meeting detail or recording credentials. Existing developer/app eligibility and Basic or Licensed Meetings entitlement must be confirmed.',
-        'Pin the verified Zoom user and account IDs in an independent protected grant. The app and consent must be independently established; a live OAuth setup path has not yet been admitted.',
-        'The raw provider list response may carry join URLs, PMI and agenda; VANCE never follows, presents or retains them. No billing, plan upgrade, registration or live sign-in is performed by this guide.',
+        'For an existing eligible development user-managed General OAuth app, enable Use Public Client OAuth, select exactly user:read:user and meeting:read:list_meetings, and register http://127.0.0.1/vance-zoom for the public client or shared allow list. VANCE uses S256 PKCE and a fresh ephemeral local port, never localhost or a confidential secret.',
+        'In the ignored owner configuration pin the verified Zoom user and account IDs, account_context=user-managed, public_client_id, public_client_oauth=true, oauth_local_test=true, the registered public_redirect_uri and an independent protected key reference. No admin, token, client secret or cached port.',
+        'Close Studio, inspect the no-network PlanOnly command in docs/zoom-self-meeting-metadata.md, then explicitly approve sign-in, exact account identity and self-meeting proof in the private terminal. The raw list may contain join URLs, PMI and agenda; VANCE never follows, presents or retains them.',
       ],
-      note:'Metadata only, one bounded host-owned page, no complete schedule claim. See docs/zoom-self-meeting-metadata.md.',
+      note:'Existing developer/app permissions and Basic or Licensed Meetings eligibility remain required. No provider registration, billing, upgrade or live consent was performed. See docs/zoom-self-meeting-metadata.md.',
     },
     'figma':{
       title:'Figma read-only requirements',
@@ -3185,7 +3204,7 @@
     clearReminderEntry,
     setCalendarEntry(check,binding,submit){
       calendarEntryPanel?.retire();calendarEntryBinding=binding;
-      calendarEntryPanel=window.VanceCalendarEntryPanel?.create({document,root:$('studio-calendar-entry-panel'),check,submit,nonce:connectionNonce,notice:value=>text('studio-calendar-entry-status',value),onState:expanded=>$('studio-calendar-entry-open').setAttribute('aria-expanded',String(expanded)),current:s=>{const b=calendarEntryLive();return !!b&&b.scope===s.scope&&b.generation===s.generation&&b.zone===s.zone;}})||null;
+      calendarEntryPanel=window.VanceCalendarEntryPanel?.create({document,root:$('studio-calendar-entry-panel'),check,submit,nonce:connectionNonce,notice:value=>text('studio-calendar-entry-status',value),onState:expanded=>$('studio-calendar-entry-open').setAttribute('aria-expanded',String(expanded)),current:s=>{const b=calendarEntryLive();if(!b||b.scope!==s.scope||b.generation!==s.generation||b.zone!==s.zone)return false;if(s.reschedule){const chosen=calendarRescheduleSelection();return !!chosen&&JSON.stringify(chosen.view)===JSON.stringify(s.reschedule.view)&&chosen.view.events.some(e=>JSON.stringify(e)===JSON.stringify(s.reschedule.event));}return true;}})||null;
       syncCalendarEntry();
     },
     clearCalendarEntry,

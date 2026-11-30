@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### New Calendar and voice choices
+
+- After reviewed verified Calendar list, open Activity → View details, choose **Reschedule this event** on an eligible personal event, enter exact new clocks/dates, and review separately. No guest/title change. [Exact update](studio-calendar-reschedule.md).
+- Under expressive voice settings, expand **Compare two voices**, select another available voice, Play A/B and optionally report a preference. Selection in picker does not save until **Use this voice**. Browser tests are not physical hearing. [Comparison](studio-stock-voice-comparison.md).
+- Zoom offers a guided owner-local public-client PKCE test/development setup path. It requires an already registered eligible app and real owner authorization; no live connection is implied. [Guide](zoom-self-meeting-metadata.md).
+
 ### New workspace and connected planning controls
 
 - **At a glance** shows current local plan, visible reminder notices, inspected checklist and saved work/connection status under current scope. Quick actions can navigate without sending or approving.

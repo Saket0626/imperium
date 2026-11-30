@@ -1599,8 +1599,13 @@ def _recheck(
             assert original is not None
             with pilot.connected(account_id) as connector:
                 if isinstance(connector, GoogleConnector):
+                    expected = original["args"].get("calendar_reschedule_source")
                     evidence = connector.reconcile(
-                        original["args"]["name"], original["args"]["arguments"], target, current
+                        original["args"]["name"],
+                        original["args"]["arguments"],
+                        target,
+                        current,
+                        **({"expected_reschedule_source": expected} if expected is not None else {}),
                     )
         except ProviderError:
             pilot.sync_google_disconnect(account_id)

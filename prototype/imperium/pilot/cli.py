@@ -71,7 +71,14 @@ def _reconcile_google_action(pilot, store, account_id, task_id):
 
     # The connector binds its original reservation to the payload and Google subject.
     with pilot.connected(account_id) as connector:
-        evidence = connector.reconcile(task["args"]["name"], task["args"]["arguments"], task_id, current)
+        expected = task["args"].get("calendar_reschedule_source")
+        evidence = connector.reconcile(
+            task["args"]["name"],
+            task["args"]["arguments"],
+            task_id,
+            current,
+            **({"expected_reschedule_source": expected} if expected is not None else {}),
+        )
     if not receipt_matches(task, evidence):
         raise ProviderError("reconciliation-result-unverified", uncertain=True)
     with store.db() as db:

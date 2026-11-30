@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Exact Calendar time-only update, in-Studio A/B voices and Zoom guided local setup
+
+Actual authenticated Studio exact personal nonrecurring no-guest event row → separate time-only conditional reviewed update and independent verified fixture GET; 112 related runtime / 11 V8 groups, no title/guest/other event changes. Actual same-phrase stock A/B voice comparison eight stages, 20 V8 guards, 16 pinned WAV plays plus original audition six-stage regression, explicit picker vs actual existing save; muted browser, not hearing. Zoom actual public-client PKCE ephemeral numeric callback synthetic consent (1 token POST +4 GETs), two independent reviews and protected publication/revoke; 29 related tests and actual guide/read five stages. Integrated source 161/161. No live app/authorization/handset/hearing, $0.
+
 ### Resumed Workspace overview, checklist-to-Calendar and Zoom
 
 Exact pushed `7ed47051` archive 54/54, 437 runtime byte matches; separate integrated source 94/94. Actual updated Showcase 03 95 screenshots, 4 WAVs, 30 scoped surfaces, six Chrome stages including 390/320 and strict closure. $0.

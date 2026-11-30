@@ -25,6 +25,10 @@ REVIEW_OPERATIONS = (
 
 
 def _read_binding_current(session, args):
+    if "calendar_reschedule_source" in args:
+        from .studio_calendar_reschedule import available
+
+        return available(session)
     if "gmail_reply_source" in args:
         from .studio_gmail_reply import available
 
@@ -210,6 +214,9 @@ def _row(session, db, action_id, *, require_turn):
             or not session.store.canvas_action_current(db, session.account_id, args)
             or not session.store.calendar_entry_current(db, session.account_id, action_id, args)
             or not session.store.combined_day_plan_current(
+                db, session.account_id, action_id, args, require_fresh=require_turn
+            )
+            or not session.store.calendar_reschedule_source_current(
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
             or not session.store.gmail_reply_source_current(

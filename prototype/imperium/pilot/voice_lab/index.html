@@ -37,6 +37,7 @@
   <script src="/company-game-panel.js" defer></script>
   <script src="/company-letter-panel.js" defer></script>
   <script src="/setup-voice-audition.js" defer></script>
+  <script src="/stock-voice-comparison.js" defer></script>
   <script src="/studio-listen-panel.js" defer></script>
   <script src="/studio-finish-wait.js" defer></script>
   <script src="/speech-boundary-refinements.js" defer></script>
@@ -407,6 +408,7 @@
               <label class="stacked-label">Expressive voice <select id="stock-voice" aria-label="Expressive local stock voice"></select></label>
               <div class="controls"><button id="stock-voice-preview" type="button">Preview</button><button id="stock-voice-apply" type="button">Use this voice</button><button id="stock-voice-reset" class="text-button" type="button">Reset</button></div>
               <p id="stock-voice-status" class="note" role="status">Choose a public local English voice. Your wording style stays the same.</p>
+              <details id="studio-stock-compare" class="stock-voice-comparison" hidden></details>
               <div id="smooth-playback-option" hidden>
                 <label class="toggle"><input id="smooth-playback" type="checkbox" disabled aria-describedby="smooth-playback-status"><span>Smooth playback <small>Wait for each phrase · this session only</small></span></label>
                 <p id="smooth-playback-status" class="note" role="status">Off · stream audio when available.</p>

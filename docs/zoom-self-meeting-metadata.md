@@ -1,4 +1,4 @@
-# Zoom — independently reviewed self-hosted meeting metadata
+# Zoom â€” independently reviewed self-hosted meeting metadata
 
 ## Current evidence and provider requirements
 
@@ -31,8 +31,7 @@ Official sources checked November 29, 2026:
   [OAuth 2.0](https://developers.zoom.us/docs/integrations/oauth/) describes
   user authorization, exact registered redirect, state, a protected
   confidential-client exchange or the documented PKCE option, returned
-  scope and regional API origin, and one-hour access tokens. This fixture
-  does not register an app, run OAuth or determine account eligibility.
+  scope and regional API origin, and one-hour access tokens. The local guided setup now verifies this documented public-client flow with disposable fixtures. No actual app registration, provider OAuth or account eligibility check occurred.
 - [Current rate limits](https://developers.zoom.us/docs/api/rate-limits/)
   classify self-user identity as LIGHT and meeting list as MEDIUM. The
   Free account table reports LIGHT 4/s and 6000/day and MEDIUM 2/s and
@@ -46,8 +45,8 @@ Official sources checked November 29, 2026:
   responsibility for necessary privacy notices, consents and safeguards on
   the integration. No provider-derived data is used for model training.
 
-**Evidence level: local synthetic-provider workflow and actual disposable
-owner-local browser, not a connected Zoom account.** No actual provider
+**Evidence level: local synthetic-provider setup, read workflow and actual
+disposable owner-local browser, not a connected Zoom account.** No actual provider
 call, registration, live OAuth consent, meeting link access, participant
 or recording access, provider write, paid service or plan upgrade occurred.
 
@@ -63,7 +62,7 @@ or recording access, provider write, paid service or plan upgrade occurred.
 - Explicit literal `Read Zoom upcoming hosted meetings for user ID "EXACT_USER_ID" limit 5`
   prepares a local owner Studio review. The masked saved-target chooser
   provides only the admitted self, not user/team discovery. The user reviews
-  the exact account/limit independently; limit must be 1–10. Neither the
+  the exact account/limit independently; limit must be 1â€“10. Neither the
   model nor a received provider title has execution authority.
 - Three fixed HTTPS GETs on `api.zoom.us/v2`: `/users/me`,
   `/users/me/meetings?type=upcoming&page_size=N`, then `/users/me` again.
@@ -102,11 +101,47 @@ or recording access, provider write, paid service or plan upgrade occurred.
   connectors. No claim of provider-side revocation; remove the actual app's
   authorization in Zoom separately when it exists.
 
-## Explicit setup dependency
+## Guided owner-local PKCE development setup (no real registration)
 
-Studio shows a **Requirements** guide rather than a live connected claim or
-an unproved OAuth wizard. An independently admitted trusted host may use a
-non-secret ignored local configuration of the following shape:
+The current [Zoom public-client PKCE documentation](https://developers.zoom.us/docs/integrations/PKCE/)
+explicitly supports an HTTP numeric loopback redirect for eligible public
+PKCE/native clients. Register the exact host/path with the public client's
+redirect URL or shared allow list; Zoom matches scheme, host, path, query and
+user info, ignoring only the port. It specifically recommends a new
+ephemeral port and disallows the `localhost` DNS name in this flow.
+VANCE binds only `127.0.0.1:0` before opening an external system browser,
+reads the OS-chosen port, and uses the fixed registered path
+`/vance-zoom`. The one-use callback is retired before token exchange.
+This is an explicit local development/test route, not production app
+registration or a published service.
+
+Prerequisites for a separately authorized local test:
+
+1. Existing eligible *development* user-managed General OAuth app with the
+   necessary developer/account permissions and Basic or Licensed Meetings
+   entitlement. Select exactly `user:read:user` and
+   `meeting:read:list_meetings` on its Scopes page. No admin/server-to-server,
+   SDK, content, participant or mutation capabilities. Enable
+   **Use Public Client OAuth**, copy its separate public client ID and
+   register `http://127.0.0.1/vance-zoom` for that public client or shared
+   allow list (not just the confidential client). Do not create an app,
+   upgrade a plan or assume existing account eligibility without approval.
+2. Existing provisioned VANCE owner/database, independently verified exact
+   Zoom user/account IDs and an independent protected Fernet key in VANCE's
+   existing provider secret store. No key/account initialization or shared
+   key. No Zoom secret, refresh/access token, cached port or arbitrary
+   redirect in configuration.
+3. User explicitly signs in and grants the configured scopes in the system
+   browser. The fixed HTTPS token endpoint `https://zoom.us/oauth/token`
+   receives only the public client ID, one-use code, its S256 verifier,
+   identical ephemeral redirect and authorization-code grant type in
+   form-encoded body, without Basic Authorization/client secret. The exact
+   two scopes must be verified from the returned scope field and the API
+   origin must be `https://api.zoom.us`; no regional/arbitrary endpoint
+   substitution. Accept only finite access token expiry up to 3600s;
+   discard the refresh token rather than retain/use it.
+
+Use the existing ignored local owner configuration:
 
 ```json
 {
@@ -115,6 +150,10 @@ non-secret ignored local configuration of the following shape:
     "expected_subject": "<verified Zoom user ID>",
     "expected_account_id": "<verified Zoom account ID>",
     "account_context": "user-managed",
+    "public_client_id": "<pre-existing development public client ID>",
+    "public_client_oauth": true,
+    "public_redirect_uri": "http://127.0.0.1/vance-zoom",
+    "oauth_local_test": true,
     "metadata_retention": "transient-only",
     "encryption_key_env": "VANCE_ZOOM_ENCRYPTION_KEY",
     "operations": ["zoom.meetings.list"]
@@ -122,17 +161,51 @@ non-secret ignored local configuration of the following shape:
 }
 ```
 
-The owner launcher preserves only those runtime fields, loads a distinct
-protected key, rejects peer-equivalent key material and excludes this
-profile in offline mode. `ZoomConnectionStore.publish` is an internal
-trusted host boundary; it is not an OAuth authenticator or scope proof.
-Live use requires an existing eligible user-managed General app and
-independently established exact scope/consent provenance (including scope
-and API origin from the documented token response), approved self/account
-and entitlement, protected short-lived access grant and verified
-provider-specific authorization/revocation. No app registration or actual
-account setup is performed here. Never paste a real token or client secret
-into chat, source, browser form or config.
+The owner launcher minimizes the normal voice runtime to its required
+non-secret pins (setup-only registration fields remain outside the child).
+It loads a distinct protected key and excludes Zoom offline. Use the
+dedicated Windows setup launcher first in no-network PlanOnly mode:
+
+```powershell
+.\ops\vance-zoom-setup.ps1 -Config <ignored-local-config> -Account <owner-id> -PublicClientId <existing-public-id> -ExactSelfMeetings -PlanOnly
+```
+
+The plan reports the exact registered numeric path, ephemeral-port and
+scope requirements without reading a key, starting a child/browser or
+contacting a provider. Studio's Zoom Requirements guide points here and
+does not expose an unproved production connect action.
+
+For a separately authorized test, close Studio/worker, then run the same
+command without `-PlanOnly` in a private interactive terminal. The
+launcher requires an existing protected key and passes only that selected
+key to its child. It claims the existing runtime lock before sign-in;
+explicit `READ ONLY` consent is required before opening the external
+browser. The temporary callback binds only the numeric loopback interface,
+an OS-assigned fresh port, exact Host/path, unique state and S256 proof;
+wrong host/path/state/duplicate fields or denial cannot produce a usable
+grant. One successful code is consumed once and the listener is closed
+before token exchange. No automatic retry or refresh.
+
+First review confirms the exact authenticated Zoom user, account and
+active Basic/License entitlement; the second separate digest-bound review
+admits only that exact self target. It then makes one bounded
+`/users/me/meetings?type=upcoming&page_size=1` proof with identity checks
+before/after, discards all raw fields including join URL, agenda and PMI,
+and saves only the independently encrypted access grant and scope/identity
+pins with the protected central CAS. Empty but valid page is acceptable;
+foreign host, changed account/entitlement, scope or owner/admission epoch
+fails closed. Central owner context/admission/revision advance exactly
+once; an unexpected postcondition fences only the newly published exact
+revision. No blind retry.
+
+Existing revisions, even revoked/expired, require explicit
+`-ReplaceExisting` to re-authorize. Local Studio removal independently
+revokes the local grant and associated context. Zoom documents provider
+public-client revocation using its own token-revoke endpoint, but this
+connector does not automatically invoke it or claim provider-side
+revocation; remove the actual app authorization separately through Zoom
+and independently verify that outcome. No real provider consent,
+eligibility or revocation was performed here.
 
 ## Verification
 
@@ -156,3 +229,30 @@ remains unverified; no live call or spend. The recorded combined workflow,
 minimizer, registry and directory suite passed 15/15 (10.31s), including
 an explicit verified empty-page case, and the PowerShell owner launcher
 parsed without syntax errors.
+
+### Guided setup verification
+
+```powershell
+.venv\Scripts\python.exe -m unittest test_pilot_zoom_setup test_vance_zoom_setup_launcher -v
+.venv\Scripts\python.exe ops/test_voice_studio_zoom_setup.py --chrome <existing Chromium> --output <new isolated output>
+```
+
+Nine disposable PKCE/loopback tests passed, covering exact ephemeral
+numeric callback and closure before token exchange, wrong state/path/Host,
+duplicate fields, denial, wrong scope/origin/expiry/user/account/target,
+entitlement drift, separate exact reviews, owner/revocation epoch fence,
+protected publication and local revoke. The real interactive CLI fixture
+also exercises the ignored config, actual isolated runtime lock, protected
+grant manager and two terminal confirmations (no live transport). An initial
+CLI fixture transport-patching error was corrected before this passing run.
+Five Windows copied-launcher
+tests passed (6.0s) with synthetic DPAPI key protection, isolated child
+arguments/environment, no-network plan and conflicting keys/invalid
+redirect/cached-port refusals. Actual isolated Chromium synthetic consent
+passed: one synthetic exchange, four fixed GETs, exact account/self
+review, protected publication, local revocation, no proof data persistence,
+callback closure before exchange and verified browser shutdown. No live
+registration, account calls or money spent.
+
+The final combined setup/launcher/read/minimizer/registry/directory suite
+passed **29/29** (30.96s).

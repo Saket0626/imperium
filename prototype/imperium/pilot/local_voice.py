@@ -839,6 +839,7 @@ class LocalVoiceSession:
                         from .studio_calendar_offer import recognizes as calendar_offer_form
                         from .studio_gmail_reply import recognizes as gmail_reply_form
                         from .studio_combined_day_plan import recognizes as day_plan_request
+                        from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .calendar_offer_conversation import (
                             recognizes as natural_offer,
                             answer_lane,
@@ -884,6 +885,7 @@ class LocalVoiceSession:
                             or calendar_offer_form(text)
                             or gmail_reply_form(text)
                             or day_plan_request(text)
+                            or selected_reschedule(text)
                             or natural_offer(text)
                             or natural_offer_clarification(text)
                             or (
@@ -2464,6 +2466,7 @@ class BrowserVoiceLab:
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
+            "/stock-voice-comparison.js": ("stock_voice_comparison.js", "text/javascript; charset=utf-8"),
             "/quick-action-launcher.js": ("quick_action_launcher.js", "text/javascript; charset=utf-8"),
             "/workspace-overview.js": ("workspace_overview.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
@@ -5912,8 +5915,11 @@ class BrowserVoiceLab:
                             from .studio_calendar_entry import checklist_draft
 
                             view = (
-                                checklist_draft(session, scope, selected_generation, value["id"], value["digest"])
-                                if idle and external_execution else None
+                                checklist_draft(
+                                    session, scope, selected_generation, value["id"], value["digest"]
+                                )
+                                if idle and external_execution
+                                else None
                             )
                             response = {"type": kind, **base, "view": view}
                         elif kind == "studio-local-checklist-preview":
@@ -6628,6 +6634,28 @@ class BrowserVoiceLab:
                                         reply = reply_preview(session, scope, generation, action_id)
                                         if reply is not None:
                                             detail["gmail_reply_source"] = reply | {"generation": generation}
+                            if (
+                                current_detail
+                                and detail
+                                and detail.get("operation") == "calendar.list"
+                                and detail.get("state") == "verified"
+                                and external_execution
+                            ):
+                                from .studio_calendar_reschedule import preview
+
+                                with work_lock, session.lock:
+                                    generation = session.generation
+                                    if not (
+                                        pending_text is not None
+                                        or listening
+                                        or finishing_capture is not None
+                                        or local_work_busy
+                                        or worker_busy
+                                        or session.busy
+                                    ):
+                                        view = preview(session, scope, generation, action_id)
+                                        if view is not None:
+                                            detail["calendar_reschedule"] = view | {"generation": generation}
                             if current_detail and detail and reschedule_broker is not None:
                                 with work_lock, session.lock:
                                     correction_idle = not (

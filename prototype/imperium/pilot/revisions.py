@@ -95,6 +95,7 @@ def stale_calendar_update(task):
         task.get("state") == "failed"
         and task.get("error") == "calendar-version-changed"
         and task["args"]["name"] == "calendar.update"
+        and "calendar_reschedule_source" not in task["args"]
     )
 
 
@@ -249,7 +250,8 @@ def _protected_mail_target(db, account_id, target):
     """Receipt-bound mail cannot become a generic model-selected revision."""
     row = db.execute(
         "SELECT CASE WHEN json_type(args,'$.gmail_reply_source') IS NOT NULL THEN 'gmail-reply' "
-        "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' END "
+        "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' "
+        "WHEN json_type(args,'$.calendar_reschedule_source') IS NOT NULL THEN 'calendar-reschedule' END "
         "FROM tasks WHERE id=? AND account_id=? AND kind='action'",
         (target, account_id),
     ).fetchone()
@@ -981,6 +983,12 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
         return None
     state = revision["state"]
     reason = revision.get("error") or ""
+    if reason.startswith("calendar-reschedule-"):
+        if reason.endswith("-cancelled-for-review"):
+            return "I cancelled the pending event update before dispatch. Read the Calendar again and select the event for a new exact review. Nothing was changed."
+        if reason.endswith("-outcome-unconfirmed"):
+            return "That update may already have reached Calendar. Check Activity to resolve its outcome before reading and selecting the event again."
+        return "That selected event needs a fresh verified Calendar read and exact new review. This correction hasn't changed any existing effect."
     if reason.startswith(("gmail-reply-", "receipt-mail-")):
         source = (
             "the verified Gmail message"
@@ -1479,7 +1487,10 @@ def canonical_replacement(revision, name, arguments, text):
 
 def validate_replacement(revision, name, arguments):
     original = revision["original"]
-    if "calendar_offer" in original["args"] or "gmail_reply_source" in original["args"]:
+    if any(
+        key in original["args"]
+        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source")
+    ):
         return False  # Fresh exact receipt proof and review only, never a generic replacement.
     operation = original["args"]["name"]
     current_event = revision.get("current_event")
@@ -1767,7 +1778,8 @@ def reconcile(pilot, job):
         with pilot.connected(job["account_id"]) as connector:
             try:
                 exact_reply = original["args"].get("gmail_reply_source")
-                if exact_reply is not None:
+                exact_reschedule = original["args"].get("calendar_reschedule_source")
+                if exact_reply is not None or exact_reschedule is not None:
                     from .google import GoogleConnector
 
                     if not isinstance(connector, GoogleConnector):
@@ -1778,6 +1790,11 @@ def reconcile(pilot, job):
                     original["id"],
                     current,
                     **({"expected_reply_source": exact_reply} if exact_reply is not None else {}),
+                    **(
+                        {"expected_reschedule_source": exact_reschedule}
+                        if exact_reschedule is not None
+                        else {}
+                    ),
                 )
             except ProviderError as error:
                 from .google import GoogleConnector

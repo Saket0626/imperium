@@ -1,7 +1,7 @@
 /* Exact owner-selected personal Calendar event; no provider or review authority. */
 (() => {
   'use strict';
-  const PREFIX='Create Google calendar event from exact form ',VERSION='studio-calendar-entry-v1',DURATION=7*24*60*60*1000;
+  const PREFIX='Create Google calendar event from exact form ',RESCHEDULE='Reschedule selected Calendar event from exact form ',VERSION='studio-calendar-entry-v1',DURATION=7*24*60*60*1000;
   const keys=(v,s)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===s;
   const bound=v=>Number.isSafeInteger(v)&&v>=0;
   const nonceValue=v=>typeof v==='string'&&v.length===24&&!/[^a-f0-9]/.test(v);
@@ -14,6 +14,20 @@
     return true;
   }
   const validPrefill=v=>keys(v,'due_date,title')&&summary(v.title)&&(v.due_date===null||date(v.due_date));
+  const hex=(v,n)=>typeof v==='string'&&v.length===n&&!/[^a-f0-9]/.test(v);
+  const eventId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,1024}$/.test(v);
+  const oldInstant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?[+-]\d{2}:\d{2}$/.test(v)&&date(v.slice(0,10))&&Number.isFinite(Date.parse(v));
+  const validEvent=v=>keys(v,'event_digest,event_id,old_end,old_start,summary')&&eventId(v.event_id)&&hex(v.event_digest,64)&&summary(v.summary)&&oldInstant(v.old_start)&&oldInstant(v.old_end)&&Date.parse(v.old_start)<Date.parse(v.old_end);
+  function rescheduleView(v){
+    if(!keys(v,'events,expires_at,generation,observed_at,source_action_id,source_digest,timezone,version')||v.version!=='studio-calendar-reschedule-v1'||!hex(v.source_action_id,32)||!hex(v.source_digest,64)||!zone(v.timezone)||!bound(v.generation)||!Number.isFinite(Date.parse(v.observed_at))||!Number.isFinite(v.expires_at)||!Array.isArray(v.events)||v.events.length<1||v.events.length>24||v.events.some(x=>!validEvent(x))||new Set(v.events.map(x=>x.event_id)).size!==v.events.length)return null;
+    return v;
+  }
+  function ownerLabel(text){
+    if(typeof text!=='string'||!text.startsWith(RESCHEDULE))return null;
+    let form;try{form=JSON.parse(text.slice(RESCHEDULE.length));}catch{return null;}
+    if(!keys(form,'end,event_digest,event_id,source_action_id,source_digest,start,timezone')||!oldInstant(form.start)||!oldInstant(form.end))return null;
+    return 'Reschedule the selected Calendar event to '+form.start+' – '+form.end+'.';
+  }
   const choiceEqual=(a,b)=>!!a&&!!b&&a.choice===b.choice&&a.instant===b.instant&&a.utc===b.utc;
   function candidate(v,d,t){
     return keys(v,'choice,instant,utc')&&['only','first','second'].includes(v.choice)&&typeof v.instant==='string'&&v.instant.length===25&&v.instant.startsWith(d+'T'+t+':00')&&/^[+-](?:[01]\d|2[0-3]):[0-5]\d$/.test(v.instant.slice(19))&&typeof v.utc==='string'&&v.utc.length===25&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+00:00$/.test(v.utc)&&date(v.utc.slice(0,10))&&Number.isFinite(Date.parse(v.instant))&&Date.parse(v.utc)===Date.parse(v.instant);
@@ -54,7 +68,7 @@
     function message(s,value){s.result.replaceChildren(node('p','note',value));}
     function checkTimes(s,startChoice=null,endChoice=null){
       if(!live(s))return;
-      const v=entries(s);if(!summary(v.summary)||!date(v.start_date)||!clock(v.start_clock)||!date(v.end_date)||!clock(v.end_clock)){reset(s);message(s,'Enter a nonblank literal event title, valid start and end dates, and local times.');return;}
+      const v=entries(s);if(!summary(v.summary)||(s.reschedule&&v.summary!==s.reschedule.event.summary)||!date(v.start_date)||!clock(v.start_clock)||!date(v.end_date)||!clock(v.end_clock)){reset(s);message(s,'Enter a nonblank literal event title, valid start and end dates, and local times.');return;}
       stopTimer();s.checked={...v,start_choice:startChoice,end_choice:endChoice};s.view=null;s.request=nonce();s.phase='checking';s.entry.hidden=false;s.check.disabled=true;
       message(s,'Checking both exact local times…');
       const {summary:_,...times}=s.checked;
@@ -62,7 +76,11 @@
       if(!sent){reset(s);message(s,'Time check is unavailable in this session. No event was submitted.');return;}
       const request=s.request;timer=setTimer(()=>{if(s===active&&s.phase==='checking'&&s.request===request){if(!live(s)){retire();return;}reset(s);message(s,'Could not confirm the local times. Check them again. Nothing was submitted.');}},8000);
     }
-    function open(binding,prefill=null){
+    function openReschedule(binding,selection){
+      if(active||!selection||!rescheduleView(selection.view)||!validEvent(selection.event)||selection.view.timezone!==binding?.zone||selection.view.generation!==binding?.generation||Date.now()>=selection.view.expires_at*1000||!selection.view.events.some(e=>JSON.stringify(e)===JSON.stringify(selection.event)))return false;
+      return open(binding,{title:selection.event.summary,due_date:selection.event.old_start.slice(0,10)},selection);
+    }
+    function open(binding,prefill=null,reschedule=null){
       if(prefill!==null&&(!validPrefill(prefill)||active))return false;
       retire();if(!binding||!bound(binding.scope)||!bound(binding.generation)||!zone(binding.zone)||!root.isConnected||doc.hidden||doc.visibilityState==='hidden')return false;
       const title=node('textarea'),startDate=node('input'),startClock=node('input'),endDate=node('input'),endClock=node('input');
@@ -70,13 +88,15 @@
       for(const x of [startDate,endDate]){x.type='date';x.min='0001-01-01';x.max='9999-12-31';x.autocomplete='off';}
       for(const x of [startClock,endClock]){x.type='time';x.step=60;x.autocomplete='off';}
       if(prefill!==null){title.value=prefill.title;startDate.value=prefill.due_date??'';endDate.value=prefill.due_date??'';}
-      const entry=node('div','calendar-entry-fields'),result=node('div','reminder-entry-result'),s={scope:binding.scope,generation:binding.generation,zone:binding.zone,title,startDate,startClock,endDate,endClock,entry,result,phase:'entry',checked:null,request:null,view:null};
+      if(reschedule){title.readOnly=true;endDate.value=reschedule.event.old_end.slice(0,10);}
+      const entry=node('div','calendar-entry-fields'),result=node('div','reminder-entry-result'),s={scope:binding.scope,generation:binding.generation,zone:binding.zone,title,startDate,startClock,endDate,endClock,entry,result,phase:'entry',checked:null,request:null,view:null,reschedule};
       result.setAttribute('aria-live','polite');active=s;root.hidden=false;
       const timeGroup=(name,d,t)=>{const group=node('fieldset','calendar-entry-time');group.append(node('legend','',name),field('Date',d),field('Local time',t));return group;};
       const controls=node('div','controls');s.check=button('Check times','primary',()=>checkTimes(s));controls.append(s.check,button('Cancel','text-button',()=>retire()));
       entry.append(field('Event title (up to 200 characters)',title),timeGroup('Start',startDate,startClock),timeGroup('End',endDate,endClock),controls);
-      root.append(node('h3','','New Calendar event'),node('p','task-meta','Saved time zone: '+s.zone),node('p','note','Personal event on your primary Google Calendar. Choose exact local times. No attendees, invitations or notifications are added. Creation requires a separate exact review and approval.'));
-      if(prefill!==null)root.append(node('p','note','Draft from the verified current checklist item. The title and optional date are editable; choose both actual local times. No duration or available slot was inferred. Creating this separate event will not change the checklist.'));
+      root.append(node('h3','',reschedule?'Reschedule selected Calendar event':'New Calendar event'),node('p','task-meta','Saved time zone: '+s.zone),node('p','note',reschedule?'Only the selected personal event time may change. Title, event identity and guests are not editable; a new exact approval is required.':'Personal event on your primary Google Calendar. Choose exact local times. No attendees, invitations or notifications are added. Creation requires a separate exact review and approval.'));
+      if(reschedule)root.append(node('p','note','Current saved start: '+reschedule.event.old_start+' · end: '+reschedule.event.old_end+'. Choose both new local times; no free slot or duration was inferred.'));
+      if(prefill!==null&&!reschedule)root.append(node('p','note','Draft from the verified current checklist item. The title and optional date are editable; choose both actual local times. No duration or available slot was inferred. Creating this separate event will not change the checklist.'));
       root.append(entry,result);
       for(const input of [title,startDate,startClock,endDate,endClock]){input.addEventListener('input',()=>reset(s));input.addEventListener('change',()=>reset(s));}
       if(!live(s)){retire();return false;}onState(true);title.focus();return true;
@@ -100,12 +120,13 @@
       controls.append(request,button('Edit','',()=>{if(live(s)&&s.phase==='review'&&s.view===view){reset(s);s.title.focus();}}),button('Cancel','text-button',()=>{if(live(s)&&s.phase==='review'&&s.view===view)retire();}));
       const selected=(label,value)=>node('p','calendar-entry-exact-time',`${label}: ${value.date} · ${value.time} · UTC${value.selected.instant.slice(19)}\nExact UTC: ${value.selected.utc}`);
       s.feedback=node('p','note','');s.feedback.setAttribute('role','status');
-      s.result.replaceChildren(node('h4','','Exact event for review'),node('p','task-meta','Literal title'),node('p','reminder-entry-text',s.checked.summary),selected('Start',view.start),selected('End',view.end),node('p','note','Request exact review submits this as your real local chat turn. You must still approve the exact event before anything is created in Google Calendar.'),controls,s.feedback);request.focus();
+      s.result.replaceChildren(node('h4','',s.reschedule?'Exact event update for review':'Exact event for review'),node('p','task-meta','Literal title'),node('p','reminder-entry-text',s.checked.summary),selected('Start',view.start),selected('End',view.end),node('p','note',s.reschedule?'Request exact review prepares only the selected event time update. You must still approve before anything changes.':'Request exact review submits this as your real local chat turn. You must still approve the exact event before anything is created in Google Calendar.'),controls,s.feedback);request.focus();
     }
     function requestReview(s,expected){
       if(s.view!==expected)return;
       if(!live(s)||s.phase!=='review'||!unchanged(s)||!expected.ready){if(live(s))reset(s);return;}
-      const command=PREFIX+JSON.stringify({summary:s.checked.summary,start:expected.start.selected.instant,end:expected.end.selected.instant,timezone:s.zone});
+      if(s.reschedule&&Date.parse(expected.start.selected.instant)===Date.parse(s.reschedule.event.old_start)&&Date.parse(expected.end.selected.instant)===Date.parse(s.reschedule.event.old_end)){s.feedback.textContent='Choose different start or end times. The selected event already has those times.';return;}
+      const command=s.reschedule?RESCHEDULE+JSON.stringify({source_action_id:s.reschedule.view.source_action_id,source_digest:s.reschedule.view.source_digest,event_id:s.reschedule.event.event_id,event_digest:s.reschedule.event.event_digest,start:expected.start.selected.instant,end:expected.end.selected.instant,timezone:s.zone}):PREFIX+JSON.stringify({summary:s.checked.summary,start:expected.start.selected.instant,end:expected.end.selected.instant,timezone:s.zone});
       if(command.length>1800){s.feedback.textContent='The exact event request is too long. Shorten the title.';return;}
       s.phase='submitting';let submitted;try{submitted=submit(command)===true;}catch{return retire('Exact review submission could not be confirmed. Check the conversation before trying again.');}
       if(!submitted){s.phase='review';s.feedback.textContent='The request was not submitted. Keep any unsent chat draft intact; submit the exact review only when the composer is empty and your session is ready.';return;}retire();
@@ -124,7 +145,7 @@
       if(!view.ready){reset(s);message(s,view.reason);return;}
       preview(s,view);
     }
-    return Object.freeze({open,receive,retire,sync(){if(active&&!live(active))retire();},active(){return !!active;}});
+    return Object.freeze({open,openReschedule,receive,retire,retireReschedule(){if(active?.reschedule)retire();},sync(){if(active&&!live(active))retire();},active(){return !!active;}});
   }
-  window.VanceCalendarEntryPanel=Object.freeze({create,validPrefill});
+  window.VanceCalendarEntryPanel=Object.freeze({create,validPrefill,rescheduleView,ownerLabel});
 })();

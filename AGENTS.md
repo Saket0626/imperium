@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Selected Calendar time-only update: same current normal exact verified complete primary personal owner-organized timed nonrecurring no-guest event ID/ETag/source hash, fixed title, user picks new times, separately reviewed conditional PATCH and independent readback. No title/attendee changes, no duplicate/conflicting or uncertain retry; fail closed on exact stale/source drift.
+- Stock voice A/B: fixed current/another admitted voice preview same phrase, optional listener report, picker-only then separate existing save, no automatic gain or recognition of hearing; retire on stop/mute/private/busy/scope/hidden.
+- Zoom setup only official pre-existing public native development client on numeric IPv4 loopback fixed path/fresh ephemeral port, S256/state, current exact account/self/entitlement and two scopes, protected CAS/revoke and no refresh/secret/registration/live consent.
+
 - Checklist→Calendar: exact current normal owner open-row digest and current Calendar grant, title/date only, both clocks remain empty, existing exact independent approval/dispatch and no checklist mutation or model authority.
 - At a glance: existing admitted current local/verified saved summaries only, no new provider/hidden reads; context/priority/mute/draft/review protections. Zoom: independently authorized exact self/account/host and two read scopes; bounded transient upcoming hosted meeting metadata only, discard raw join/agenda/identity extras; no participant, recording, write or live connected claim.
 

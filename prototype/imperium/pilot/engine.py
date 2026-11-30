@@ -1072,6 +1072,13 @@ class Pilot:
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        from .studio_calendar_reschedule import recognizes as selected_reschedule
+
+        if selected_reschedule(text):
+            return self._reply(
+                task,
+                "Open a current verified Calendar event in normal Studio to prepare an exact reschedule. Nothing was changed.",
+            )
         from .studio_combined_day_plan import recognizes as day_plan_request
 
         if day_plan_request(text):
@@ -1799,6 +1806,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if "calendar_reschedule_source" in args:
+            from .studio_calendar_reschedule import grant_ready as reschedule_grant_ready
+
+            if not reschedule_grant_ready(self, task["account_id"]):
+                return False
         if "combined_day_plan" in args:
             from .studio_combined_day_plan import grant_ready as plan_grant_ready
 
@@ -1906,12 +1918,16 @@ class Pilot:
             dispatch = {}
             if "gmail_reply_source" in task["args"] and not isinstance(connector, GoogleConnector):
                 raise ProviderError("reply-source-connector-unavailable")
+            if "calendar_reschedule_source" in task["args"] and not isinstance(connector, GoogleConnector):
+                raise ProviderError("calendar-selected-update-connector-unavailable")
             if self.capabilities[name]["mutation"]:
                 if isinstance(connector, GoogleConnector):
                     # Keep credential and read-only preparation cancellable.
                     dispatch["before_write"] = mark_issuing
                     if "gmail_reply_source" in task["args"]:
                         dispatch["expected_reply_source"] = task["args"]["gmail_reply_source"]
+                    if "calendar_reschedule_source" in task["args"]:
+                        dispatch["expected_reschedule_source"] = task["args"]["calendar_reschedule_source"]
                     dispatch["before_submit"] = lambda: self.store.require_action_deadline(
                         task, after_reservation=True
                     )

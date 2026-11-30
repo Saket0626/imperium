@@ -43,6 +43,7 @@ FILES = {
     "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
     "/company-letter-panel.js": (UI / "company_letter_panel.js", "text/javascript; charset=utf-8"),
     "/setup-voice-audition.js": (UI / "setup_voice_audition.js", "text/javascript; charset=utf-8"),
+    "/stock-voice-comparison.js": (UI / "stock_voice_comparison.js", "text/javascript; charset=utf-8"),
     "/quick-action-launcher.js": (UI / "quick_action_launcher.js", "text/javascript; charset=utf-8"),
     "/workspace-overview.js": (UI / "workspace_overview.js", "text/javascript; charset=utf-8"),
     "/lead-followup-panel.js": (UI / "lead-followup-panel.js", "text/javascript; charset=utf-8"),

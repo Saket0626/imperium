@@ -113,6 +113,29 @@ meter::-webkit-meter-optimum-value { background: #d44d20; border-radius: 0; }
 .setup-voice-recovery h4 { font-size:13px; margin:0 0 4px; font-weight:600; }
 .setup-voice-recovery p { font-size:12px; line-height:1.5; color:var(--muted); margin:0; }
 .setup-voice-recovery p+p { margin-top:6px; }
+.stock-voice-comparison:not([hidden]) { margin:12px 0; border:1px solid #d9ceba; background:#f6f2e9; padding:10px 12px; }
+.settings-panel .stock-voice-comparison>summary { font-size:13px; font-weight:600; min-height:44px; margin:0; display:flex; align-items:center; gap:6px; cursor:pointer; list-style:none; }
+.stock-voice-comparison>summary::-webkit-details-marker { display:none; }
+.stock-voice-comparison>summary::after { content:'+'; margin-left:auto; color:var(--muted); font-size:17px; }
+.stock-voice-comparison[open]>summary::after { content:'−'; }
+.stock-compare-rows { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0; }
+.stock-compare-row { border:1px solid #dfd4c1; background:#fbf9f4; padding:9px; min-width:0; display:grid; grid-template-rows:minmax(68px,auto) auto auto; gap:5px; align-content:start; }
+.stock-compare-identity { display:grid; align-content:start; gap:6px; }
+.stock-compare-label { font-size:13px; font-weight:600; margin:0; overflow-wrap:anywhere; }
+.stock-compare-row .note { font-size:11px; margin:0; min-height:18px; }
+.stock-compare-row .stacked-label { font-weight:600; margin:0; min-width:0; }
+.stock-compare-row select { font:inherit; min-width:0; max-width:100%; width:100%; min-height:44px; }
+.stock-voice-comparison button { min-height:44px; white-space:normal; max-width:100%; font-size:12px; line-height:1.25; }
+.stock-compare-row button { width:100%; align-self:start; }
+.stock-compare-phase { font-size:11px; margin:0; color:var(--muted); overflow-wrap:anywhere; }
+.stock-compare-feedback:not([hidden]) { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
+.stock-compare-feedback h4 { font-size:12px; margin:0 0 4px; }
+.stock-compare-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:9px 0; }
+.stock-compare-choices button[aria-pressed=true] { border-color:#9c7547; background:#e8deca; }
+.stock-compare-picker { display:block; width:100%; border-color:#bca787; background:#eae3d4; text-align:left; }
+.stock-compare-result { font-size:12px; color:var(--ink); margin:7px 0 0; }
+.stock-compare-result:empty { display:none; }
+@media(max-width:380px){.stock-compare-rows{grid-template-columns:minmax(0,1fr);} .stock-compare-row{grid-template-rows:auto auto auto;} }
 .choices { display: grid; border: 0; border-top: 1px solid var(--line); padding: 0; margin: 0; }
 .choices label { position: relative; display: flex; align-items: center; gap: 15px; padding: 19px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .choices label:has(input:checked) { background: #eeeae2; }
