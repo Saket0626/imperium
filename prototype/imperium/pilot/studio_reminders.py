@@ -106,6 +106,11 @@ def commit_approved(pilot, task):
         or "local_review" not in task["args"]
     ):
         raise ProviderError("local-reminder-review-required")
+    if "calendar_reminder_source" in task["args"]:
+        from .studio_calendar_reminder import grant_ready
+
+        if not grant_ready(pilot, task["account_id"]):
+            raise ProviderError("calendar-reminder-source-unavailable")
     due, _text = _arguments(task["args"].get("arguments"))
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")

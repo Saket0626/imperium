@@ -156,13 +156,15 @@ try {
     if ($vanceHubSpotConfigured -and ($vanceConfig['hubspot']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['hubspot']['account_context'] -cne 'oauth-installation')) { throw 'HubSpot transient-only runtime required' }
     $vanceJiraConfigured = -not $Offline -and $vanceConfig['jira'] -is [Collections.IDictionary] -and $vanceConfig['jira']['enabled'] -eq $true
     if ($vanceJiraConfigured -and ($vanceConfig['jira']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['jira']['account_context'] -cne 'site-restricted')) { throw 'Jira transient-only runtime required' }
+    $vanceCalendlyConfigured = -not $Offline -and $vanceConfig['calendly'] -is [Collections.IDictionary] -and $vanceConfig['calendly']['enabled'] -eq $true
+    if ($vanceCalendlyConfigured -and ($vanceConfig['calendly']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['calendly']['account_context'] -cne 'scoped-oauth')) { throw 'Calendly transient-only runtime required' }
     $vanceTeamsConfigured = -not $Offline -and $vanceConfig['microsoft_teams'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_teams']['enabled'] -eq $true
     if ($vanceTeamsConfigured -and $vanceConfig['microsoft_teams']['metadata_retention'] -cne 'transient-only') { throw 'Microsoft Teams transient-only runtime required' }
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceAirtableConfigured -and -not $vanceTodoistConfigured -and -not $vanceFigmaConfigured -and -not $vanceZoomConfigured -and -not $vanceHubSpotConfigured -and -not $vanceJiraConfigured -and -not $vanceChatConfigured -and -not $vanceTodoCreateConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceAirtableConfigured -or $vanceTodoistConfigured -or $vanceFigmaConfigured -or $vanceZoomConfigured -or $vanceHubSpotConfigured -or $vanceJiraConfigured -or $vanceChatConfigured -or $vanceTodoCreateConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceAirtableConfigured -and -not $vanceTodoistConfigured -and -not $vanceFigmaConfigured -and -not $vanceZoomConfigured -and -not $vanceHubSpotConfigured -and -not $vanceJiraConfigured -and -not $vanceCalendlyConfigured -and -not $vanceChatConfigured -and -not $vanceTodoCreateConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceAirtableConfigured -or $vanceTodoistConfigured -or $vanceFigmaConfigured -or $vanceZoomConfigured -or $vanceHubSpotConfigured -or $vanceJiraConfigured -or $vanceCalendlyConfigured -or $vanceChatConfigured -or $vanceTodoCreateConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -374,6 +376,13 @@ try {
         $vanceProviderKeys[$vanceJiraEnv] = Get-VanceProviderSecret $vanceJiraEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceJiraEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Jira read key required' }
     }
+    if ($vanceCalendlyConfigured) {
+        $vanceCalendlyEnv = $vanceConfig['calendly']['encryption_key_env']
+        if ($vanceCalendlyEnv -cnotmatch '^VANCE_CALENDLY_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Calendly key reference' }
+        $vanceFailure='existing-protected-calendly-key-unavailable'
+        $vanceProviderKeys[$vanceCalendlyEnv] = Get-VanceProviderSecret $vanceCalendlyEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceCalendlyEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Calendly read key required' }
+    }
     if ($vanceTeamsConfigured) {
         $vanceTeamsEnv = $vanceConfig['microsoft_teams']['encryption_key_env']
         if ($vanceTeamsEnv -cnotmatch '^VANCE_MICROSOFT_TEAMS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Microsoft Teams key reference' }
@@ -562,6 +571,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Jira key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceCalendlyConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'calendly-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceCalendlyEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceCalendlyEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Calendly key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

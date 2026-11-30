@@ -840,6 +840,7 @@ class LocalVoiceSession:
                         from .studio_gmail_reply import recognizes as gmail_reply_form
                         from .studio_combined_day_plan import recognizes as day_plan_request
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
+                        from .studio_calendar_reminder import recognizes as selected_reminder
                         from .calendar_offer_conversation import (
                             recognizes as natural_offer,
                             answer_lane,
@@ -886,6 +887,7 @@ class LocalVoiceSession:
                             or gmail_reply_form(text)
                             or day_plan_request(text)
                             or selected_reschedule(text)
+                            or selected_reminder(text)
                             or natural_offer(text)
                             or natural_offer_clarification(text)
                             or (
@@ -2466,6 +2468,7 @@ class BrowserVoiceLab:
             ),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
+            "/company-quiet-panel.js": ("company_quiet_panel.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/stock-voice-comparison.js": ("stock_voice_comparison.js", "text/javascript; charset=utf-8"),
             "/channel-wording-panel.js": ("channel_wording_panel.js", "text/javascript; charset=utf-8"),
@@ -6722,6 +6725,11 @@ class BrowserVoiceLab:
                                         view = preview(session, scope, generation, action_id)
                                         if view is not None:
                                             detail["calendar_reschedule"] = view | {"generation": generation}
+                                        from .studio_calendar_reminder import preview as reminder_preview
+
+                                        reminder_view = reminder_preview(session, scope, generation, action_id)
+                                        if reminder_view is not None:
+                                            detail["calendar_reminder"] = reminder_view | {"generation": generation}
                             if current_detail and detail and reschedule_broker is not None:
                                 with work_lock, session.lock:
                                     correction_idle = not (

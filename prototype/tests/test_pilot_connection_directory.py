@@ -120,6 +120,7 @@ class ConnectionDirectoryTests(unittest.TestCase):
                 "zoom-read": "provider-policy-and-admission",
                 "hubspot-read": "provider-policy-and-admission",
                 "jira-read": "provider-policy-and-admission",
+                "calendly-read": "provider-policy-and-admission",
                 "google-chat-read": "provider-policy-and-admission",
                 "microsoft-onenote-read": "provider-policy-and-admission",
                 "google-classroom-read": "provider-policy-and-admission",

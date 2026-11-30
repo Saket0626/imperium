@@ -57,6 +57,7 @@ CATALOG_FLAGS = {
     "zoom-read": "zoom",
     "hubspot-read": "hubspot",
     "jira-read": "jira",
+    "calendly-read": "calendly",
 }
 
 

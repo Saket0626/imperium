@@ -1,5 +1,12 @@
 # Use VANCE now — owner pilot
 
+### New owner-visible controls
+
+- On an eligible verified Calendar event, use **Prepare local reminder**, choose an exact time (or explicitly apply a relative offset), review and save separately. Calendar is unchanged.
+- In personal or habitat Offline Company, start a quiet moment at your own pace or with a short visual timer; finish or stop without a follow-up.
+- Calendly Requirements describes narrow reviewed exact owned solo event-type metadata, contingent on independent eligible app and actual consent.
+- The separate local VANCE Voice Lab 01 auditions three actual engines on the same wording; try A/B/C and reveal identities if desired. It does not change your saved voice.
+
 ### Faster repeat previews and optional level-matching
 
 The same actual fixed voice preview can replay quickly after its first native render, without caching your conversation; actual matched local digital signal fell to ~100ms for George/Alba. Optional **Match digital levels** affects only this A/B comparison, default original levels, not the normal speech voice or volume. [Evidence](studio-stock-native-digital-render.md). Jira exact issue read is fixture-verified; actual site-restricted authorization remains separate. Google task completion protected setup can be inspected via PlanOnly; live activation remains gated.

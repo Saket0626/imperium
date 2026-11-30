@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Calendly exact current active owner/org/app/client introspection and independently pinned solo event type, transient metadata only; no invitees/calendar links/scheduling or live claim.
+- Calendar reminder handoff: current exact complete eligible verified personal event snapshot, explicit separate local review and clock selection, no implicit provider write or stale/changed source authority.
+- Quiet Company: idle authenticated personal/habitat only, visual session timer/self-paced and explicit finish/stop; no audio, model, external effect, persistence or clinical/crew authority.
+- Marcus native voice is an isolated experimental audition only; exact pinned asset/loader checks, no default promotion from machine readback or browser playback. Keep original grades and contradictory evidence.
+
 - Public stock reference cache only exact completed fixed phrase per admitted renderer voice in RAM, current/sidecar health recheck; no ordinary speech cache/authority. Comparison digital level match optional session-only, default original, bounded gain/peak and exact fallback, no persistent/OS/normal speech gain or human loudness inference.
 - Jira exact site-restricted admission and current exact site+active user+numeric issue, selected transient metadata only; no search/body/comments/links/writes or live claim.
 - Google Tasks completion independent encrypted CAS/PKCE fixture setup, two reviews, local revoke/exact terminal erasure preserving duplicate prevention, shape-only PlanOnly CLI; no live production enablement or broader credential reuse.

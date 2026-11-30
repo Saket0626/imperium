@@ -617,6 +617,14 @@ JIRA = ReadProvider(
     ("jira", "jira-read"), ("jira:%", "jira-read:%"), "jira_plan",
     ("subject", "cloud_id", "site_url"), metadata_retention="transient-only",
 )
+CALENDLY = ReadProvider(
+    "calendly-read", "calendly", "calendly", "calendly",
+    "calendly_provider", "CalendlyConnector", "calendly_connection", "CalendlyConnectionStore",
+    frozenset({"calendly.event_type.get"}), (("calendly", "Calendly"),),
+    "Connected Calendly account", ("calendly account",), "calendly", "calendly_subject",
+    ("calendly", "calendly-read"), ("calendly:%", "calendly-read:%"), "calendly_plan",
+    ("subject", "organization_id", "client_id"), metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -649,6 +657,7 @@ READ_PROVIDERS = (
     ZOOM,
     HUBSPOT,
     JIRA,
+    CALENDLY,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

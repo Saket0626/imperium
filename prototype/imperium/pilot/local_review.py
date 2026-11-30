@@ -25,6 +25,10 @@ REVIEW_OPERATIONS = (
 
 
 def _read_binding_current(session, args):
+    if "calendar_reminder_source" in args:
+        from .studio_calendar_reminder import available
+
+        return available(session)
     if "calendar_reschedule_source" in args:
         from .studio_calendar_reschedule import available
 
@@ -216,6 +220,7 @@ def _row(session, db, action_id, *, require_turn):
             or not session.store.combined_day_plan_current(
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
+            or (task["state"] != "verified" and not session.store.calendar_reminder_source_current(db, session.account_id, action_id, args))
             or not session.store.calendar_reschedule_source_current(
                 db, session.account_id, action_id, args, require_fresh=require_turn
             )
@@ -233,7 +238,7 @@ def _row(session, db, action_id, *, require_turn):
                 session.store.clock(),
                 require_live_turn=require_turn,
             )
-            or not _read_binding_current(session, args)
+            or (not (task["state"] == "verified" and "calendar_reminder_source" in args) and not _read_binding_current(session, args))
             or (
                 args.get("name") == "reminder.create"
                 and not getattr(session.pilot, "local_reminders_enabled", False)

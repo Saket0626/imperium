@@ -34,6 +34,7 @@ from .read_providers import (
     ZOOM,
     HUBSPOT,
     JIRA,
+    CALENDLY,
 )
 from .studio_connections import _current
 
@@ -65,6 +66,7 @@ SUPPORTED = frozenset(
         ZOOM.namespace,
         HUBSPOT.namespace,
         JIRA.namespace,
+        CALENDLY.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -534,6 +536,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == CALENDLY.namespace:
+        from .calendly_provider import EVENT_TYPE_GET
+
+        return (CALENDLY, "Event type", tuple(
+            (target, ((EVENT_TYPE_GET, "Prepare event type metadata", f'Read Calendly metadata for event type ID "{target}"'),))
+            for target in grant.targets
+        ))
     if namespace == JIRA.namespace:
         from .jira_provider import ISSUE_GET
 

@@ -74,6 +74,7 @@ _CARDS = {
     "zoom-read": ("work", "Zoom", "Own hosted meetings · temporary first page", "ZM"),
     "hubspot-read": ("work", "HubSpot", "Exact company · temporary metadata only", "HS"),
     "jira-read": ("work", "Jira", "Exact Cloud issue · temporary metadata only", "JR"),
+    "calendly-read": ("work", "Calendly", "Own solo event type · temporary metadata only", "CY"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -109,6 +110,7 @@ _SETUP_GUIDES = {
     "zoom-read": "zoom",
     "hubspot-read": "hubspot",
     "jira-read": "jira",
+    "calendly-read": "calendly",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -126,6 +128,7 @@ _SETUP_DEPENDENCIES = {
     "zoom-read": "provider-policy-and-admission",
     "hubspot-read": "provider-policy-and-admission",
     "jira-read": "provider-policy-and-admission",
+    "calendly-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

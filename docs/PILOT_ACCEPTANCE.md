@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Calendly, Calendar reminder handoff, quiet Company and native candidate audition
+
+Integrated source 100/100; actual 116-screenshot Showcase six browser stages incl mobile 320/390 and direct WAV fallbacks. Calendly independent read fixture 13 tests/5 browser stages; Calendar reminder exact snapshot 40 related tests/3 browser stages with one independently reviewed durable local reminder; quiet Company 21 V8 guards/8 browser stages with no external effects. Actual native Marcus first appendable audio 206–383ms and cancel release 62.49ms. Held-out 6 phrases per voice, Whisper joint 6/6 Marcus, 4/6 George, 5/6 Alba; Vosk 4/6, 3/6, 4/6. Original strict and format-only grades preserved; no human hearing or default voice promotion. [Native details](tontaube-flash-native-lab.md). $0. No live Calendly, carrier, Hume or external action claim.
+
 ### Exact public preview replay, comparison-only level match, Jira and protected task lifecycle
 
 Exact verified `8a8bd1cf` archive51/51,456 runtime byte matches; integrated source78/78. Updated 110 actual screenshot showcase, 4 WAVs, 32 surfaces and six actual Chrome stages, strict close. $0.

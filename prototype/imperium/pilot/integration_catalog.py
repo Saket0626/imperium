@@ -565,6 +565,8 @@ def default_catalog(
     include_hubspot=False,
     jira_enabled=False,
     include_jira=False,
+    calendly_enabled=False,
+    include_calendly=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2150,5 +2152,22 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Jira Cloud issue metadata; temporary display only.", True),
             ("metadata for issue id", "issue metadata", "issue"),
             implementation="pilot" if jira_enabled is True else "candidate",
+        ))
+    if calendly_enabled is True or include_calendly is True:
+        from .calendly_provider import CAPABILITIES as CALENDLY_CAPABILITIES, EVENT_TYPE_GET
+
+        app = AppContract("calendly", "calendly", "Calendly", ("calendly",))
+        apps = (*apps, app)
+        fields = (
+            "event_type_id", "event_type", "account_id", "calendly_subject", "organization_id", "client_id",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content", "user_before", "user_after",
+            "identity_before", "identity_after", "event_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            EVENT_TYPE_GET, app, CALENDLY_CAPABILITIES[EVENT_TYPE_GET],
+            ReceiptContract(fields, "Exact reviewed Calendly own solo event type metadata; temporary display only.", True),
+            ("metadata for event type id", "event type metadata", "event type"),
+            implementation="pilot" if calendly_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

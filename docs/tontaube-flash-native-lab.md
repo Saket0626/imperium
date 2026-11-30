@@ -78,3 +78,20 @@ The first independent shallow clone failed with transfer EOF. A subsequent offic
 ## Adaptive range recovery after second transport interruption
 
 Resumed attempt `resume-20261202-b.json` exited terminal with `ChunkedEncodingError` on both large files after adding 50,331,648 bytes to `lm.bin.partial` (188,219,392 bytes retained); `vv.bin.partial` remains 105,906,176 bytes. Six assets are already exact verified. Preserve all original/failed/pause journals. Terminal report SHA256 `a19a60f1b69fbfe1fe62e62780f5329372cf9458b8b10e56e45579ba5807a49a`. Adaptive resumer starts a 2 MiB immutable exact range, halves the window on a network/short-body error (minimum 512 KiB), allows at most six attempts at one offset and two at the minimum, grows after eight successful ranges to at most 8 MiB. Wrong coordinates, encoding, header or full digest still fail closed; no incomplete range appended. Exact final pinned SHA/blob before publish. Combined 10/10 prepare/native/recovery fixture tests including same-offset reduction and bounded stop. Distinct actual attempt `resume-20261202-c.json` active; not evidence of completed weights or synthesis.
+
+
+## Completed isolated native synthesis and matched audition
+
+The distinct terminal resume `resume-20261202-c.json` verified all eight files and closed with no failures, report SHA256 `aeb57826b48a7cc345354ab29e9d535d58890a56b750846d98c04005ef2331ba`. Exact pinned source and library as above; no hosted inference. Actual native probe `.vance/tontaube-flash-native-20261202-a/report.json` SHA256 `847ecb63260d9c613f399fb09a86057f100b1f09d1f27da9ce2aa15c25599427`: engine readiness 1606ms, first appendable 383/233/235/206ms, native cancellation release 62.49ms, fresh recovery and closed engine. 24kHz mono, no replacement of committed frames. Four clock utterances, Vosk strict times 3/4, joint 2/4.
+
+`ops/probe_tontaube_dual_readback.py` independently re-read the exact existing files using pinned Whisper and Vosk (12 WAVs), raw report SHA256 `01428670a5d2a26317ed6013f182c7a1b99cf7fb175f8620f1eb176993e89965`. Original strict Whisper grader returned 0/4 each due to explicit numeric typography; preserve this and raw transcripts. `ops/regrade_tontaube_readback.py` normalizes explicit numeric clock typography with stated AM/PM only, no homophones, inferred periods or lexical repair. Derived report SHA256 `9851c06a003e2185c1131462a25398d8a2e851ca6e06847912f1a2a3b5196ded`: Whisper joint Marcus 4/4, George 3/4, Alba 3/4; strict Vosk 2/4 each. Five combined unit tests on native and formatting, including negative cases.
+
+`ops/probe_tontaube_holdout.py` rendered six new synthetic critical-fact utterances with each of the three actual engines (18 WAVs), independent two-recognizer readback, no owner audio. Complete report `.vance/tontaube-holdout-20261202-a/report.json` SHA256 `fbc22bf72f919231c0aefa9bd18cefe987a6c64e3b0b784f918840a86f0b61a0`:
+
+| Voice | Vosk time / joint | Whisper time / joint (explicit format only) |
+|---|---|---|
+| Marcus | 5/6 / 4/6 | 6/6 / 6/6 |
+| George | 4/6 / 3/6 | 5/6 / 4/6 |
+| Alba | 5/6 / 4/6 | 6/6 / 5/6 |
+
+`ops/probe_tontaube_matched_audition.py` rendered a new identical public greeting with all three native engines. Actual WAV durations 5.947s Marcus, 4.92s George, 4.36s Alba; report SHA256 `70aa77f85d6eb4aef26f44aa484dcbf35081b215fc19516d520115f302b28002`. Local standalone VANCE Voice Lab 01 provides fixed blinded A/B/C, direct WAV fallbacks, exclusive playback, Stop and reveal. Actual Chrome completed embedded metadata, playback/stop/reveal, 320/390px and direct WAV fallback, strict closure. No actual human hearing or preference observed. This is not a production runtime integration or proof of emotional delivery. Joint ASR evidence remains mixed; keep existing default until controlled listening and stronger critical-fact acceptance. All work $0, no provider calls or owner audio.

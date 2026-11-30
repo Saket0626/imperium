@@ -92,6 +92,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "figma.file.get",
         "hubspot.company.get",
         "jira.issue.get",
+        "calendly.event_type.get",
         "zoom.meetings.list",
     }
 )
@@ -271,6 +272,9 @@ class Pilot:
         jira_manager=None,
         jira_connector=None,
         jira_capabilities=None,
+        calendly_manager=None,
+        calendly_connector=None,
+        calendly_capabilities=None,
         zoom_manager=None,
         zoom_connector=None,
         zoom_capabilities=None,
@@ -366,6 +370,8 @@ class Pilot:
         self.hubspot_capabilities = dict(hubspot_capabilities or {})
         self.jira_manager, self.jira_connector = jira_manager, jira_connector
         self.jira_capabilities = dict(jira_capabilities or {})
+        self.calendly_manager, self.calendly_connector = calendly_manager, calendly_connector
+        self.calendly_capabilities = dict(calendly_capabilities or {})
         self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
         self.zoom_capabilities = dict(zoom_capabilities or {})
         self.owner_offline = owner_offline is True
@@ -1084,6 +1090,10 @@ class Pilot:
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        from .studio_calendar_reminder import recognizes as selected_reminder
+
+        if selected_reminder(text):
+            return self._reply(task, "Open the verified event in normal connected Studio to prepare a reminder. Nothing was scheduled.")
         from .studio_calendar_reschedule import recognizes as selected_reschedule
 
         if selected_reschedule(text):
@@ -1818,6 +1828,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if "calendar_reminder_source" in args:
+            from .studio_calendar_reminder import grant_ready as reminder_grant_ready
+
+            if not reminder_grant_ready(self, task["account_id"]):
+                return False
         if "calendar_reschedule_source" in args:
             from .studio_calendar_reschedule import grant_ready as reschedule_grant_ready
 

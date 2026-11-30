@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Calendly
+
+32 independent read families / 54 read operations / 33 supported scoped directory surfaces including the Google action family. [Calendly](calendly-exact-event-type-metadata.md) independently fixture-verifies exact current OAuth identity and one admitted owned solo event type, temporary narrow metadata only. No scheduling, invitee data, search, write, or live consent claim.
+
 ### Newest scoped surface: Jira Cloud
 
 31 independent read families / 53 read operations, 32 supported scoped directory surfaces including Google action family. [Jira Cloud](jira-exact-issue-metadata.md) fixture-verifies exact current site/account and admitted numeric issue metadata, temporary selected fields only. Site-restricted eligible app and actual owner authorization still required; no live account or search/write discovery claim.

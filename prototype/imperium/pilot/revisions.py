@@ -251,7 +251,8 @@ def _protected_mail_target(db, account_id, target):
     row = db.execute(
         "SELECT CASE WHEN json_type(args,'$.gmail_reply_source') IS NOT NULL THEN 'gmail-reply' "
         "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' "
-        "WHEN json_type(args,'$.calendar_reschedule_source') IS NOT NULL THEN 'calendar-reschedule' END "
+        "WHEN json_type(args,'$.calendar_reschedule_source') IS NOT NULL THEN 'calendar-reschedule' "
+        "WHEN json_type(args,'$.calendar_reminder_source') IS NOT NULL THEN 'calendar-reminder' END "
         "FROM tasks WHERE id=? AND account_id=? AND kind='action'",
         (target, account_id),
     ).fetchone()
@@ -983,6 +984,12 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
         return None
     state = revision["state"]
     reason = revision.get("error") or ""
+    if reason.startswith("calendar-reminder-"):
+        if reason.endswith("-cancelled-for-review"):
+            return "I cancelled that pending local reminder before it was scheduled. Read Calendar again and select the event to review a new reminder."
+        if reason.endswith("-existing-result"):
+            return "That reminder has a saved outcome. Check the local reminder controls to manage it; this correction did not change it."
+        return "Choose the exact current Calendar event and new reminder time for a separate review. I haven't scheduled a replacement."
     if reason.startswith("calendar-reschedule-"):
         if reason.endswith("-cancelled-for-review"):
             return "I cancelled the pending event update before dispatch. Read the Calendar again and select the event for a new exact review. Nothing was changed."
@@ -1489,7 +1496,7 @@ def validate_replacement(revision, name, arguments):
     original = revision["original"]
     if any(
         key in original["args"]
-        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source")
+        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source")
     ):
         return False  # Fresh exact receipt proof and review only, never a generic replacement.
     operation = original["args"]["name"]

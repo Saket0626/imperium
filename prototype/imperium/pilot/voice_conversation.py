@@ -363,6 +363,12 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or closing:
             timings["suppress_work_progress"] = True
+    from .studio_calendar_reminder import recognizes as selected_reminder, respond_exact as respond_selected_reminder
+
+    if selected_reminder(text):
+        if not local_review or local_session is None:
+            return "Open the current verified event in normal connected Studio. Nothing was scheduled.", None
+        return respond_selected_reminder(local_session, account, text, event_id, current, timings=timings)
     from .studio_calendar_reschedule import (
         recognizes as selected_reschedule,
         respond_exact as respond_reschedule,

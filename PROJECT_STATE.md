@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Current checkpoint — Calendly, Calendar reminder, quiet Company and native Marcus audition
+
+Integrated source 100/100 in 45.153s. Actual local Showcase 03 now contains 116 screenshots, four WAVs and 33 scoped surfaces; six Chrome stages, 320/390px, direct WAV fallback and strict close (report SHA256 `b3961d9eb0afbd6360f830696b268a37ae7e1c910523f42863080073abae47db`). $0.
+
+- [Calendly](docs/calendly-exact-event-type-metadata.md): independent identity-bound exact owned solo event-type metadata, 13 tests including 23 negative variants; five actual synthetic browser stages, report SHA256 `0e0559e2c29dd8b5f494e781b4045c4934880c179cdfb0dc7d7915c226be8b75`. 32 read families, 54 read operations, 33 directory surfaces. Live eligible app and consent remain gated.
+- [Calendar to local reminder](docs/studio-calendar-reminder.md): exact verified event snapshot to separate reviewed reminder, blank clocks initially, explicit relative time and no Calendar write. 40 related source tests, actual browser three stages and one durable fixture reminder, report SHA256 `5a6009f9e5b36a830224f721937697812c52cd1f1b65c89ae30149a59757b65a`.
+- [Quiet Company](docs/company-quiet-moment.md): optional quiet personal/habitat moment with local visual timer or self-paced, explicit finish/stop, no model, audio, network, persistence or crew authority. 21 V8 guards/eight actual browser stages, report SHA256 `baad4f7ea2cb4fe7be1fbaf4baab6c0102642fec2859330d36717f30bec6a0e2`.
+- [Native Marcus voice lab](docs/tontaube-flash-native-lab.md): all eight pinned assets verified, genuine native 24kHz synthesis and cancel/recovery. First appendable audio 206–383ms, cancellation release 62.49ms. Held-out six phrases: Whisper format-normalized joint Marcus 6/6, George 4/6, Alba 5/6; Vosk literal joint 4/6, 3/6, 4/6 respectively. Mixed ASR evidence; no default change. Actual matched public phrase in standalone VANCE Voice Lab 01 (three real WAVs, exclusive playback/stop/reveal, mobile, direct fallbacks, strict browser close). No physical hearing claim.
+
+Next: keep ordinary voice runtime independent of the experimental candidate until listening and critical-fact acceptance; continue meaningful owner workflows and scoped connector setup. Live Bandwidth 403/uncertain original send, real handset conversation, Hume live access and current Google consent/action remain separate gates.
+
 ## Current product checkpoint — actual fast preview replay, optional comparison level, Jira and protected task completion setup
 
 Exact verified `8a8bd1cf06c30aa33c7981da8bd9e53d72620a7c` archive51/51 (39.469s),456 byte-matched runtime paths, wheel SHA256 `c954f04eea3f90cfda57e6a75d68ed47014dbfd70ea2df926b4245149b0ef75c`, report `.vance/archive-preview-level-jira-tasksetup-20261202/report.json` SHA256 `8017bb5e1975466c7c715e7702048f4426140c8cfc465456da027223784aaddc`. Exact 110-panel Showcase browser report SHA256 `9079e513fa627088cb9dfc4fe01480af09618ff40e0b25f83339d9c981c2a2b0`, actual six stages and strict close.
