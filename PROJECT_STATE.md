@@ -2,6 +2,8 @@
 
 ## Resumed product checkpoint — Workspace overview, checklist-to-Calendar, Zoom
 
+Exact pushed `7ed47051aa9d1a62c28b0d4586f7ab3896c123bc`: 54/54 exact archive (20.750s), 437 runtime paths byte matched, wheel SHA256 `d539ba3a829e6ca15766f36ea80395f1a27dcdaae5901f7e9a56909921dc0ba5`, report `.vance/archive-workspace-checklist-zoom-20261202/report.json` SHA256 `6791a765b03a11cb4b6fa3afec5ddae9367ab567d7f8d15dff56445688458c4b`. Resumed Tontaube attempt b ended in two transfer failures; 188219392-byte lm and 105906176-byte vv prefixes preserved. Adaptive range recovery validated 10/10 fixtures and new actual attempt c started; no synthesis yet.
+
 Final integrated source 94/94 tests (30.113s). Updated standalone Showcase 03 contains 95 actual screenshot panels, 4 real WAV samples, 30 scoped surfaces; actual Chrome six-stage verification incl 390px/320px, no horizontal overflow, direct audio fallbacks and strict browser close. Physical hearing and live accounts remain separate.
 
 - Checklist→Calendar: current exact owner-visible open row digest/gen/normal scope and current Calendar grant verified locally; exact title/date transferred to editable existing form, both times blank, separate approval and existing dispatch/verification, original checklist unchanged. 27 focused/related runtime tests and 25 V8 source guards; actual authenticated Chrome `.vance/studio-checklist-calendar-20261202-b/report.json` SHA256 `11d3525b598646e7cb38def0fedbcf0a1cacc9cf5d88cb172231a1cb75f1b063` four stages incl stale source rejection, 390px, one fixture create+GET and proper closure. Browser source pins held during its run; other coordinated product additions followed. No live calendar write. [Contract](docs/studio-checklist-calendar-handoff.md).

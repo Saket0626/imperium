@@ -2,6 +2,8 @@
 
 ### Resumed Workspace overview, checklist-to-Calendar and Zoom
 
+Exact pushed `7ed47051` archive 54/54, 437 runtime byte matches; separate integrated source 94/94. Actual updated Showcase 03 95 screenshots, 4 WAVs, 30 scoped surfaces, six Chrome stages including 390/320 and strict closure. $0.
+
 Actual authenticated Studio checklist→Calendar exact dated/undated item, explicit edited times and separate review, one verified fixture write, stale/revoked/context gates (27 runtime, 25 V8 source checks), mobile+strict close. Workspace overview and Quick actions: 14 exact V8 guards, 6+8 browser stages, 320px private/offline/crew/priority scope without new provider reads or work effects. Zoom own-hosted reviewed transient one-page metadata (15 tests, five actual browser stages, three fixture GETs). Exact prior package `e36ccf0c` 42/42, 433 runtime byte matches, previous `53434f74` 67/67. Actual startup overlap candidate slower 62.594→67.515s, reverted; both real native probes and closures positive. $0; live account/handset/physical hearing not accepted.
 
 ### Owner-requested pause checkpoint

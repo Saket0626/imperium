@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import requests
+
 from resume_tontaube_flash_assets import exact_digest, resume_file, segment
 
 
@@ -31,6 +33,11 @@ class FlashResumeTests(unittest.TestCase):
         self.assertEqual(session.get.call_args.kwargs["headers"]["Range"], "bytes=3-5")
         session.get.return_value = response(b"def", 0, 2, 6)
         with self.assertRaisesRegex(ValueError, "range-not-exact"):
+            segment(session, "web/fixture.bin", 3, 5, 6)
+        short = response(b"d", 3, 5, 6)
+        short.headers["Content-Length"] = "3"
+        session.get.return_value = short
+        with self.assertRaisesRegex(requests.ConnectionError, "range-truncated"):
             segment(session, "web/fixture.bin", 3, 5, 6)
         session.get.return_value = response(b"abcde", 3, 5, 6, status=200)
         with self.assertRaisesRegex(ValueError, "range-not-exact"):
@@ -65,3 +72,50 @@ class FlashResumeTests(unittest.TestCase):
                     resume_file(root, "fixture.bin", expected)
             self.assertFalse((root / "fixture.bin").exists())
             self.assertEqual(partial.read_bytes(), b"baddef")
+
+    def test_transfer_failure_reduces_window_at_same_offset(self):
+        payload = b"abcdefghijk"
+        expected = (len(payload), "sha256", sha256(payload).hexdigest())
+        calls = []
+
+        def transfer(_session, _name, start, end, total):
+            calls.append((start, end, total))
+            if len(calls) == 1:
+                raise requests.exceptions.ChunkedEncodingError("fixture interruption")
+            return payload[start : end + 1]
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("resume_tontaube_flash_assets.requests.Session"),
+            patch("resume_tontaube_flash_assets.START_SEGMENT", 4),
+            patch("resume_tontaube_flash_assets.MIN_SEGMENT", 1),
+            patch("resume_tontaube_flash_assets.segment", side_effect=transfer),
+        ):
+            root = Path(folder)
+            (root / "fixture.bin.partial").write_bytes(b"abc")
+            report = resume_file(root, "fixture.bin", expected)
+            self.assertEqual(calls[:3], [(3, 6, 11), (3, 4, 11), (5, 6, 11)])
+            self.assertEqual(report["range_reductions"], 1)
+            self.assertEqual(report["range_attempts"], 5)
+            self.assertTrue(exact_digest(root / "fixture.bin", expected))
+
+    def test_persistent_transfer_failure_keeps_prefix_and_stops(self):
+        expected = (8, "sha256", sha256(b"abcdefgh").hexdigest())
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("resume_tontaube_flash_assets.requests.Session"),
+            patch("resume_tontaube_flash_assets.START_SEGMENT", 4),
+            patch("resume_tontaube_flash_assets.MIN_SEGMENT", 1),
+            patch("resume_tontaube_flash_assets.segment", side_effect=requests.ConnectionError) as transfer,
+        ):
+            root = Path(folder)
+            partial = root / "fixture.bin.partial"
+            partial.write_bytes(b"ab")
+            with self.assertRaises(requests.ConnectionError):
+                resume_file(root, "fixture.bin", expected)
+            self.assertEqual(
+                [call.args[2:] for call in transfer.call_args_list],
+                [(2, 5, 8), (2, 3, 8), (2, 2, 8), (2, 2, 8)],
+            )
+            self.assertEqual(partial.read_bytes(), b"ab")
+            self.assertFalse((root / "fixture.bin").exists())

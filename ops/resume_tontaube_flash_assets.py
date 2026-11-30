@@ -16,6 +16,9 @@ from prepare_tontaube_flash_assets import ROOT, REPO, TAG, COMMIT, MODEL, FILES,
 
 
 SEGMENT = 8 * 1024 * 1024
+START_SEGMENT = 2 * 1024 * 1024
+MIN_SEGMENT = 512 * 1024
+MAX_RANGE_ATTEMPTS = 6
 _RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)\Z")
 
 
@@ -81,7 +84,9 @@ def segment(session, name, start, end, total):
             if len(data) > expected_bytes:
                 raise ValueError("public-range-size-bound:" + name)
         if len(data) != expected_bytes:
-            raise ValueError("public-range-truncated:" + name)
+            # Exact coordinates and headers already passed. A short body is
+            # a transport failure, never a publishable fragment.
+            raise requests.ConnectionError("public-range-truncated:" + name)
         return data
 
 
@@ -106,26 +111,47 @@ def resume_file(root, name, expected):
     else:
         partial.touch(exist_ok=False)
     offset, requests_sent = initial_bytes, 0
+    window, reductions, successes = START_SEGMENT, 0, 0
+    smallest_completed_range = None
     with requests.Session() as session:
         session.trust_env = False
         while offset < size:
-            end = min(size - 1, offset + SEGMENT - 1)
             data = None
-            for attempt in range(2):
+            min_failures = 0
+            for attempt in range(MAX_RANGE_ATTEMPTS):
+                end = min(size - 1, offset + window - 1)
                 requests_sent += 1
                 try:
                     data = segment(session, name, offset, end, size)
                     break
                 except requests.RequestException:
-                    # Retry only this read-only exact immutable range, not the
-                    # entire large file; no partial segment is written.
-                    if attempt == 1:
+                    # Public transfer failures have repeatedly interrupted
+                    # large ranges. Retry the same offset with fewer bytes,
+                    # not a different revision or unverified prefix. At the
+                    # minimum, allow one final retry of the exact range.
+                    successes = 0
+                    length = end - offset + 1
+                    if attempt + 1 == MAX_RANGE_ATTEMPTS:
                         raise
+                    if length > MIN_SEGMENT:
+                        window = max(MIN_SEGMENT, length // 2)
+                        reductions += 1
+                    else:
+                        min_failures += 1
+                        if min_failures >= 2:
+                            raise
             if data is None or partial.stat().st_size != offset:
                 raise ValueError("partial-concurrent-change:" + name)
             with partial.open("ab") as file:
                 file.write(data)
+            smallest_completed_range = (
+                len(data) if smallest_completed_range is None else min(smallest_completed_range, len(data))
+            )
             offset = end + 1
+            successes += 1
+            if successes >= 8 and window < SEGMENT:
+                window = min(SEGMENT, window * 2)
+                successes = 0
             print(f"{name}: verified-range bytes {offset}/{size}", flush=True)
     if not exact_digest(partial, expected):
         raise ValueError("final-pinned-digest-mismatch:" + name)
@@ -138,6 +164,8 @@ def resume_file(root, name, expected):
         "initial_partial_bytes": initial_bytes,
         "initial_partial_sha256": prefix.hexdigest(),
         "range_attempts": requests_sent,
+        "range_reductions": reductions,
+        "smallest_completed_range_bytes": smallest_completed_range,
         "verified": True,
     }
 
