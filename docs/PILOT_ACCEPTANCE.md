@@ -2,6 +2,8 @@
 
 ### Actual quicker local Studio readiness
 
+Exact pushed `b942effa` archive 40/40, 441 byte-matched runtime paths; preceding exact `db4ddb0c` product package 79/79, 441 byte matches. Actual Showcase 03 100 screenshot panels, 4 WAVs, 30 surfaces; six Chrome stages with 390/320px and strict closure.
+
 Public synthetic cache only, exact known recipe/seed and existing protected restore, full unchanged validation. Actual authenticated matched cold vs installed Quick start fall-through 44.719s→25.703s, first ordinary actual answer6.953→6.797s (both correct), 2520 cached startup tokens, strict native/speech/port/session cleanup and 36 launcher tests. [Evidence](studio-public-canary-quick-start.md). Single pair, no human/carrier/provider claim. $0.
 
 ### Exact Calendar time-only update, in-Studio A/B voices and Zoom guided local setup
