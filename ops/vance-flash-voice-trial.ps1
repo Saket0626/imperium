@@ -13,6 +13,7 @@ if ($PlanOnly) {
         runnerExists=(Test-Path -LiteralPath $entry -PathType Leaf)
         ownerProfileLoaded=$false
         providerWorkEnabled=$false
+        publicSyntheticSeedPreferred=$true
         normalVoiceChanged=$false
         started=$false
         spend=0
@@ -30,5 +31,5 @@ $env:PYTHONDONTWRITEBYTECODE='1'
 $env:HF_HUB_OFFLINE='1'
 $env:TRANSFORMERS_OFFLINE='1'
 $env:NO_PROXY='127.0.0.1,localhost,::1'
-& $python -B $entry --minutes $Minutes
+& $python -B $entry --minutes $Minutes --quick-seed
 exit $LASTEXITCODE

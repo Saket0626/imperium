@@ -60,6 +60,7 @@ CATALOG_FLAGS = {
     "calendly-read": "calendly",
     "miro-read": "miro",
     "monday-read": "monday",
+    "box-read": "box",
 }
 
 

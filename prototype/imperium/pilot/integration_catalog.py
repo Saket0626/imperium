@@ -571,6 +571,8 @@ def default_catalog(
     include_miro=False,
     monday_enabled=False,
     include_monday=False,
+    box_enabled=False,
+    include_box=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2207,5 +2209,22 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed monday.com own active private board metadata; temporary display only.", True),
             ("metadata for board id", "board metadata", "board"),
             implementation="pilot" if monday_enabled is True else "candidate",
+        ))
+    if box_enabled is True or include_box is True:
+        from .box_provider import CAPABILITIES as BOX_CAPABILITIES, FILE_GET as BOX_FILE_GET
+
+        app = AppContract("box", "box", "Box", ("box",))
+        apps = (*apps, app)
+        fields = (
+            "file_id", "file", "account_id", "box_subject", "enterprise_id",
+            "grant_namespace", "connection_revision", "admission_epoch", "account_epoch", "task_epoch",
+            "source", "metadata_retention", "untrusted_content",
+            "identity_before", "identity_after", "file_response", "ownership_verified", "recipient_authorized", "auto_import",
+        )
+        operations = (*operations, OperationContract.from_capability(
+            BOX_FILE_GET, app, BOX_CAPABILITIES[BOX_FILE_GET],
+            ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
+            ("metadata for file id", "file metadata", "file"),
+            implementation="pilot" if box_enabled is True else "candidate",
         ))
     return IntegrationCatalog(apps, operations)

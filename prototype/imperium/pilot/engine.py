@@ -95,6 +95,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "calendly.event_type.get",
         "miro.board.get",
         "monday.board.get",
+        "box.file.get",
         "zoom.meetings.list",
     }
 )
@@ -283,6 +284,9 @@ class Pilot:
         monday_manager=None,
         monday_connector=None,
         monday_capabilities=None,
+        box_manager=None,
+        box_connector=None,
+        box_capabilities=None,
         zoom_manager=None,
         zoom_connector=None,
         zoom_capabilities=None,
@@ -384,6 +388,8 @@ class Pilot:
         self.miro_capabilities = dict(miro_capabilities or {})
         self.monday_manager, self.monday_connector = monday_manager, monday_connector
         self.monday_capabilities = dict(monday_capabilities or {})
+        self.box_manager, self.box_connector = box_manager, box_connector
+        self.box_capabilities = dict(box_capabilities or {})
         self.zoom_manager, self.zoom_connector = zoom_manager, zoom_connector
         self.zoom_capabilities = dict(zoom_capabilities or {})
         self.owner_offline = owner_offline is True
@@ -1106,6 +1112,10 @@ class Pilot:
 
         if selected_cancel(text) or cancel_check(text):
             return self._reply(task,"Use the exact selected event in normal connected Studio. Nothing was removed or retried.")
+        from .gmail_calendar_event import recognizes as gmail_calendar_request
+
+        if gmail_calendar_request(text):
+            return self._reply(task, "Use the current displayed Gmail message in normal connected Studio. No event was created.")
         from .gmail_followup_reminder import recognizes as gmail_reminder_request
 
         if gmail_reminder_request(text):
@@ -1852,6 +1862,11 @@ class Pilot:
             from .studio_calendar_cancel import binding_current
 
             if not binding_current(self,task["account_id"],args):
+                return False
+        if "gmail_calendar_source" in args:
+            from .gmail_calendar_event import grant_ready
+
+            if not grant_ready(self, task["account_id"]):
                 return False
         if "gmail_reminder_source" in args:
             from .gmail_followup_reminder import grant_ready as reminder_grant_ready

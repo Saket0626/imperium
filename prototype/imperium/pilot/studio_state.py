@@ -369,9 +369,25 @@ def snapshot(session, *, external_execution=False):
                 return None
             from .studio_conversation_lanes import badge
             from .studio_owner_role import prior_session_wait_seconds
+            from .studio_quiet_hours import projection as quiet_projection, checkin_projection
 
             status["lane_badge"] = badge(session, db, context_generation)
             status["prior_session_wait_seconds"] = prior_session_wait_seconds(db, session, session.store.clock())
+            if not session.crew_profile:
+                current_prefs = db.execute(
+                    "SELECT preferences,timezone FROM accounts WHERE id=? AND epoch=? AND enabled=1",
+                    (session.account_id, session.epoch),
+                ).fetchone()
+                if current_prefs is not None:
+                    prefs = json.loads(current_prefs["preferences"])
+                    now = session.store.clock()
+                    current_company = db.execute(
+                        "SELECT enabled,muted FROM company_state WHERE account_id=?", (session.account_id,)
+                    ).fetchone()
+                    if not current_company or not (current_company["enabled"] or current_company["muted"]):
+                        status["quiet_hours"] = quiet_projection(prefs, current_prefs["timezone"], context_generation, now)
+                    else:
+                        status["checkin_schedule"] = checkin_projection(session, db, context_generation, prefs, now)
         return status
     except (ProviderError, sqlite3.Error, ValueError, KeyError, OSError):
         return None

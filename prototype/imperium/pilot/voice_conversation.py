@@ -371,6 +371,14 @@ def respond(
         if cancel_check(text):
             return respond_cancel_check(local_session,text,current,timings=timings)
         return respond_cancel(local_session,account,text,event_id,current,timings=timings)
+    from .gmail_calendar_event import recognizes as gmail_calendar_request, respond as respond_gmail_calendar, answer_candidate as gmail_calendar_details
+
+    if gmail_calendar_request(text) or (local_review and local_session is not None and gmail_calendar_details(text)):
+        if not local_review or local_session is None:
+            return "Use the current displayed Gmail message in normal connected Studio. No event was created.", None
+        gmail_calendar = respond_gmail_calendar(local_session, account, text, event_id, current, timings=timings)
+        if gmail_calendar is not None:
+            return gmail_calendar
     from .gmail_followup_reminder import recognizes as gmail_reminder_request, respond as respond_gmail_reminder, answer_candidate as gmail_reminder_time
 
     if gmail_reminder_request(text) or (local_review and local_session is not None and gmail_reminder_time(text)):

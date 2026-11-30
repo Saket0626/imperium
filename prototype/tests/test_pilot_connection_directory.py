@@ -123,6 +123,7 @@ class ConnectionDirectoryTests(unittest.TestCase):
                 "calendly-read": "provider-policy-and-admission",
                 "miro-read": "provider-policy-and-admission",
                 "monday-read": "provider-policy-and-admission",
+                "box-read": "provider-policy-and-admission",
                 "google-chat-read": "provider-policy-and-admission",
                 "microsoft-onenote-read": "provider-policy-and-admission",
                 "google-classroom-read": "provider-policy-and-admission",

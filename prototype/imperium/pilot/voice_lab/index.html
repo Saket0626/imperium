@@ -43,6 +43,7 @@
   <script src="/setup-voice-audition.js" defer></script>
   <script src="/stock-voice-comparison.js" defer></script>
   <script src="/channel-wording-panel.js" defer></script>
+  <script src="/quiet-hours-panel.js" defer></script>
   <script src="/studio-listen-panel.js" defer></script>
   <script src="/studio-finish-wait.js" defer></script>
   <script src="/speech-boundary-refinements.js" defer></script>
@@ -464,6 +465,7 @@
             <label class="stacked-label">Recall <select id="recall"><option value="on">Thread and saved facts</option><option value="facts">Saved facts only</option><option value="off">Current message only</option></select></label>
             <div class="controls"><button id="apply-recall" type="button" disabled>Apply recall</button><button id="checkin-preview" type="button" disabled>Preview check-in</button><button id="checkin-off" type="button" disabled>Pause all check-ins</button></div>
             <p class="note">Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</p>
+            <section id="studio-quiet-hours-panel" class="studio-word-game studio-quiet-hours" hidden></section>
             <section id="studio-word-game-panel" class="studio-word-game" hidden></section>
             <section id="studio-company-letter-panel" class="studio-word-game studio-company-letter" hidden></section>
             <section id="studio-company-quiet-panel" class="studio-word-game studio-company-quiet" hidden></section>

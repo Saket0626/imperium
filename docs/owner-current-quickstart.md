@@ -1,9 +1,15 @@
 # Use VANCE now — owner pilot
 
+### Connected planning and quieter contact
+
+- After an exact verified Gmail message is displayed, you can say “Create a calendar event from that email.” Provide the literal event title, date, exact clock, duration and time zone; review and approve separately. It never guesses a time or invites the sender automatically. Actual connected prerequisites still apply.
+- In normal/Offline **Company & memory → Contact quiet hours**, preview Off, a daily range, or all day and apply explicitly. In current connected Company, inspect the saved check-in slot and a current quiet/contact conflict; no check-in is enabled by the setting.
+- Box Requirements explains exact independently reviewed owned file metadata, not file contents or downloads. Real eligible app/consent remains necessary.
+
 ### Talk to the experimental alternate voice now
 
 1. Close standard VANCE Studio first. If you independently have the warm model running, use the existing **VANCE - Stop warm local model** shortcut before trying this experiment.
-2. Open Start Menu **VANCE Studio - Experimental alternate voice**. Actual verified shortcut, 15-minute local trial. The model may take about 47–52 seconds to prepare.
+2. Open Start Menu **VANCE Studio - Experimental alternate voice**. Actual verified shortcut, 15-minute local trial. The current matched experiment prepared in 26.2 seconds with the exact eligible public-only cache; if that verified cache is unavailable, normal cold preparation may take around 47–52 seconds.
 3. Follow or skip the familiar onboarding. Use your microphone or type. The UI says VANCE / TRIAL. The current experimental engine is separate from saved settings and cannot send connected email or perform work. End the session when finished; a successful normal exit removes that disposable state.
 
 The alternative is not the default or a live provider/phone session. Start Menu **VANCE - Voice Lab 02** lets you audition nine actual matched samples without starting a model.

@@ -88,14 +88,25 @@ def _detail(source, marker, digest, focus, receipt_digest):
     }
 
 
+def read_display_available(session):
+    from .google import GMAIL_READ
+    if not (session.local_review_enabled is True and not session.owner_offline and session._carrier_live is None
+            and not session.crew_profile and getattr(session, "external_reviews_enabled", True)
+            and session.pilot.connector is not None and session.pilot.local_token_store is not None
+            and "gmail.read" in session.pilot.capabilities and session.store.google_connection_change(session.account_id) is None):
+        return False
+    status = session.pilot.local_token_store.status(session.account_id, timeout=0.05)
+    return status.get("connected") is True and GMAIL_READ in status.get("scopes", [])
+
+
 def _bound_source(session, db, task, scope):
-    from .studio_gmail_reply import _source, available
+    from .studio_gmail_reply import _source
     from .studio_tasks_create import _normal_scope
 
     marker = task.get("args", {}).get("local_review")
     owner = session.account_id
     if (
-        not available(session)
+        not read_display_available(session)
         or not _normal_scope(session, db, scope)
         or type(marker) is not dict
         or marker
@@ -124,7 +135,11 @@ def display_offer(session, db, task):
         if bound is None:
             return None
         source, detail = bound
+        from .studio_gmail_reply import grant_ready as reply_ready
+        from .gmail_calendar_event import grant_ready as calendar_ready
         return {
+            "reply_available": reply_ready(session.pilot, session.account_id),
+            "calendar_available": calendar_ready(session.pilot, session.account_id),
             "version": VERSION,
             "source_action_id": source["source_action_id"],
             "source_digest": source["source_digest"],

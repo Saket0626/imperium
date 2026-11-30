@@ -1,5 +1,11 @@
 # Pilot acceptance evidence
 
+### Box, contextual Gmail to Calendar, quiet hours, faster experimental launch
+
+Integrated source 353/353 in 139.086s; separately 51/51 quiet/contact/state regression and six lifecycle/public-seed tests. $0.
+
+Independent Box exact owner file metadata read fixture, 19 related tests and five actual Chrome stages; current directory 36 scoped surfaces (not live accounts). Gmail contextual event preparation from exact positively displayed read-only Gmail with explicit literal title/date/clock/duration/zone, separate Calendar review, one exact verified fixture event, no attendees, email send or model after read; 15 focused/57 related checks plus actual 3-stage browser. Normal/Offline contact quiet-hour preview/explicit CAS and current connected Company saved check-in policy conflict, signed trusted-time stale edit ordering and no new worker/opt-in/delivery; 6 focused/51 related, actual five Chrome stages. Actual experimental voice shortcut quick-seed F six-stage proof 46.9s cold E→26.2s F with2517 cached public canary tokens; same true generated reply, unsupported work refusal, strict closure. Not physical hearing, actual external action or live caller. $0.
+
 ### Owner-started experimental native voice conversation
 
 Actual installed Start Menu **VANCE Studio - Experimental alternate voice**, separate disposable local profile, real pinned Qwen/Vosk/Flash, visible trial UI, no connected accounts/work/default change. Final E six actual authenticated Chrome stages, readiness46.9s, real generated/native-played answer, unsupported email correctly refused and zero tasks/schedules, explicit Leave and strict child/port/URL/new disposable state/browser closure. Report SHA256 `b97719978220725e65c4569a7ba21df2416dd960ccd76039fa4f0d8a4dbc540e`, two lifecycle tests and PlanOnly shortcut target proof. Prior lifecycle race and fixture-held SQLite lock diagnosed/fixed, synthetic failed trial directories remain after automatic deletion review rejection; no owner data. No physical hearing/live caller claim. [Details](tontaube-flash-native-lab.md). $0.

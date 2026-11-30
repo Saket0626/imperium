@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Box
+
+35 independent read families / 57 read operations / 36 supported scoped directory surfaces including Google action family. [Box](box-exact-file-metadata.md) independently fixture-verifies current active user and optional reported enterprise, exact owned active file name, exact int64 size and UTC modification time, temporary only. Independently trusted expiring read-only app grant required; no remote scope introspection, content/download/search/write or live consent claim.
+
 ### Newest scoped surfaces: Miro and monday.com
 
 34 independent read families / 56 read operations / 35 directory surfaces including the Google action family. [Miro](miro-exact-board-metadata.md) uses its independently granted exact current user/team and owned board metadata; [monday.com](monday-exact-board-metadata.md) uses independent trusted expiring scope provenance with exact closed GraphQL read queries and current actor/account/sole-owner private board metadata. Both fixture-verified actual disposable HTTP and browser, temporary narrow fields only. No board content, membership payloads, mutation, live enrollment or current account claim.

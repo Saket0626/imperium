@@ -861,6 +861,7 @@ class LocalVoiceSession:
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_cancel import recognizes as selected_cancel, recognizes_recheck as cancel_check
                         from .studio_calendar_reminder import recognizes as selected_reminder
+                        from .gmail_calendar_event import recognizes as gmail_calendar_request, answer_lane as gmail_calendar_answer, answer_candidate as gmail_calendar_details
                         from .gmail_followup_reminder import recognizes as gmail_reminder_request, answer_lane as gmail_reminder_answer, answer_candidate as gmail_reminder_time
                         from .calendar_offer_conversation import (
                             recognizes as natural_offer,
@@ -911,6 +912,8 @@ class LocalVoiceSession:
                             or selected_cancel(text)
                             or cancel_check(text)
                             or selected_reminder(text)
+                            or gmail_calendar_request(text)
+                            or (self.local_review_enabled and self._carrier_live is None and gmail_calendar_details(text) and gmail_calendar_answer(db, self.account_id, self.event_id, current_normal=False))
                             or gmail_reminder_request(text)
                             or (self.local_review_enabled and self._carrier_live is None and gmail_reminder_time(text) and gmail_reminder_answer(db, self.account_id, self.event_id, current_normal=False))
                             or natural_offer(text)
@@ -2499,6 +2502,7 @@ class BrowserVoiceLab:
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/stock-voice-comparison.js": ("stock_voice_comparison.js", "text/javascript; charset=utf-8"),
             "/channel-wording-panel.js": ("channel_wording_panel.js", "text/javascript; charset=utf-8"),
+            "/quiet-hours-panel.js": ("quiet_hours_panel.js", "text/javascript; charset=utf-8"),
             "/quick-action-launcher.js": ("quick_action_launcher.js", "text/javascript; charset=utf-8"),
             "/workspace-overview.js": ("workspace_overview.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
@@ -5241,6 +5245,22 @@ class BrowserVoiceLab:
                                 result = offline_handoff(session, value)
                     send({"type": "studio-offline-handoff-result", "request": request_id, "scope": scope,
                           "generation": handoff_generation, "result": result})
+                elif kind == "studio-quiet-hours" and studio and not session.crew_profile:
+                    request_id, scope, quiet_generation = value.get("request"), value.get("scope"), value.get("generation")
+                    if (
+                        set(value) != {"type", "request", "scope", "generation", "operation", "mode", "start", "end", "expected"}
+                        or type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int or scope < 0
+                        or type(quiet_generation) is not int or quiet_generation < 0
+                    ):
+                        continue
+                    from .studio_quiet_hours import change as quiet_change
+
+                    result = {"status": "unavailable"}
+                    with work_lock, session.lock:
+                        if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                            result = quiet_change(session, scope, quiet_generation, value["operation"], value["mode"], value["start"], value["end"], value["expected"])
+                    send({"type": "studio-quiet-hours-result", "request": request_id, "scope": scope, "generation": quiet_generation, "result": result})
                 elif kind == "studio-wording-channel-change" and studio and not session.crew_profile:
                     request_id, scope, setting_generation = (
                         value.get("request"),

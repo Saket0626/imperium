@@ -77,6 +77,7 @@ _CARDS = {
     "calendly-read": ("work", "Calendly", "Own solo event type · temporary metadata only", "CY"),
     "miro-read": ("work", "Miro", "Own board · temporary metadata only", "MI"),
     "monday-read": ("work", "monday.com", "Own private board · temporary metadata only", "MO"),
+    "box-read": ("work", "Box", "Own file · temporary metadata only", "BX"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -115,6 +116,7 @@ _SETUP_GUIDES = {
     "calendly-read": "calendly",
     "miro-read": "miro",
     "monday-read": "monday",
+    "box-read": "box",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -135,6 +137,7 @@ _SETUP_DEPENDENCIES = {
     "calendly-read": "provider-policy-and-admission",
     "miro-read": "provider-policy-and-admission",
     "monday-read": "provider-policy-and-admission",
+    "box-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

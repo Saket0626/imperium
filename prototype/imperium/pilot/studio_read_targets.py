@@ -37,6 +37,7 @@ from .read_providers import (
     CALENDLY,
     MIRO,
     MONDAY,
+    BOX,
 )
 from .studio_connections import _current
 
@@ -71,6 +72,7 @@ SUPPORTED = frozenset(
         CALENDLY.namespace,
         MIRO.namespace,
         MONDAY.namespace,
+        BOX.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -540,6 +542,13 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == BOX.namespace:
+        from .box_provider import FILE_GET
+
+        return (BOX, "File", tuple(
+            (target, ((FILE_GET, "Prepare file metadata", f'Read Box metadata for file ID "{target}"'),))
+            for target in grant.targets
+        ))
     if namespace == MONDAY.namespace:
         from .monday_provider import BOARD_GET
 

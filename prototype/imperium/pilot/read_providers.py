@@ -641,6 +641,14 @@ MONDAY = ReadProvider(
     ("monday", "monday-read"), ("monday:%", "monday-read:%"), "monday_plan",
     ("subject", "monday_account_id"), metadata_retention="transient-only",
 )
+BOX = ReadProvider(
+    "box-read", "box", "box", "box",
+    "box_provider", "BoxConnector", "box_connection", "BoxConnectionStore",
+    frozenset({"box.file.get"}), (("box", "Box"),),
+    "Connected Box account", ("box account",), "box", "box_subject",
+    ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
+    ("subject", "enterprise_id"), metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -676,6 +684,7 @@ READ_PROVIDERS = (
     CALENDLY,
     MIRO,
     MONDAY,
+    BOX,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

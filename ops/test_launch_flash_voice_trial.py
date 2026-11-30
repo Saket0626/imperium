@@ -37,7 +37,7 @@ def run(output,chrome):
         env['PYTHONPATH']=str(ROOT/'prototype')+';'+str(ROOT/'ops')
         python,env=studio.python_executable(env)
         with log.open('wb') as capture:
-            child=subprocess.Popen([python,'-B',str(ROOT/'ops/run_flash_voice_trial.py'),'--minutes','3','--no-browser','--url-file',str(url_file)],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=capture,stderr=capture,close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            child=subprocess.Popen([python,'-B',str(ROOT/'ops/run_flash_voice_trial.py'),'--minutes','3','--quick-seed','--no-browser','--url-file',str(url_file)],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=capture,stderr=capture,close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             def ready():
                 if child.poll() is not None:
                     raise RuntimeError('trial-child-exited-before-ready')
@@ -95,6 +95,15 @@ def run(output,chrome):
             assert child.returncode==0 and not url_file.exists() and studio.socket_closed(port)
             assert set(studio.PRIVATE.glob('flash-voice-trial-*'))==prior
             report['stages'].append('trial-child-port-url-and-disposable-state-closed')
+            text=log.read_text(encoding='utf8')
+            seed=re.search(r'Public synthetic startup seed: ([a-z-]+)',text)
+            cached=re.search(r'Public canary cached tokens: (\d+)',text)
+            ready_time=re.search(r'Ready in ([0-9.]+)s',text)
+            assert seed and cached and ready_time
+            report['public_seed_state']=seed[1]
+            report['public_canary_cached_tokens']=int(cached[1])
+            report['ready_seconds']=float(ready_time[1])
+            report['actual_seed_restore']=seed[1]=='staged' and int(cached[1])>0
     finally:
         if child is not None and child.poll() is None:
             studio.stop_process(child,cooperative=False,timeout=5)

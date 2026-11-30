@@ -846,6 +846,16 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 #studio-offline-handoff-delete-panel { padding:10px; margin-top:10px; border:1px solid #b08673; font-size:12px; }
 #studio-offline-handoff-status:empty { display:none; }
 .studio-offline-handoff [hidden] { display:none; }
+.studio-quiet-hours .quiet-hours-saved { font-size:13px; font-weight:600; padding:9px; background:#f6f2e9; border:1px solid #d9ceba; overflow-wrap:anywhere; }
+.studio-quiet-hours .quiet-hours-clocks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.studio-quiet-hours .quiet-hours-clocks input,.studio-quiet-hours select { width:100%; min-width:0; max-width:100%; min-height:44px; }
+.studio-quiet-hours button { min-height:44px; white-space:normal; max-width:100%; }
+.studio-quiet-hours .controls { flex-wrap:wrap; gap:6px; }
+.studio-quiet-hours .quiet-hours-candidate { padding:10px; border:1px solid #a18a65; background:#f2eee5; font-size:12px; }
+.studio-quiet-hours #studio-quiet-hours-checkin { border:1px solid #d9ceba; background:#f6f2e9; padding:10px; overflow-wrap:anywhere; }
+.studio-quiet-hours #studio-quiet-hours-checkin p { font-size:12px; }
+.studio-quiet-hours [hidden],.studio-quiet-hours #studio-quiet-hours-status:empty { display:none; }
+@media(max-width:380px){.studio-quiet-hours .quiet-hours-clocks{grid-template-columns:minmax(0,1fr);} }
 
 /* Literal local references must stay within the responsive privacy panel. */
 #studio-reference-shelf{min-width:0;overflow-wrap:anywhere;}

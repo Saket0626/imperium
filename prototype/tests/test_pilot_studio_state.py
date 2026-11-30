@@ -1,5 +1,6 @@
 """Studio metadata is authenticated, bounded, and context/epoch scoped."""
 
+from datetime import datetime
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -109,6 +110,13 @@ class StudioTests(unittest.TestCase):
                     wire.send(json.dumps({"type": "studio-state"}))
                     refreshed = json.loads(wire.recv(timeout=4))
                     self.assertEqual(refreshed["type"], "studio-state")
+                    # Current quiet-rule estimates carry their actual local
+                    # observation time; all other unchanged metadata is exact.
+                    first_checked = ready["studio"]["quiet_hours"].pop("checked_at")
+                    next_checked = refreshed["studio"]["quiet_hours"].pop("checked_at")
+                    self.assertGreaterEqual(
+                        datetime.fromisoformat(next_checked), datetime.fromisoformat(first_checked)
+                    )
                     self.assertEqual(refreshed["studio"], ready["studio"])
             finally:
                 lab.idle.wait(5)

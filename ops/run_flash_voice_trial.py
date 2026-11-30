@@ -31,6 +31,7 @@ from imperium.pilot.supervision import RuntimeLock
 from probe_tontaube_flash_native import verify_assets
 from probe_tontaube_native_admission import check, NAME
 import run_shared_voice_studio as studio
+from studio_public_startup_seed import stage_public_seed
 
 TRIAL_LABEL='Experimental voice trial · disposable conversation'
 
@@ -75,11 +76,11 @@ def wait_retired(lab, *, timeout=15):
     return False
 
 
-def run(stop, *, minutes, url_file=None, open_browser=True):
+def run(stop, *, minutes, url_file=None, open_browser=True, quick_seed=False):
     from vosk import Model, SetLogLevel
 
     model=engine=reasoner=pilot=None
-    model_port=relay_port=None
+    model_port=relay_port=seed_path=None
     start=time.monotonic()
     with TemporaryDirectory(prefix='flash-voice-trial-',dir=studio.PRIVATE) as dirname:
         directory=Path(dirname)
@@ -89,12 +90,17 @@ def run(stop, *, minutes, url_file=None, open_browser=True):
             python,child_env=studio.python_executable(env)
             model_port=studio.ports(1)[0]
             config=studio.model_configuration(directory/'model-state',model_port,6,4096,'vulkan')
+            seed_result,seed_path = stage_public_seed(config,studio.PRIVATE,stop) if quick_seed else ({'state':'standard-cold'},None)
+            print('Public synthetic startup seed: '+seed_result['state'],flush=True)
+            if stop.is_set():
+                raise studio.StudioStopped
             cfg=directory/'model.json'
             cfg.write_text(json.dumps(config),encoding='utf8')
             print('Preparing the local voice trial. The ordinary VANCE account is not loaded.',flush=True)
             model=studio.start_process([python,'-m','imperium.pilot.cli','--config',str(cfg),'model-run','--supervised'],child_env,input_pipe=True)
             studio.wait_until(lambda:model_health(config,environment=env)['ready'],[model],stop,180,'flash-trial-model-not-ready')
-            studio.probe_with_stop(synthetic_probe,config,key,stop,model,Cancellation())
+            probe=studio.probe_with_stop(synthetic_probe,config,key,stop,model,Cancellation())
+            print(f'Public canary cached tokens: {int(probe.get("cached_tokens") or 0)}',flush=True)
             sources,weights=verify_assets(studio.PRIVATE/'tontaube-flash-pinned-20261202')
             dll=check(studio.PRIVATE/'tontaube-public-assets-20261202')
             sys.path.insert(0,str(sources))
@@ -158,6 +164,8 @@ def run(stop, *, minutes, url_file=None, open_browser=True):
             if engine is not None:
                 engine.close()
             studio.stop_process(model,cooperative=True,timeout=12)
+            if seed_path is not None:
+                seed_path.unlink(missing_ok=True)
             if model_port is not None and not studio.socket_closed(model_port):
                 raise RuntimeError('trial-model-port-open')
             if relay_port is not None and not studio.socket_closed(relay_port):
@@ -170,6 +178,7 @@ def main():
     parser.add_argument('--minutes',type=int,default=15)
     parser.add_argument('--url-file',type=Path)
     parser.add_argument('--no-browser',action='store_true')
+    parser.add_argument('--quick-seed',action='store_true',help='Use the exact verified public startup canary cache if available')
     args=parser.parse_args()
     if not 1<=args.minutes<=30 or args.no_browser and args.url_file is None:
         parser.error('choose 1–30 minutes; no-browser requires a private URL file')
@@ -184,7 +193,7 @@ def main():
         lifetime=WindowsLifetime()
         guards.callback(lifetime.close)
         with stop_event() as stop:
-            run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser)
+            run(stop,minutes=args.minutes,url_file=url_file,open_browser=not args.no_browser,quick_seed=args.quick_seed)
 
 if __name__=='__main__':
     main()
