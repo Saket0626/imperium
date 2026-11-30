@@ -38,6 +38,7 @@ from .read_providers import (
     MIRO,
     MONDAY,
     BOX,
+    PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,
     ANALYTICS,
@@ -77,6 +78,7 @@ SUPPORTED = frozenset(
         MIRO.namespace,
         MONDAY.namespace,
         BOX.namespace,
+        PLANNER.namespace,
         YOUTUBE.namespace,
         SEARCH_CONSOLE.namespace,
         ANALYTICS.namespace,
@@ -550,6 +552,12 @@ def _choices(namespace, grant):
                 for pair in grant.channels
             ),
         )
+    if namespace == PLANNER.namespace:
+        from .microsoft_planner_provider import PLAN_GET
+        return (PLANNER, "Plan", tuple(
+            (target, ((PLAN_GET, "Prepare plan metadata", f'Read Microsoft Planner metadata for plan ID "{target}"'),))
+            for target in grant.plan_ids
+        ))
     if namespace == YOUTUBE.namespace:
         from .youtube_provider import VIDEO_GET
         return (YOUTUBE, "Video", tuple(

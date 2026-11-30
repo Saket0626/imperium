@@ -2517,6 +2517,8 @@ class BrowserVoiceLab:
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/company-quiet-panel.js": ("company_quiet_panel.js", "text/javascript; charset=utf-8"),
             "/company-routine-panel.js": ("company-routine-panel.js", "text/javascript; charset=utf-8"),
+            "/offline-library-panel.js": ("offline-library-panel.js", "text/javascript; charset=utf-8"),
+            "/offline-library.css": ("offline-library.css", "text/css; charset=utf-8"),
             "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
             "/private-context-export.js": ("private_context_export.js", "text/javascript; charset=utf-8"),
@@ -2602,6 +2604,8 @@ class BrowserVoiceLab:
         word_game = None
         handoff_requests = set()
         routine_requests = set()
+        library_requests = set()
+        library_selected = None
         checkin_schedule_review = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -4666,6 +4670,8 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                if kind not in ("studio-offline-library", "studio-state"):
+                    library_selected = None
                 if kind not in ("studio-checkin-schedule", "studio-state"):
                     checkin_schedule_review = None
                 # This review is a one-use local destructive offer. Any other
@@ -5305,6 +5311,26 @@ class BrowserVoiceLab:
                         if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
                             result = private_export(session, value)
                     send({"type": "studio-private-context-export-result", "request": request_id, "scope": scope, "generation": export_generation, "result": result})
+                elif kind == "studio-offline-library" and studio and not session.crew_profile:
+                    request_id, scope, library_generation = value.get("request"), value.get("scope"), value.get("generation")
+                    selected_library, library_selected = library_selected, None
+                    if (
+                        type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int or scope < 0
+                        or type(library_generation) is not int or library_generation < 0
+                    ):
+                        continue
+                    from .studio_offline_library import execute as offline_library, selection as library_selection
+
+                    result = {"status": "unavailable"}
+                    with work_lock, session.lock:
+                        if request_id not in library_requests and len(library_requests) < 256:
+                            library_requests.add(request_id)
+                            if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                                result = offline_library(session, value, selected_library)
+                                if value.get("operation") == "inspect":
+                                    library_selected = library_selection(session, value, result)
+                    send({"type": "studio-offline-library-result", "request": request_id, "scope": scope, "generation": library_generation, "result": result})
                 elif kind == "studio-company-routine" and studio and not session.crew_profile:
                     request_id, scope, routine_generation = value.get("request"), value.get("scope"), value.get("generation")
                     if (
@@ -5439,7 +5465,7 @@ class BrowserVoiceLab:
                 elif kind == "studio-briefing-cancel" and studio and set(value) == {"type"}:
                     briefing_review = None
                 elif (
-                    kind in {"studio-briefing-list", "studio-briefing-preview", "studio-briefing-confirm"}
+                    kind in {"studio-briefing-list", "studio-briefing-preview", "studio-briefing-confirm", "studio-briefing-time-preview", "studio-briefing-time-confirm"}
                     and studio
                 ):
                     request_id, scope, generation = (
@@ -5450,8 +5476,10 @@ class BrowserVoiceLab:
                     expected = {"type", "request", "scope", "generation"}
                     if kind != "studio-briefing-list":
                         expected.add("schedule_id")
-                    if kind == "studio-briefing-confirm":
+                    if kind in {"studio-briefing-confirm","studio-briefing-time-confirm"}:
                         expected |= {"digest", "preview_request"}
+                    if kind == "studio-briefing-time-preview":
+                        expected.add("new_time")
                     if (
                         set(value) != expected
                         or type(request_id) is not str
@@ -5468,7 +5496,7 @@ class BrowserVoiceLab:
                             )
                         )
                         or (
-                            kind == "studio-briefing-confirm"
+                            kind in {"studio-briefing-confirm","studio-briefing-time-confirm"}
                             and (
                                 type(value["digest"]) is not str
                                 or not re.fullmatch(r"[a-f0-9]{64}", value["digest"])
@@ -5487,6 +5515,17 @@ class BrowserVoiceLab:
                                 studio_briefing_controls.project(session, scope, generation) if idle else None
                             )
                             response = {"type": kind, **base, "page": page}
+                        elif kind == "studio-briefing-time-preview":
+                            from .studio_briefing_time import prepare as prepare_time
+                            proof = prepare_time(session,scope,generation,value["schedule_id"],value["new_time"]) if idle and not local_work_busy and not worker_busy else None
+                            briefing_review = {"request":request_id,"proof":proof,"operation":"time"} if proof is not None else None
+                            response = {"type":kind,**base,"schedule_id":value["schedule_id"],"proof":proof}
+                        elif kind == "studio-briefing-time-confirm":
+                            from .studio_briefing_time import confirm as confirm_time
+                            exact,briefing_review=briefing_review,None
+                            status = confirm_time(session,scope,generation,value["schedule_id"],value["digest"],exact["proof"]) if idle and not local_work_busy and not worker_busy and exact and exact.get("operation")=="time" and exact["request"]==value["preview_request"] and request_id!=value["preview_request"] else "unavailable"
+                            page=studio_briefing_controls.project(session,scope,generation) if idle else None
+                            response={"type":"studio-briefing-time-result",**base,"schedule_id":value["schedule_id"],"status":status,"page":page}
                         elif kind == "studio-briefing-preview":
                             proof = (
                                 studio_briefing_controls.prepare(
@@ -5496,7 +5535,7 @@ class BrowserVoiceLab:
                                 else None
                             )
                             briefing_review = (
-                                {"request": request_id, "proof": proof} if proof is not None else None
+                                {"request": request_id, "proof": proof, "operation":"stop"} if proof is not None else None
                             )
                             response = {
                                 "type": kind,
@@ -5517,6 +5556,7 @@ class BrowserVoiceLab:
                                 )
                                 if idle
                                 and exact is not None
+                                and exact.get("operation")=="stop"
                                 and exact["request"] == value["preview_request"]
                                 and request_id != value["preview_request"]
                                 else "unavailable"

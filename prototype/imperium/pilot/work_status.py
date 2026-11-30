@@ -574,10 +574,23 @@ def _visible_task(db, account, task_id, *, home_draft=None):
     ).fetchone()
     if row is not None:
         try:
-            return _task(row)
+            value = _task(row)
+            if value.get("schedule_kind") == "briefing":
+                from .studio_briefing_time import has_revision, effective_current
+                if has_revision(db, value["id"]):
+                    schedule = db.execute("SELECT * FROM schedules WHERE id=? AND account_id=?",(value["id"],account["id"])).fetchone()
+                    actual_account = db.execute("SELECT id,epoch,timezone FROM accounts WHERE id=? AND epoch=?",(account["id"],account["epoch"])).fetchone()
+                    if not schedule or not actual_account or not effective_current(db,dict(actual_account),schedule):
+                        return None
+            return value
         except (TypeError, ValueError):
             pass
     return None
+
+
+def _briefing_time_revised(db, schedule_id):
+    from .studio_briefing_time import has_revision
+    return has_revision(db,schedule_id)
 
 
 def _briefing_schedule_status(db, account, now):
@@ -618,7 +631,7 @@ def _briefing_schedule_status(db, account, now):
                 task is None
                 or task["schedule_kind"] != "briefing"
                 or task["args"]["name"] != "briefing.schedule"
-                or task["args"]["arguments"]["local_time"] != row["local_time"]
+                or (task["args"]["arguments"]["local_time"] != row["local_time"] and not _briefing_time_revised(db,row["id"]))
                 or task["result"]["schedule_id"] != row["id"]
                 or row["enabled"] not in (0, 1)
                 or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", row["local_time"])

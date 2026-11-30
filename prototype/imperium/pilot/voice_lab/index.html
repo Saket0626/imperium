@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/human-recovery.css">
   <link rel="stylesheet" href="/company-routine.css">
+  <link rel="stylesheet" href="/offline-library.css">
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
   <script src="/calendar-entry.js" defer></script>
@@ -43,6 +44,7 @@
   <script src="/company-letter-panel.js" defer></script>
   <script src="/company-quiet-panel.js" defer></script>
   <script src="/company-routine-panel.js" defer></script>
+  <script src="/offline-library-panel.js" defer></script>
   <script src="/offline-handoff-panel.js" defer></script>
   <script src="/private-context-export.js" defer></script>
   <script src="/checkin-schedule-panel.js" defer></script>
@@ -386,7 +388,8 @@
                 <section id="studio-briefing-review" class="briefing-stop-review" hidden aria-labelledby="studio-briefing-review-title">
                   <h4 id="studio-briefing-review-title">Stop future briefings?</h4>
                   <p id="studio-briefing-review-exact" class="note"></p>
-                  <p class="note">This stops the saved schedule and cancels only pending, not-yet-issuing local work. It does not retract anything already sent or issuing. A new reviewed schedule is required to start again.</p>
+                  <p id="studio-briefing-review-note" class="note">This stops the saved schedule and cancels only pending, not-yet-issuing local work. It does not retract anything already sent or issuing. A new reviewed schedule is required to start again.</p>
+                  <div id="studio-briefing-time-entry" class="controls" hidden><label for="studio-briefing-time-clock" class="stacked-label">New daily time <input type="time" id="studio-briefing-time-clock"></label><button id="studio-briefing-time-check" type="button">Check new time</button></div>
                   <div class="controls"><button id="studio-briefing-confirm" type="button" class="outline-danger" disabled>Stop future briefings</button><button id="studio-briefing-cancel" type="button">Keep schedule</button></div>
                 </section>
               </div>
@@ -515,6 +518,7 @@
             <section id="studio-conversation-lanes" class="recent-dialogue" hidden></section>
             <section id="studio-conversation-focus" class="recent-dialogue" hidden></section>
             <section id="studio-reference-shelf" class="recent-dialogue" hidden></section>
+            <section id="studio-offline-library-panel" class="recent-dialogue offline-library" hidden></section>
             <section id="studio-dialogue-erase" class="recent-dialogue" hidden aria-labelledby="studio-dialogue-erase-title">
               <h3 id="studio-dialogue-erase-title">Delete latest exchange</h3>
               <p class="note">Eligible ordinary dialogue from this Studio session only. Earlier, private and work-linked exchanges are not available for this control.</p>

@@ -253,7 +253,8 @@ def latest_target(db, account_id, target, *, before_message_id=None):
 def _protected_mail_target(db, account_id, target):
     """Receipt-bound mail cannot become a generic model-selected revision."""
     row = db.execute(
-        "SELECT CASE WHEN json_type(args,'$.gmail_reply_source') IS NOT NULL THEN 'gmail-reply' "
+        "SELECT CASE WHEN json_extract(args,'$.name')='briefing.schedule' AND state='verified' THEN 'briefing-time' "
+        "WHEN json_type(args,'$.gmail_reply_source') IS NOT NULL THEN 'gmail-reply' "
         "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' "
         "WHEN json_type(args,'$.calendar_reschedule_source') IS NOT NULL THEN 'calendar-reschedule' "
         "WHEN json_type(args,'$.calendar_reminder_source') IS NOT NULL THEN 'calendar-reminder' "
@@ -999,6 +1000,8 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
         if reason.endswith("-cancelled-for-review"):
             return "I cancelled the pending removal before dispatch. Read Calendar again for a fresh exact review."
         return "Check the saved event removal outcome. This correction didn't remove or restore anything."
+    if reason.startswith("briefing-time-"):
+        return "The verified briefing schedule has not changed. Open Activity, Daily briefing, and review a new daily time for that exact schedule."
     if reason.startswith("draft-send-"):
         if reason.endswith("-cancelled-for-review"):
             return "I cancelled the unsubmitted send review. Edit the saved local email draft and request a fresh exact review. Nothing was sent."
@@ -1533,6 +1536,8 @@ def canonical_replacement(revision, name, arguments, text):
 
 def validate_replacement(revision, name, arguments):
     original = revision["original"]
+    if original.get("state") == "verified" and original["args"].get("name") == "briefing.schedule":
+        return False
     if any(
         key in original["args"]
         for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source", "gmail_reminder_source", "calendar_cancel_source", "gmail_calendar_source", "calendar_task_source", "task_calendar_source", "reminder_replace_source", "draft_send_source")

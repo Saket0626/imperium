@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 import errno
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import http.client
 import importlib.util
@@ -101,7 +101,7 @@ def parser():
     cli.add_argument(
         "--open-browser",
         action="store_true",
-        help="Open the private loopback Studio in the local browser once ready",
+        help="Open private preparation in the local browser, then Studio when ready",
     )
     cli.add_argument("--minutes", type=int, default=30, choices=range(1, 31))
     cli.add_argument("--threads", type=int, default=6, choices=range(1, 17))
@@ -129,6 +129,7 @@ def parser():
         help="Opt in to reusing a verified matching idle warm host when present; otherwise cold only if no host is held",
     )
     cli.add_argument("--url-file", type=Path, help="New private URL file under .vance, removed on shutdown")
+    cli.add_argument("--startup-url-file", type=Path, help="Headless proof only: new private preparation URL file")
     cli.add_argument("--stop-file", type=Path, help="New path under .vance; create this file to stop")
     cli.add_argument("--report-file", type=Path, help="New redacted readiness/cleanup JSON under .vance")
     speech_mode = cli.add_mutually_exclusive_group()
@@ -638,6 +639,9 @@ def owner_review_settings(args, state, *, inherited=None):
                         selected[provider][field] = config[provider][field]
                 elif provider in {"airtable", "todoist", "figma"}:
                     selected[provider]["expected_subject"] = config[provider]["expected_subject"]
+                elif provider == "microsoft_planner":
+                    for field in ("expected_subject", "tenant_id", "expected_group_id", "client_id", "account_context"):
+                        selected[provider][field] = config[provider][field]
                 elif provider == "youtube":
                     for field in ("expected_subject", "expected_channel_id", "account_context"):
                         selected[provider][field] = config[provider][field]
@@ -730,7 +734,7 @@ def owner_review_settings(args, state, *, inherited=None):
                 "encryption_key_env": key_env,
             }
             keys[key_env] = key
-        for provider in ("todoist", "figma", "zoom", "hubspot", "jira", "calendly", "miro", "monday", "box", "confluence", "google_analytics", "google_search_console", "youtube"):
+        for provider in ("todoist", "figma", "zoom", "hubspot", "jira", "calendly", "miro", "monday", "box", "confluence", "google_analytics", "google_search_console", "youtube", "microsoft_planner"):
             if provider not in selected:
                 continue
             from imperium.pilot.google_tasks_create_setup import _key_material
@@ -920,8 +924,61 @@ def probe_with_stop(probe, config, key, stop, model, cancellation):
         watcher.join(1)
 
 
+@contextmanager
+def preparation_page(args, stop, report):
+    """Same-device progress only, with no credentials, profile data or work."""
+    from flash_trial_startup import StartupProgress
+
+    path_arg = getattr(args, "startup_url_file", None)
+    if path_arg is not None and (args.open_browser or args.reconnect_google):
+        raise StudioError("private-startup-file-is-headless-proof-only")
+    if not args.open_browser and path_arg is None or args.reconnect_google:
+        # Preserve the existing explicit Google consent/reconnect interaction.
+        yield None
+        return
+    path = private_file(path_arg) if path_arg is not None else None
+    if path is not None and any(
+        path == other.resolve()
+        for other in (args.url_file, args.stop_file, args.report_file)
+        if other is not None
+    ):
+        raise StudioError("distinct-studio-output-paths-required")
+    progress = StartupProgress(stop, variant="offline" if args.owner_offline else "studio")
+    created = False
+    with ExitStack() as resources:
+        try:
+            start_url = resources.enter_context(progress.serve())
+            if path is not None:
+                with path.open("x", encoding="ascii") as stream:
+                    stream.write(start_url)
+                created = True
+            else:
+                import webbrowser
+
+                try:
+                    opened = webbrowser.open(start_url, new=1, autoraise=True)
+                except (OSError, webbrowser.Error):
+                    opened = False
+                if not opened:
+                    resources.close()
+                    report["preparation_screen"] = "browser-not-opened"
+                    yield None
+                    return
+            report["preparation_screen"] = "private-loopback"
+            yield progress
+        finally:
+            resources.close()
+            if created:
+                path.unlink(missing_ok=True)
+                report["startup_url_retired"] = not path.exists()
+            if progress.port is not None:
+                report["preparation_port_closed"] = socket_closed(progress.port)
+                if not report["preparation_port_closed"]:
+                    raise StudioError("private-preparation-port-not-closed")
+
+
 def launch(args, stop, report):
-    from imperium.pilot.local_speech import PocketSpeech
+    from imperium.pilot.local_speech import LocalSpeechError, PocketSpeech
     from imperium.pilot.model_readiness import synthetic_probe
     from imperium.pilot.model_runtime import WindowsLifetime, model_health, model_slot_idle
     from imperium.pilot.reasoning import Cancellation
@@ -938,6 +995,13 @@ def launch(args, stop, report):
             raise StudioError("another-owned-studio-is-running")
         guards.callback(guard.close)
         check_model_mode(args)
+        progress = guards.enter_context(preparation_page(args, stop, report))
+
+        def stage(phase):
+            if stop.is_set() or progress is not None and not progress.update(phase):
+                raise StudioStopped
+
+        stage("prepare")
         if args.prefer_warm_model:
             report["model_preference"] = "verified-warm-selected" if args.warm_model else "cold-no-warm-host"
         run_directory = STUDIO / "runs" / uuid4().hex
@@ -962,6 +1026,7 @@ def launch(args, stop, report):
             validate_pocket(stop)
         if stop.is_set():
             raise StudioStopped
+        stage("model")
         lease = None
 
         def release_lease():
@@ -1065,6 +1130,7 @@ def launch(args, stop, report):
                 10 if lease is not None else 180,
                 "local-model-not-ready",
             )
+            stage("check")
             report["model_transport_ms"] = round((time.monotonic() - started) * 1000)
             if report.get("public_startup_seed", {}).get("state") == "staged":
                 report["public_startup_seed"]["restore"] = (
@@ -1102,6 +1168,7 @@ def launch(args, stop, report):
                     "idle_slot": True,
                     "inference_probe": "reused-same-owned-host-proof",
                 }
+            stage("audio")
             if not args.no_expressive_speech:
                 speech = start_process(
                     [
@@ -1123,7 +1190,14 @@ def launch(args, stop, report):
                     lambda: pocket_health(speech_port), [model, speech], stop, 45, "local-speech-not-ready"
                 )
                 speech_start = time.monotonic()
-                rendered = PocketSpeech(speech_port).render("Ready.", current=lambda: not stop.is_set())
+                try:
+                    rendered = PocketSpeech(speech_port).render("Ready.", current=lambda: not stop.is_set())
+                except LocalSpeechError:
+                    if stop.is_set():
+                        raise StudioStopped from None
+                    raise
+                if stop.is_set():
+                    raise StudioStopped
                 with wave.open(BytesIO(rendered)) as sample:
                     report["speech_probe"] = {
                         "sample_rate": sample.getframerate(),
@@ -1150,6 +1224,8 @@ def launch(args, stop, report):
                 str(stop_file),
             ]
             command += voice_child_options(args, owner, speech_port if speech is not None else None)
+            if stop.is_set():
+                raise StudioStopped
             voice = start_process(command, voice_environment)
             children = [model, voice] + ([speech] if speech is not None else [])
             link = wait_until(
@@ -1159,11 +1235,15 @@ def launch(args, stop, report):
                 45,
                 "shared-browser-studio-not-ready",
             )
+            if progress is not None and not progress.handoff(link):
+                raise StudioStopped
             report["launch_ms"] = round((time.monotonic() - started) * 1000)
             report["ready"] = True
             # The browser credential lives in its one-time file, never in
             # process stdout/stderr or the readiness journal.
-            if args.open_browser:
+            if args.open_browser and progress is not None:
+                print("Private Studio is ready in the preparation page.", flush=True)
+            elif args.open_browser:
                 import webbrowser
 
                 try:

@@ -1,5 +1,12 @@
 # Use VANCE now — owner pilot
 
+### Start local Studio and browse installed offline references
+
+- **VANCE Studio - Quick start Offline** and regular Quick start now open the private local preparation page immediately, show actual model/voice/workspace gates, and automatically open the Studio when ready. Cancel before handoff closes the owned startup. The Google reconnect shortcut preserves its explicit consent flow. Actual synthetic-owner native test: visible 0.704s; full local readiness30.046s.
+- **Activity → Daily briefing → Inspect → Review new daily time** for the exact enabled future schedule. Check the old/new clock and next local/UTC occurrence, then separately approve. No change while drafting; existing queued occurrences stay separate, no send at confirmation.
+- Offline Reference Library shows actual installed geography/science pack topics, exact public source and review/expiry. Read only fresh verified cards; optionally bookmark exact metadata for later (no facts copied into memory). Expired/unverified reference facts remain unavailable. Private owner only, not operational guidance.
+- Connections includes Microsoft Planner exact independently admitted self-created basic plan metadata. Separate eligible organization app/account/entitlement required, no tasks or live consent claim.
+
 ### Save email for later and make your own quiet routine
 
 - On an eligible exact unsent literal normal Gmail review, choose **Save draft for later**. Open **Activity → Email drafts** to inspect/edit/delete the exact local copy and request a new independently approved Gmail review when ready. This is local plaintext, not a Gmail draft and not automatically sent.

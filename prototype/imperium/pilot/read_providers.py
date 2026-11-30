@@ -649,6 +649,14 @@ BOX = ReadProvider(
     ("box", "box-read"), ("box:%", "box-read:%"), "box_plan",
     ("subject", "enterprise_id"), metadata_retention="transient-only",
 )
+PLANNER = ReadProvider(
+    "microsoft-planner-read", "microsoft-planner", "planner", "microsoft_planner",
+    "microsoft_planner_provider", "MicrosoftPlannerConnector", "microsoft_planner_connection", "MicrosoftPlannerConnectionStore",
+    frozenset({"planner.plan.get"}), (("planner", "Microsoft Planner"),),
+    "Connected Microsoft Planner account", ("microsoft planner account",), "microsoft-planner", "microsoft_subject",
+    ("microsoft-planner", "microsoft-planner-read"), ("planner:%", "microsoft-planner:%", "microsoft-planner-read:%"), "microsoft_planner_plan",
+    ("subject", "tenant_id", "group_id", "client_id"), metadata_retention="transient-only",
+)
 YOUTUBE = ReadProvider(
     "youtube-read", "youtube", "youtube", "youtube",
     "youtube_provider", "YouTubeConnector", "youtube_connection", "YouTubeConnectionStore",
@@ -717,6 +725,7 @@ READ_PROVIDERS = (
     MIRO,
     MONDAY,
     BOX,
+    PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,
     ANALYTICS,

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Daily briefing schedule time edit exact current verified future normal owner review, immutable old receipt/same ID and append-only CAS; revised future scheduler/child/dispatch route and preference/zone/revision/duplicate fences, queued historical occurrences untouched, no send at confirm.
+- Planner exact independently trusted app/subject/tenant/group and self-created basic plan metadata only under User.Read+Tasks.Read, no To Do credential reuse/task contents/links/writes/live entitlement claim.
+- Offline reference library actual installed pack version/coverage/public source/freshness, stale/untrusted clock no facts, explicit current inspection before saving metadata-only bookmark tied pack/version/digest, scoped local owner only and no live link/model/mission authority.
+- Standard/Offline Studio preparation shares private loopback startup page, exact handoff/cancel before ready only, no provider data or owner work; preserve explicit Google reconnect flow and actual native vs listener proof.
+
 - YouTube independent exact trusted readonly/OIDC subject and bounded singleton own channel/pinned video, narrow current title/upload/visibility GET only, no contents/stats/writes/retained response; consent and production policy gates separate.
 - Local email drafts exact eligible direct literal unsent owner review, atomic save cancels source, CAS local plaintext edits/deletion, fresh exact review and verified existing Gmail executor; never repeat uncertain/verified, mask retired source/new opaque review from reasoning, old audit separate. No provider draft or auto-send.
 - Offline Company private authored routine separate personal/habitat exact literal 2–8-step recipe, explicit CAS save/delete scoped erasure; walkthrough page-RAM navigation only, never persistence, engagement tracking, automatic resume, clinical or mission authority.

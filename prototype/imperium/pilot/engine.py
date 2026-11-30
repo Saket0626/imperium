@@ -96,6 +96,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "miro.board.get",
         "monday.board.get",
         "box.file.get",
+        "planner.plan.get",
         "youtube.video.get",
         "search-console.property.get",
         "search-console.performance.get",
@@ -293,6 +294,9 @@ class Pilot:
         box_manager=None,
         box_connector=None,
         box_capabilities=None,
+        planner_manager=None,
+        planner_connector=None,
+        planner_capabilities=None,
         youtube_manager=None,
         youtube_connector=None,
         youtube_capabilities=None,
@@ -408,6 +412,8 @@ class Pilot:
         self.monday_capabilities = dict(monday_capabilities or {})
         self.box_manager, self.box_connector = box_manager, box_connector
         self.box_capabilities = dict(box_capabilities or {})
+        self.planner_manager, self.planner_connector = planner_manager, planner_connector
+        self.planner_capabilities = dict(planner_capabilities or {})
         self.youtube_manager, self.youtube_connector = youtube_manager, youtube_connector
         self.youtube_capabilities = dict(youtube_capabilities or {})
         self.search_console_manager, self.search_console_connector = search_console_manager, search_console_connector
@@ -2277,7 +2283,14 @@ class Pilot:
                 "WHERE s.enabled=1 AND s.next_at<=? AND a.enabled=1",
                 (now,),
             ).fetchall()
+            from .studio_briefing_time import tick_revision
             for row in rows:
+                revised, revised_next = tick_revision(self, db, row, now) if row["kind"] == "briefing" else ("legacy", None)
+                if revised == "unavailable":
+                    continue
+                if revised == "skip":
+                    db.execute("UPDATE schedules SET next_at=? WHERE id=?",(revised_next,row["id"]))
+                    continue
                 self.store._enqueue(
                     db,
                     row["account_id"],
@@ -2287,7 +2300,7 @@ class Pilot:
                     parent=row["id"],
                 )
                 if row["local_time"]:
-                    next_at = next_occurrence(row["local_time"], row["timezone"], now)
+                    next_at = revised_next if revised == "ready" else next_occurrence(row["local_time"], row["timezone"], now)
                     db.execute("UPDATE schedules SET next_at=? WHERE id=?", (next_at, row["id"]))
                 else:
                     db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (row["id"],))
@@ -2296,9 +2309,15 @@ class Pilot:
         account_id = task["account_id"]
         binding = self.store.scheduled_message_binding(account_id, task["id"])
         channel = self.messages.get(account_id)
+        from .studio_briefing_time import occurrence_route_current
 
-        def route_current():
-            return binding is None or (channel is not None and channel.current(binding))
+        def route_current(db=None):
+            if not (binding is None or (channel is not None and channel.current(binding))):
+                return False
+            if db is not None:
+                return occurrence_route_current(db, account_id, task["id"])
+            with self.store.read_db() as check_db:
+                return occurrence_route_current(check_db, account_id, task["id"])
 
         if not route_current():
             self.store.finish(task, "failed", error="scheduled-route-unavailable")
@@ -2356,7 +2375,7 @@ class Pilot:
             if not self.store.current(task, _db=db):
                 self.store.finish(task, "cancelled", error="briefing-authority-changed", _db=db)
                 return
-            if not route_current():
+            if not route_current(db):
                 self.store.finish(task, "failed", error="scheduled-route-unavailable", _db=db)
                 return
             instant = datetime.fromtimestamp(self.store.clock(), timezone.utc)

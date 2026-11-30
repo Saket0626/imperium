@@ -577,6 +577,9 @@ class Store:
             from .studio_reference_shelf import SCHEMA as REFERENCE_SHELF_SCHEMA
 
             db.executescript(REFERENCE_SHELF_SCHEMA)
+            from .studio_offline_library import SCHEMA as OFFLINE_LIBRARY_SCHEMA
+
+            db.executescript(OFFLINE_LIBRARY_SCHEMA)
             from .studio_offline_handoff import SCHEMA as OFFLINE_HANDOFF_SCHEMA
 
             db.executescript(OFFLINE_HANDOFF_SCHEMA)
@@ -1417,6 +1420,12 @@ class Store:
 
             return exact_arguments(content, "figma.file.get") is not None
 
+        def planner_literal(content):
+            if "planner" not in content.casefold():
+                return False
+            from .microsoft_planner_plan import exact_arguments
+            return exact_arguments(content, "planner.plan.get") is not None
+
         def youtube_literal(content):
             if "youtube" not in content.casefold():
                 return False
@@ -1671,6 +1680,8 @@ class Store:
                 content = "I asked Vance to review an exact private Todoist project task page in Studio."
             elif for_reasoning and row["role"] == "user" and figma_literal(content):
                 content = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and planner_literal(content):
+                content = "I asked Vance to review exact Microsoft Planner plan metadata in Studio."
             elif for_reasoning and row["role"] == "user" and youtube_literal(content):
                 content = "I asked Vance to review exact YouTube video metadata in Studio."
             elif for_reasoning and row["role"] == "user" and search_console_literal(content):
@@ -1749,6 +1760,8 @@ class Store:
                 )
             elif for_reasoning and figma_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Figma file metadata in Studio."
+            elif for_reasoning and planner_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact Microsoft Planner plan metadata in Studio."
             elif for_reasoning and youtube_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact YouTube video metadata in Studio."
             elif for_reasoning and search_console_literal(current["content"]):
@@ -4996,6 +5009,10 @@ class Store:
             if row["stage"] == "issuing":
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if parent:
+                from .studio_briefing_time import occurrence_route_current
+
+                if not occurrence_route_current(db, account_id, parent):
+                    return {"allowed": False, "reason": "contact-revoked", "next_at": None}
                 scheduled_binding = self.scheduled_message_binding(account_id, parent, _db=db)
                 if scheduled_binding is not None and scheduled_binding != task["args"].get(
                     "messages_binding"

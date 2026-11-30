@@ -1,5 +1,9 @@
 # Expanding the VANCE integration catalog
 
+### Newest scoped surface: Microsoft Planner
+
+40 independent read families / 64 read operations / 41 scoped directory surfaces including Google action family. [Microsoft Planner](microsoft-planner-exact-plan-metadata.md) independently fixture-verifies exact current organizational subject/tenant/group and pinned self-created basic plan title/UTC creation. No task contents, group URLs, broad membership/ownership inference, To Do token reuse, writes or live consent. Existing eligible organizational account and entitlement required.
+
 ### Newest scoped surface: YouTube
 
 39 independent read families / 63 read operations / 40 scoped directory surfaces including Google action family. [YouTube](youtube-exact-video-metadata.md) independently fixture-verifies current exact Google subject/bounded own channel and one exact selected video's title, upload status and visibility. No media, history, content, statistics, writes, broad discovery or live consent; production policies separately gated.

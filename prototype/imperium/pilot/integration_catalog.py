@@ -573,6 +573,8 @@ def default_catalog(
     include_monday=False,
     box_enabled=False,
     include_box=False,
+    planner_enabled=False,
+    include_planner=False,
     youtube_enabled=False,
     include_youtube=False,
     search_console_enabled=False,
@@ -2234,6 +2236,16 @@ def default_catalog(
             ReceiptContract(fields, "Exact reviewed Box own active file metadata; temporary display only.", True),
             ("metadata for file id", "file metadata", "file"),
             implementation="pilot" if box_enabled is True else "candidate",
+        ))
+    if planner_enabled is True or include_planner is True:
+        from .microsoft_planner_provider import CAPABILITIES as PLANNER_CAPABILITIES, PLAN_GET, _FIELDS
+        app = AppContract("planner", "microsoft-planner", "Microsoft Planner", ("microsoft planner", "planner"))
+        apps = (*apps, app)
+        fields = (*sorted(_FIELDS), "task_epoch")
+        operations = (*operations, OperationContract.from_capability(
+            PLAN_GET, app, PLANNER_CAPABILITIES[PLAN_GET],
+            ReceiptContract(fields, "Exact reviewed self-created group Planner plan metadata; temporary display only.", True),
+            ("metadata for plan id", "plan metadata", "plan"), implementation="pilot" if planner_enabled is True else "candidate",
         ))
     if youtube_enabled is True or include_youtube is True:
         from .youtube_provider import CAPABILITIES as YOUTUBE_CAPABILITIES, VIDEO_GET, _FIELDS

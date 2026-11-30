@@ -1,4 +1,4 @@
-"""Private loopback preparation view for the experimental voice trial."""
+"""Private loopback preparation view for local Studio and voice trial."""
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
@@ -20,7 +20,10 @@ class StartupProgress:
     This is not a provider API, remote service, conversation or work authority.
     The handoff is immutable; cancellation cannot act on the subsequent session.
     """
-    def __init__(self, stop):
+    def __init__(self, stop, *, variant="trial"):
+        if variant not in ("trial", "studio", "offline"):
+            raise ValueError("startup-variant")
+        self.variant = variant
         self.stop = stop
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
@@ -71,10 +74,34 @@ class StartupProgress:
         with self.lock:
             return {"phase": self.phase, "target": self.target if self.phase == "ready" else None}
 
+    def page(self):
+        html = STATIC.read_bytes()
+        if self.variant == "trial":
+            return html
+        text = html.decode("utf8")
+        intro = ("VANCE is preparing the local conversation model, sound engine and private Offline workspace. No connected service credentials are loaded in Offline mode."
+                 if self.variant == "offline" else
+                 "VANCE is checking the local conversation model, sound engine and private workspace. Preparing the workspace does not send work; connected actions require their own authority.")
+        replacements = (
+            ("<title>VANCE — Prepare voice trial</title>", "<title>VANCE — Prepare private Studio</title>"),
+            ("<body><header>", f'<body data-mode="{self.variant}"><header>'),
+            ("V<b>.</b> VANCE / TRIAL", "V<b>.</b> VANCE"),
+            ("Experimental voice conversation", "Private Offline Studio" if self.variant == "offline" else "Private local Studio"),
+            ("Getting your<br>voice ready<b>.</b>", "Getting your<br>assistant ready<b>.</b>"),
+            ("VANCE is preparing its local conversation model and sound engine. No connected accounts or saved assistant settings are loaded.", intro),
+            ("Verify model response", "Verify model readiness"),
+            ("Prepare voice and microphone", "Prepare voice and workspace"),
+        )
+        for old, new in replacements:
+            if text.count(old) != 1:
+                raise ValueError("startup-template")
+            text = text.replace(old, new, 1)
+        return text.encode("utf8")
+
     @contextmanager
     def serve(self):
         progress = self
-        html, script = STATIC.read_bytes(), SCRIPT.read_bytes()
+        html, script = self.page(), SCRIPT.read_bytes()
 
         class Handler(BaseHTTPRequestHandler):
             def setup(self):

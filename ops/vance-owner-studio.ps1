@@ -164,6 +164,8 @@ try {
     if ($vanceMondayConfigured -and ($vanceConfig['monday']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['monday']['account_context'] -cne 'oauth-2.1')) { throw 'Monday transient-only runtime required' }
     $vanceBoxConfigured = -not $Offline -and $vanceConfig['box'] -is [Collections.IDictionary] -and $vanceConfig['box']['enabled'] -eq $true
     if ($vanceBoxConfigured -and ($vanceConfig['box']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['box']['account_context'] -cne 'oauth-user')) { throw 'Box transient-only runtime required' }
+    $vancePlannerConfigured = -not $Offline -and $vanceConfig['microsoft_planner'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_planner']['enabled'] -eq $true
+    if ($vancePlannerConfigured -and ($vanceConfig['microsoft_planner']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['microsoft_planner']['account_context'] -cne 'work-school-delegated')) { throw 'Planner transient-only runtime required' }
     $vanceYouTubeConfigured = -not $Offline -and $vanceConfig['youtube'] -is [Collections.IDictionary] -and $vanceConfig['youtube']['enabled'] -eq $true
     if ($vanceYouTubeConfigured -and ($vanceConfig['youtube']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['youtube']['account_context'] -cne 'youtube-readonly-oauth')) { throw 'YouTube transient-only runtime required' }
     $vanceSearchConsoleConfigured = -not $Offline -and $vanceConfig['google_search_console'] -is [Collections.IDictionary] -and $vanceConfig['google_search_console']['enabled'] -eq $true
@@ -417,6 +419,13 @@ try {
         $vanceFailure='existing-protected-box-key-unavailable'
         $vanceProviderKeys[$vanceBoxEnv] = Get-VanceProviderSecret $vanceBoxEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceBoxEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Box read key required' }
+    }
+    if ($vancePlannerConfigured) {
+        $vancePlannerEnv = $vanceConfig['microsoft_planner']['encryption_key_env']
+        if ($vancePlannerEnv -cnotmatch '^VANCE_MICROSOFT_PLANNER_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Planner key reference' }
+        $vanceFailure='existing-protected-microsoft-planner-key-unavailable'
+        $vanceProviderKeys[$vancePlannerEnv] = Get-VanceProviderSecret $vancePlannerEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vancePlannerEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Planner read key required' }
     }
     if ($vanceYouTubeConfigured) {
         $vanceYouTubeEnv = $vanceConfig['youtube']['encryption_key_env']
@@ -714,6 +723,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Box key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vancePlannerConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'microsoft-planner-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePlannerEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vancePlannerEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Planner key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

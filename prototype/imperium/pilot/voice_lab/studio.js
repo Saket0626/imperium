@@ -399,7 +399,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','calendar.cancel':'Remove Calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','microsoft.todo.task.create':'Create Microsoft To Do task','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','tasks.task.reschedule':'Correct Google task date','tasks.task.complete':'Mark Google task completed','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-contacts.contact.get':'Read Outlook Contacts metadata','microsoft-teams.channel.get':'Read Microsoft Teams channel metadata','youtube.video.get':'Read own YouTube video metadata','search-console.property.get':'Read Search Console property metadata','search-console.performance.get':'Read Search Console web search performance','analytics.property.get':'Read Analytics property metadata','analytics.active_users.get':'Read Analytics active-user aggregate','confluence.page.get':'Read Confluence page metadata','box.file.get':'Read Box file metadata','monday.board.get':'Read monday.com board metadata','miro.board.get':'Read Miro board metadata','calendly.event_type.get':'Read Calendly event type metadata','jira.issue.get':'Read Jira issue metadata','hubspot.company.get':'Read HubSpot company metadata','zoom.meetings.list':'Read own Zoom meeting metadata','figma.file.get':'Read Figma file metadata','todoist.tasks.list':'Read Todoist active project tasks','airtable.records.list':'Read selected Airtable records','chat.space.get':'Read Google Chat space metadata','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','calendar.cancel':'Remove Calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','microsoft.todo.task.create':'Create Microsoft To Do task','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','tasks.task.reschedule':'Correct Google task date','tasks.task.complete':'Mark Google task completed','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-contacts.contact.get':'Read Outlook Contacts metadata','microsoft-teams.channel.get':'Read Microsoft Teams channel metadata','planner.plan.get':'Read selected Microsoft Planner plan metadata','youtube.video.get':'Read own YouTube video metadata','search-console.property.get':'Read Search Console property metadata','search-console.performance.get':'Read Search Console web search performance','analytics.property.get':'Read Analytics property metadata','analytics.active_users.get':'Read Analytics active-user aggregate','confluence.page.get':'Read Confluence page metadata','box.file.get':'Read Box file metadata','monday.board.get':'Read monday.com board metadata','miro.board.get':'Read Miro board metadata','calendly.event_type.get':'Read Calendly event type metadata','jira.issue.get':'Read Jira issue metadata','hubspot.company.get':'Read HubSpot company metadata','zoom.meetings.list':'Read own Zoom meeting metadata','figma.file.get':'Read Figma file metadata','todoist.tasks.list':'Read Todoist active project tasks','airtable.records.list':'Read selected Airtable records','chat.space.get':'Read Google Chat space metadata','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -1340,6 +1340,8 @@
   const microsoftTeamsTransient=Object.freeze({provider:'microsoft-teams',namespace:'microsoft-teams-read',title:'Microsoft Teams'});
   const googleChatOperation=operation=>operation==='chat.space.get';
   const googleChatTransient=Object.freeze({provider:'google-chat',namespace:'google-chat-read',title:'Google Chat'});
+  const plannerOperation=operation=>operation==='planner.plan.get';
+  const plannerTransient=Object.freeze({provider:'microsoft-planner',namespace:'microsoft-planner-read',title:'Microsoft Planner'});
   const youtubeOperation=operation=>operation==='youtube.video.get';
   const youtubeTransient=Object.freeze({provider:'youtube',namespace:'youtube-read',title:'YouTube'});
   const searchConsoleOperation=operation=>['search-console.property.get','search-console.performance.get'].includes(operation);
@@ -1368,7 +1370,7 @@
   const todoistTransient=Object.freeze({provider:'todoist',namespace:'todoist-read',title:'Todoist'});
   const airtableOperation=operation=>operation==='airtable.records.list';
   const airtableTransient=Object.freeze({provider:'airtable',namespace:'airtable-read',title:'Airtable'});
-  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:trelloOperation(operation)?trelloTransient:gitlabOperation(operation)?gitlabTransient:formsOperation(operation)?formsTransient:outlookContactsOperation(operation)?outlookContactsTransient:microsoftTeamsOperation(operation)?microsoftTeamsTransient:googleChatOperation(operation)?googleChatTransient:airtableOperation(operation)?airtableTransient:todoistOperation(operation)?todoistTransient:figmaOperation(operation)?figmaTransient:zoomOperation(operation)?zoomTransient:hubspotOperation(operation)?hubspotTransient:jiraOperation(operation)?jiraTransient:calendlyOperation(operation)?calendlyTransient:miroOperation(operation)?miroTransient:mondayOperation(operation)?mondayTransient:boxOperation(operation)?boxTransient:confluenceOperation(operation)?confluenceTransient:analyticsOperation(operation)?analyticsTransient:searchConsoleOperation(operation)?searchConsoleTransient:youtubeOperation(operation)?youtubeTransient:null;
+  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:trelloOperation(operation)?trelloTransient:gitlabOperation(operation)?gitlabTransient:formsOperation(operation)?formsTransient:outlookContactsOperation(operation)?outlookContactsTransient:microsoftTeamsOperation(operation)?microsoftTeamsTransient:googleChatOperation(operation)?googleChatTransient:airtableOperation(operation)?airtableTransient:todoistOperation(operation)?todoistTransient:figmaOperation(operation)?figmaTransient:zoomOperation(operation)?zoomTransient:hubspotOperation(operation)?hubspotTransient:jiraOperation(operation)?jiraTransient:calendlyOperation(operation)?calendlyTransient:miroOperation(operation)?miroTransient:mondayOperation(operation)?mondayTransient:boxOperation(operation)?boxTransient:confluenceOperation(operation)?confluenceTransient:analyticsOperation(operation)?analyticsTransient:searchConsoleOperation(operation)?searchConsoleTransient:youtubeOperation(operation)?youtubeTransient:plannerOperation(operation)?plannerTransient:null;
   const transientOperation=operation=>transientProfile(operation)!==null;
   const transientKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
   const transientUtcStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(value)&&Number.isFinite(Date.parse(value));
@@ -1440,6 +1442,14 @@
       const list=node('ul');for(const row of data.issues){const item=node('li');item.append(node('strong','',row.title.text||'(Untitled issue)'),node('p','task-meta',`${{opened:'Open',closed:'Closed',locked:'Locked'}[row.state]} · Updated ${row.updated_at}`),node('p','task-meta',row.due_at?'Due '+row.due_at:'No due date reported'));if(row.title.truncated)item.append(node('p','note','Issue title shortened for display.'));list.append(item);}if(list.children.length)content.append(list);
     }else content.append(node('p','note','Project metadata only. Issues were not retrieved.'));
     content.append(node('p','note','No issue bodies, comments, links, confidential issues or repository content. Not an atomic snapshot.'));
+  }
+  function plannerProjection(value){
+    const p=value?.plan;
+    if(!transientKeys(value,'group_membership_verified,metadata_retention,ownership_verified,plan')||value.metadata_retention!=='transient-only'||value.group_membership_verified!==false||value.ownership_verified!==false||!transientKeys(p,'created_at,title')||typeof p.title!=='string'||!p.title.trim()||Array.from(p.title).length>512||!transientUtcStamp(p.created_at))return null;
+    return value;
+  }
+  function renderPlannerTransient(content,data){
+    const p=data.plan;content.append(node('h4','',p.title),node('p','task-meta','Created UTC '+p.created_at),node('p','note','Selected self-created group plan metadata; provider-reported creator and container are not group membership or ownership. No tasks, bucket, details, group links, collaborators or writes.'));
   }
   function youtubeProjection(value){
     const v=value?.video;
@@ -1623,7 +1633,7 @@
     if(frame.type==='studio-transient-retired'){if(transientKeys(frame,'action_id,digest,generation,scope,type'))clearTransientRead(false);return;}
     if(!transientKeys(frame,'action_id,digest,generation,operation,projection,scope,ttl_ms,type')||frame.type!=='studio-transient-read')return;
     if(b.seen||frame.operation!==b.operation||!Number.isSafeInteger(frame.ttl_ms)||frame.ttl_ms<1||frame.ttl_ms>60000||currentReview?.action_id!==b.action_id||currentReview.digest!==b.digest||currentReview.state!=='verified'||currentReview.verified!==true||!transientAudit(currentReview.result,b.operation))return;
-    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteOperation(b.operation)?onenoteProjection(frame.projection,b.operation):trelloOperation(b.operation)?trelloProjection(frame.projection,b.operation):gitlabOperation(b.operation)?gitlabProjection(frame.projection,b.operation):formsOperation(b.operation)?formsProjection(frame.projection,b.operation):outlookContactsOperation(b.operation)?outlookContactsProjection(frame.projection,b.operation):microsoftTeamsOperation(b.operation)?microsoftTeamsProjection(frame.projection,b.operation):airtableOperation(b.operation)?window.VanceAirtableTransient?.projection(frame.projection,b.operation):todoistOperation(b.operation)?todoistProjection(frame.projection):figmaOperation(b.operation)?figmaProjection(frame.projection):zoomOperation(b.operation)?zoomProjection(frame.projection):hubspotOperation(b.operation)?hubspotProjection(frame.projection):jiraOperation(b.operation)?jiraProjection(frame.projection):calendlyOperation(b.operation)?calendlyProjection(frame.projection):miroOperation(b.operation)?miroProjection(frame.projection):mondayOperation(b.operation)?mondayProjection(frame.projection):boxOperation(b.operation)?boxProjection(frame.projection):confluenceOperation(b.operation)?confluenceProjection(frame.projection):analyticsOperation(b.operation)?analyticsProjection(frame.projection,b.operation):searchConsoleOperation(b.operation)?searchConsoleProjection(frame.projection,b.operation):youtubeOperation(b.operation)?youtubeProjection(frame.projection):googleChatProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
+    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteOperation(b.operation)?onenoteProjection(frame.projection,b.operation):trelloOperation(b.operation)?trelloProjection(frame.projection,b.operation):gitlabOperation(b.operation)?gitlabProjection(frame.projection,b.operation):formsOperation(b.operation)?formsProjection(frame.projection,b.operation):outlookContactsOperation(b.operation)?outlookContactsProjection(frame.projection,b.operation):microsoftTeamsOperation(b.operation)?microsoftTeamsProjection(frame.projection,b.operation):airtableOperation(b.operation)?window.VanceAirtableTransient?.projection(frame.projection,b.operation):todoistOperation(b.operation)?todoistProjection(frame.projection):figmaOperation(b.operation)?figmaProjection(frame.projection):zoomOperation(b.operation)?zoomProjection(frame.projection):hubspotOperation(b.operation)?hubspotProjection(frame.projection):jiraOperation(b.operation)?jiraProjection(frame.projection):calendlyOperation(b.operation)?calendlyProjection(frame.projection):miroOperation(b.operation)?miroProjection(frame.projection):mondayOperation(b.operation)?mondayProjection(frame.projection):boxOperation(b.operation)?boxProjection(frame.projection):confluenceOperation(b.operation)?confluenceProjection(frame.projection):analyticsOperation(b.operation)?analyticsProjection(frame.projection,b.operation):searchConsoleOperation(b.operation)?searchConsoleProjection(frame.projection,b.operation):youtubeOperation(b.operation)?youtubeProjection(frame.projection):plannerOperation(b.operation)?plannerProjection(frame.projection):googleChatProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
     b.seen=true;clearTimeout(transientTimer);const content=$('studio-transient-content');content.replaceChildren();$('studio-transient-title').textContent=profile.title;
     if(onenoteOperation(b.operation))renderOneNoteTransient(content,data);
     else if(trelloOperation(b.operation))renderTrelloTransient(content,data);
@@ -1632,6 +1642,7 @@
     else if(outlookContactsOperation(b.operation))renderOutlookContactsTransient(content,data);
     else if(microsoftTeamsOperation(b.operation))renderMicrosoftTeamsTransient(content,data);
     else if(googleChatOperation(b.operation))renderGoogleChatTransient(content,data);
+    else if(plannerOperation(b.operation))renderPlannerTransient(content,data);
     else if(youtubeOperation(b.operation))renderYouTubeTransient(content,data);
     else if(searchConsoleOperation(b.operation))renderSearchConsoleTransient(content,data);
     else if(analyticsOperation(b.operation))renderAnalyticsTransient(content,data);
@@ -2171,7 +2182,7 @@
   function memoryLive(){return memoryEnabled&&memoryContextReady&&ready&&!muted&&!ended&&!$('send').disabled&&latestScope>=0&&typeof memoryRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
 
   const directoryStateLabels={connected:'Saved authorization',disconnected:'Not connected','not-configured':'Setup needed',unavailable:'Verification unavailable'};
-  const knownSetupDependency=Object.freeze({'youtube-read':'provider-policy-and-admission','google-search-console-read':'provider-policy-and-admission','google-analytics-read':'provider-policy-and-admission','confluence-read':'provider-policy-and-admission','box-read':'provider-policy-and-admission','monday-read':'provider-policy-and-admission','miro-read':'provider-policy-and-admission','calendly-read':'provider-policy-and-admission','jira-read':'provider-policy-and-admission','hubspot-read':'provider-policy-and-admission','zoom-read':'provider-policy-and-admission','figma-read':'provider-policy-and-admission','todoist-read':'provider-policy-and-admission','airtable-read':'provider-policy-and-admission','google-classroom-read':'provider-policy-and-admission','microsoft-onenote-read':'provider-policy-and-admission','trello-read':'provider-policy-and-admission','gitlab-read':'provider-policy-and-admission','google-forms-read':'provider-policy-and-admission','google-chat-read':'provider-policy-and-admission','discord-read':'signed-interaction-relay','slack-read':'private-https-redirect'});
+  const knownSetupDependency=Object.freeze({'microsoft-planner-read':'provider-policy-and-admission','youtube-read':'provider-policy-and-admission','google-search-console-read':'provider-policy-and-admission','google-analytics-read':'provider-policy-and-admission','confluence-read':'provider-policy-and-admission','box-read':'provider-policy-and-admission','monday-read':'provider-policy-and-admission','miro-read':'provider-policy-and-admission','calendly-read':'provider-policy-and-admission','jira-read':'provider-policy-and-admission','hubspot-read':'provider-policy-and-admission','zoom-read':'provider-policy-and-admission','figma-read':'provider-policy-and-admission','todoist-read':'provider-policy-and-admission','airtable-read':'provider-policy-and-admission','google-classroom-read':'provider-policy-and-admission','microsoft-onenote-read':'provider-policy-and-admission','trello-read':'provider-policy-and-admission','gitlab-read':'provider-policy-and-admission','google-forms-read':'provider-policy-and-admission','google-chat-read':'provider-policy-and-admission','discord-read':'signed-interaction-relay','slack-read':'private-https-redirect'});
   const setupDependencyLabels=Object.freeze({'provider-policy-and-admission':'Provider policy, app admission and consent required.','signed-interaction-relay':'Approved signed interaction relay required.','private-https-redirect':'Private HTTPS redirect host required.'});
   function directorySetupDependency(namespace,declared){
     // Exact host metadata, never an arbitrary reason or a live status. The
@@ -2344,6 +2355,15 @@
       ],
       command:'.\\ops\\vance-outlook-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <public-guid> -TenantId consumer -ExactContactIds',
       note:'Use -TenantId <organization-tenant-guid> for work/school. Only use an existing eligible account and app; do not upgrade or enable a paid resource. Metadata is temporary and independently reviewed; no email, phone, notes, recipient authorization or writes. Read docs/outlook-contacts-owner-setup.md.',
+    },
+    'microsoft-planner':{
+      title:'Microsoft Planner separate read-only requirements',
+      intro:'Temporary exact self-created group plan title and creation time. Fixture verified; no live account connected.',
+      steps:[
+        'Use a separate eligible work/school Microsoft OAuth delegated app with exactly User.Read and Tasks.Read. Existing Planner entitlement and organization access are required; no personal, app-only or shared To Do grant.',
+        'Trusted admission pins exact app client, user, tenant, group container and known plan IDs. Two exact selected plan reads and bracketed current user and singleton organization checks must agree.',
+        'Separate exact review, no plan task, bucket, details or group discovery. Creator is not group membership or ownership. See docs/microsoft-planner-exact-plan-metadata.md.',
+      ],note:'No trial signup, license purchase, app registration, consent or live setup. Organizational policy and eligible existing Planner access remain required.',
     },
     'youtube':{
       title:'YouTube own video read-only requirements',
@@ -2520,6 +2540,7 @@
     add('google-slides-read','work','Google Slides','Exact presentation metadata and admitted direct slide text','GL',studio.google_slides,[['slides','Google Slides']]);
     add('outlook-calendar-read','work','Outlook Calendar','Exact calendar metadata and bounded event window','OC',studio.outlook_calendar,[['outlook-calendar','Outlook Calendar']]);
     add('outlook-contacts-read','work','Outlook Contacts','Exact immutable contact metadata; temporary display','CT',studio.outlook_contacts,[['outlook-contacts','Outlook Contacts']]);
+    add('microsoft-planner-read','work','Microsoft Planner','Exact self-created group plan metadata','MP',studio.planner,[['planner','Microsoft Planner']]);
     add('youtube-read','work','YouTube','Own selected video title, upload and visibility metadata','YT',studio.youtube,[['youtube','YouTube']]);
     add('google-search-console-read','work','Google Search Console','Exact property and finalized web-search aggregate','SC',studio.search_console,[['search-console','Google Search Console']]);
     add('google-analytics-read','work','Google Analytics','Exact property and active-user aggregate · temporary','GA',studio.analytics,[['analytics','Google Analytics']]);
@@ -2563,7 +2584,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='outlook-contacts-read'&&raw.setup_guide==='outlook-contacts'?'outlook-contacts':raw.namespace==='youtube-read'&&raw.setup_guide==='youtube'?'youtube':raw.namespace==='google-search-console-read'&&raw.setup_guide==='google-search-console'?'google-search-console':raw.namespace==='google-analytics-read'&&raw.setup_guide==='google-analytics'?'google-analytics':raw.namespace==='confluence-read'&&raw.setup_guide==='confluence'?'confluence':raw.namespace==='box-read'&&raw.setup_guide==='box'?'box':raw.namespace==='monday-read'&&raw.setup_guide==='monday'?'monday':raw.namespace==='miro-read'&&raw.setup_guide==='miro'?'miro':raw.namespace==='calendly-read'&&raw.setup_guide==='calendly'?'calendly':raw.namespace==='jira-read'&&raw.setup_guide==='jira'?'jira':raw.namespace==='hubspot-read'&&raw.setup_guide==='hubspot'?'hubspot':raw.namespace==='zoom-read'&&raw.setup_guide==='zoom'?'zoom':raw.namespace==='figma-read'&&raw.setup_guide==='figma'?'figma':raw.namespace==='todoist-read'&&raw.setup_guide==='todoist'?'todoist':raw.namespace==='airtable-read'&&raw.setup_guide==='airtable'?'airtable':raw.namespace==='microsoft-teams-read'&&raw.setup_guide==='microsoft-teams'?'microsoft-teams':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':raw.namespace==='google-chat-read'&&raw.setup_guide==='google-chat'?'google-chat':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='outlook-contacts-read'&&raw.setup_guide==='outlook-contacts'?'outlook-contacts':raw.namespace==='microsoft-planner-read'&&raw.setup_guide==='microsoft-planner'?'microsoft-planner':raw.namespace==='youtube-read'&&raw.setup_guide==='youtube'?'youtube':raw.namespace==='google-search-console-read'&&raw.setup_guide==='google-search-console'?'google-search-console':raw.namespace==='google-analytics-read'&&raw.setup_guide==='google-analytics'?'google-analytics':raw.namespace==='confluence-read'&&raw.setup_guide==='confluence'?'confluence':raw.namespace==='box-read'&&raw.setup_guide==='box'?'box':raw.namespace==='monday-read'&&raw.setup_guide==='monday'?'monday':raw.namespace==='miro-read'&&raw.setup_guide==='miro'?'miro':raw.namespace==='calendly-read'&&raw.setup_guide==='calendly'?'calendly':raw.namespace==='jira-read'&&raw.setup_guide==='jira'?'jira':raw.namespace==='hubspot-read'&&raw.setup_guide==='hubspot'?'hubspot':raw.namespace==='zoom-read'&&raw.setup_guide==='zoom'?'zoom':raw.namespace==='figma-read'&&raw.setup_guide==='figma'?'figma':raw.namespace==='todoist-read'&&raw.setup_guide==='todoist'?'todoist':raw.namespace==='airtable-read'&&raw.setup_guide==='airtable'?'airtable':raw.namespace==='microsoft-teams-read'&&raw.setup_guide==='microsoft-teams'?'microsoft-teams':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':raw.namespace==='google-chat-read'&&raw.setup_guide==='google-chat'?'google-chat':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup,setup_dependency:directorySetupDependency(raw.namespace,raw.setup_dependency)});
     }
     return {visibility:'normal',entries,groups};
@@ -2790,6 +2811,9 @@
     ]},
     'outlook-contacts-read':{title:'Outlook Contacts',kind:'Contact record',validId:value=>/[A-Za-z0-9]/.test(value),commands:[
       {label:'Prepare contact metadata',pattern:/^Read Outlook Contacts metadata for contact ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
+    ]},
+    'microsoft-planner-read':{title:'Microsoft Planner',kind:'Plan',maxTargets:20,commands:[
+      {label:'Prepare plan metadata',pattern:/^Read Microsoft Planner metadata for plan ID "([A-Za-z0-9_-]{28})"$/},
     ]},
     'youtube-read':{title:'YouTube',kind:'Video',maxTargets:20,commands:[
       {label:'Prepare video metadata',pattern:/^Read YouTube metadata for video ID "([A-Za-z0-9_-]{11})"$/},
@@ -3353,7 +3377,10 @@
   }
   function cancelBriefingPreview(selection,notify=true){
     if(selection&&(selection.proof||selection.pending==='preview')&&selection.pending!=='confirm'&&notify&&typeof briefingRequest==='function')briefingRequest({operation:'cancel'});
-    if(selection){selection.proof=null;selection.previewRequest=null;selection.selected=null;selection.pending=null;}
+    if(selection){selection.proof=null;selection.previewRequest=null;selection.selected=null;selection.pending=null;selection.mode=null;selection.newTime=null;}
+    $('studio-briefing-time-entry').hidden=true;$('studio-briefing-time-clock').value='';
+    text('studio-briefing-review-title','Stop future briefings?');text('studio-briefing-review-note','This stops the saved schedule and cancels only pending, not-yet-issuing local work. It does not retract anything already sent or issuing. A new reviewed schedule is required to start again.');
+    text('studio-briefing-confirm','Stop future briefings');$('studio-briefing-confirm').className='outline-danger';
     $('studio-briefing-review').hidden=true;$('studio-briefing-confirm').disabled=true;text('studio-briefing-review-exact','');
   }
   function clearBriefingControls(){
@@ -3370,7 +3397,7 @@
     $('studio-briefing-open').disabled=!binding;$('studio-briefing-refresh').disabled=!binding||selection?.pending==='confirm';
     if(selection&&(!visible||!briefingBound(selection))){clearBriefingControls();return;}
     $('studio-briefing-confirm').disabled=!selection?.proof||!!selection.pending;
-    $('studio-briefing-cancel').disabled=selection?.pending==='confirm';
+    $('studio-briefing-cancel').disabled=selection?.pending==='confirm';$('studio-briefing-time-check').disabled=!!selection?.pending;
     for(const b of $('studio-briefing-list').querySelectorAll('button'))b.disabled=!!selection?.pending;
   }
   const briefingKeys=(value,expected)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===expected;
@@ -3393,7 +3420,7 @@
     for(const row of page.schedules){
       const item=node('li','briefing-schedule-row');item.append(node('strong','',`${row.local_time} · ${row.timezone}`),node('p','task-meta',`Schedule …${row.schedule_id.slice(-6)} · ${row.enabled?'Enabled':'Off'}`));
       if(row.enabled){item.append(node('p','task-meta',`Next saved run ${row.next_at} (UTC)`));if(row.due)item.append(node('p','note','Due in the saved journal; delivery not confirmed.'));
-        const stop=node('button','','Review stop');stop.type='button';stop.addEventListener('click',()=>previewBriefing(selection,row));item.append(stop);}
+        const stop=node('button','','Review stop');stop.type='button';stop.addEventListener('click',()=>previewBriefing(selection,row));item.append(stop);if(!row.due){const time=node('button','','Review new daily time');time.type='button';time.addEventListener('click',()=>editBriefingTime(selection,row));item.append(time);}}
       list.append(item);
     }
     if(list.children.length)content.append(list);
@@ -3405,7 +3432,7 @@
       if(!briefingBound(selection)||selection.pending!==operation)return;
       if(operation==='confirm'){
         selection.pending=null;selection.proof=null;selection.page=null;cancelBriefingPreview(selection,false);$('studio-briefing-list').replaceChildren();
-        text('studio-briefing-status','Stop outcome could not be confirmed. Refresh the saved schedule before trying again.');
+        text('studio-briefing-status','Schedule change outcome could not be confirmed. Refresh the saved schedule before trying again.');
       }else{cancelBriefingPreview(selection);text('studio-briefing-status','Saved schedule could not be confirmed. Refresh to try again.');}
       syncBriefingControls();
     },8000);
@@ -3427,14 +3454,32 @@
     if(!briefingRequest({operation:'preview',scope:selection.scope,generation:selection.generation,request:selection.request,schedule_id:row.schedule_id})){cancelBriefingPreview(selection);return;}
     briefingTimeout(selection,'preview');syncBriefingControls();
   }
+  function editBriefingTime(selection,row){
+    if(!briefingBound(selection)||selection.pending||!selection.page?.schedules.includes(row)||!row.enabled||row.due)return;
+    cancelBriefingPreview(selection);selection.selected=row;selection.mode='time';
+    $('studio-briefing-review').hidden=false;$('studio-briefing-time-entry').hidden=false;$('studio-briefing-time-clock').value=row.local_time;
+    text('studio-briefing-review-title','Review new daily time');
+    text('studio-briefing-review-exact',`Current: ${row.local_time} · ${row.timezone}. Next saved run ${row.next_at} (UTC).`);
+    text('studio-briefing-review-note','Choose a different daily clock in the saved time zone. Nothing changes until you check the exact next occurrence and approve.');
+    text('studio-briefing-confirm','Approve new daily time');$('studio-briefing-confirm').className='primary';
+    syncBriefingControls();$('studio-briefing-time-clock').focus({preventScroll:true});
+  }
+  function checkBriefingTime(){
+    const selection=briefingSelection,row=selection?.selected,time=$('studio-briefing-time-clock').value;
+    if(!selection||!briefingBound(selection)||selection.mode!=='time'||selection.pending||selection.proof||!selection.page?.schedules.includes(row))return;
+    if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)||time.length!==5||time===row.local_time){text('studio-briefing-status','Choose a different valid daily time.');return;}
+    selection.newTime=time;selection.pending='preview';selection.request=connectionNonce();
+    if(!briefingRequest({operation:'time-preview',scope:selection.scope,generation:selection.generation,request:selection.request,schedule_id:row.schedule_id,new_time:time})){cancelBriefingPreview(selection);return;}
+    text('studio-briefing-status','Checking exact new occurrence…');briefingTimeout(selection,'preview');syncBriefingControls();
+  }
   function confirmBriefing(){
     const selection=briefingSelection,proof=selection?.proof;
     if(!selection||!briefingBound(selection)||!proof||selection.pending)return;
     selection.pending='confirm';selection.request=connectionNonce();
-    if(!briefingRequest({operation:'confirm',scope:selection.scope,generation:selection.generation,request:selection.request,schedule_id:proof.schedule.schedule_id,digest:proof.digest,preview_request:selection.previewRequest})){
-      cancelBriefingPreview(selection);text('studio-briefing-status','Stop request was not sent. Inspect again.');syncBriefingControls();return;
+    if(!briefingRequest({operation:selection.mode==='time'?'time-confirm':'confirm',scope:selection.scope,generation:selection.generation,request:selection.request,schedule_id:selection.mode==='time'?proof.snapshot.schedule_id:proof.schedule.schedule_id,digest:proof.digest,preview_request:selection.previewRequest})){
+      cancelBriefingPreview(selection);text('studio-briefing-status','Schedule change request was not sent. Inspect again.');syncBriefingControls();return;
     }
-    text('studio-briefing-status','Stopping the exact saved schedule…');briefingTimeout(selection,'confirm');syncBriefingControls();
+    text('studio-briefing-status',selection.mode==='time'?'Saving the exact new daily time…':'Stopping the exact saved schedule…');briefingTimeout(selection,'confirm');syncBriefingControls();
   }
   function readBriefing(value){
     const selection=briefingSelection,op=selection?.pending;
@@ -3443,6 +3488,25 @@
     if(value.type==='studio-briefing-list'&&op==='list'){
       clearTimeout(briefingTimer);briefingTimer=null;selection.pending=null;selection.page=briefingProjection(value.page,selection);
       text('studio-briefing-status',selection.page?`Saved journal as of ${selection.page.as_of} (UTC).`:'Saved schedules unavailable.');renderBriefingPage(selection);return;
+    }
+    if(value.type==='studio-briefing-time-preview'&&selection.mode==='time'&&op==='preview'&&value.schedule_id===selection.selected?.schedule_id){
+      clearTimeout(briefingTimer);briefingTimer=null;selection.pending=null;
+      const proof=value.proof,s=proof?.snapshot,row=selection.selected,hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)&&x.length===64;
+      if(!briefingKeys(proof,'digest,expires_at,generation,scope,snapshot,version')||proof.version!=='studio-briefing-time-v1'||proof.scope!==selection.scope||proof.generation!==selection.generation||!hex(proof.digest)||!Number.isFinite(proof.expires_at)||!briefingKeys(s,'chain_digest,new_next,new_time,old_next,old_time,policy_digest,revision,route_digest,schedule_id,source_digest,timezone')||s.schedule_id!==row.schedule_id||s.timezone!==row.timezone||s.old_time!==row.local_time||!Number.isFinite(s.old_next)||Math.abs(Date.parse(row.next_at)/1000-s.old_next)>0.002||s.new_time!==selection.newTime||!Number.isFinite(s.new_next)||s.new_next<proof.expires_at||!Number.isSafeInteger(s.revision)||s.revision<0||!hex(s.chain_digest)||!hex(s.route_digest)||!hex(s.source_digest)||!hex(s.policy_digest)){
+        selection.pending='preview';cancelBriefingPreview(selection);text('studio-briefing-status','New occurrence could not be verified. Refresh the saved schedule and check contact preferences.');syncBriefingControls();return;
+      }
+      selection.proof=proof;selection.previewRequest=value.request;$('studio-briefing-time-entry').hidden=true;
+      text('studio-briefing-review-exact',`Change ${row.local_time} → ${s.new_time} · ${s.timezone}. Next saved run: ${new Date(s.new_next*1000).toISOString()} (UTC). Schedule …${row.schedule_id.slice(-6)}.`);
+      text('studio-briefing-review-note','Same saved schedule. Repeated local times use the first occurrence; a missing local time moves to the first valid minute. Previously queued or issuing briefings are unchanged. Duplicate same-day runs are skipped; contact preferences still apply. This is not delivery confirmation.');
+      text('studio-briefing-status','Exact next run checked. Approve only if the time is right.');
+      briefingTimer=setTimeout(()=>{if(briefingBound(selection)&&selection.proof===proof&&!selection.pending){cancelBriefingPreview(selection);text('studio-briefing-status','Review expired. Refresh before reviewing again.');syncBriefingControls();}},120000);
+      syncBriefingControls();return;
+    }
+    if(value.type==='studio-briefing-time-result'&&selection.mode==='time'&&op==='confirm'&&value.schedule_id===selection.proof?.snapshot?.schedule_id){
+      clearTimeout(briefingTimer);briefingTimer=null;selection.pending=null;selection.proof=null;cancelBriefingPreview(selection,false);
+      selection.page=briefingProjection(value.page,selection);renderBriefingPage(selection);
+      const status={rescheduled:'New daily time saved. Previously queued or issuing work is unchanged.',changed:'The saved schedule changed. Refresh before reviewing again.',uncertain:'Change outcome could not be confirmed. Inspect the saved schedule before trying again.',unavailable:'The exact schedule change was not accepted.'};
+      text('studio-briefing-status',status[value.status]||'Change outcome unconfirmed.');syncBriefingControls();return;
     }
     if(value.type==='studio-briefing-preview'&&op==='preview'&&value.schedule_id===selection.selected?.schedule_id){
       clearTimeout(briefingTimer);briefingTimer=null;selection.pending=null;
@@ -3455,7 +3519,7 @@
       briefingTimer=setTimeout(()=>{if(briefingBound(selection)&&selection.proof===proof&&!selection.pending){cancelBriefingPreview(selection);text('studio-briefing-status','Review expired. Refresh before reviewing again.');syncBriefingControls();}},120000);
       syncBriefingControls();return;
     }
-    if(value.type==='studio-briefing-result'&&op==='confirm'&&value.schedule_id===selection.proof?.schedule.schedule_id){
+    if(value.type==='studio-briefing-result'&&op==='confirm'&&value.schedule_id===selection.proof?.schedule?.schedule_id){
       clearTimeout(briefingTimer);briefingTimer=null;selection.pending=null;selection.proof=null;cancelBriefingPreview(selection,false);
       selection.page=briefingProjection(value.page,selection);renderBriefingPage(selection);
       const status={stopped:'Future briefing schedule stopped. Already sent or issuing work is not retracted.',changed:'The saved schedule changed. Refresh before reviewing again.',uncertain:'Stop outcome could not be confirmed. Inspect the saved schedule before trying again.',unavailable:'The exact stop request was not accepted.'};
@@ -3466,6 +3530,7 @@
   button('studio-briefing-refresh',()=>openBriefing(true));
   button('studio-briefing-close',()=>{clearBriefingControls();$('studio-briefing-open').focus({preventScroll:true});});
   button('studio-briefing-cancel',()=>{if(briefingSelection?.pending!=='confirm'){clearTimeout(briefingTimer);cancelBriefingPreview(briefingSelection);text('studio-briefing-status','No stop requested.');syncBriefingControls();}});
+  button('studio-briefing-time-check',checkBriefingTime);
   button('studio-briefing-confirm',confirmBriefing);
   function syncControls(){
     dateCorrectionPanel?.sync();completionPanel?.sync();
@@ -3709,7 +3774,7 @@
       else if(['studio-lead-intake-preview','studio-lead-intake-result','studio-lead-intake-retired'].includes(value.type)){readLeadIntake(value);}
       else if(['studio-lead-lifecycle-inspect','studio-lead-lifecycle-review','studio-lead-lifecycle-result','studio-lead-lifecycle-retired'].includes(value.type)){readLeadLifecycle(value);}
       else if(['studio-lead-followup-inspect','studio-lead-followup-review','studio-lead-followup-result','studio-lead-followup-retired'].includes(value.type)){leadFollowupPanel?.receive(value);}
-      else if(['studio-briefing-list','studio-briefing-preview','studio-briefing-result'].includes(value.type)){readBriefing(value);}
+      else if(['studio-briefing-list','studio-briefing-preview','studio-briefing-result','studio-briefing-time-preview','studio-briefing-time-result'].includes(value.type)){readBriefing(value);}
       else if(value.type==='studio-saved-briefing'){savedBriefingPanel?.receive(value);}
       else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){if(value.scope<latestScope)return;advanceScope(value.scope);memoryContextReady=false;scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
