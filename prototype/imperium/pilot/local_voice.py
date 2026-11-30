@@ -2461,6 +2461,7 @@ class BrowserVoiceLab:
             ),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
+            "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/buffered-stock-gain.js": ("buffered-stock-gain.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
@@ -7084,6 +7085,33 @@ class BrowserVoiceLab:
                     )
                     self.local_review_worker.start()
                 elif (
+                    kind == "gmail-read-displayed"
+                    and set(value)
+                    == {
+                        "type",
+                        "action_id",
+                        "digest",
+                        "source_digest",
+                        "receipt_digest",
+                        "generation",
+                        "scope",
+                    }
+                    and session.local_review_enabled
+                    and studio
+                    and external_execution
+                ):
+                    from .gmail_reply_conversation import acknowledge_display
+
+                    acknowledge_display(
+                        session,
+                        action_id=value["action_id"],
+                        digest=value["digest"],
+                        source_digest=value["source_digest"],
+                        receipt_digest=value["receipt_digest"],
+                        generation=value["generation"],
+                        scope=value["scope"],
+                    )
+                elif (
                     kind
                     in {
                         "local-review-prepare",
@@ -8012,7 +8040,9 @@ def main(argv=None):
     if args.owner_offline and (not args.owner_local_review or args.crew_timezone):
         parser.error("Owner offline mode requires explicit owner-local-review and an existing owner")
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
-        parser.error("Use a port above 1023 and a duration of 1ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ30 minutes")
+        parser.error(
+            "Use a port above 1023 and a duration of 1ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ30 minutes"
+        )
     if args.local_speech_port is not None and not 1024 <= args.local_speech_port <= 65535:
         parser.error("Local speech port must be above 1023")
     if (args.stock_voice_root is None) != (args.stock_george is None) or (

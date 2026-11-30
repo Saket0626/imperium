@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Latest conversation and voice onboarding
+
+- After a current positively displayed verified Gmail message in the same normal conversation, type **Reply to that email with: [your exact words]**. Inspect the new review and only approve if recipient, subject and body are right. No real account access is implied by the fixture. [Exact continuation](studio-gmail-reply-conversation.md).
+- In Audio setup, choose **Hear VANCE**, then report **Clear enough**, **Too quiet**, or **No voice**. The report is optional and independent of the tone. If speech does not work, use the indicated output/browser volume check, replay, another available voice or text. This does not change any setting automatically. [Audition](studio-voice-audition.md).
+- Todoist now offers a test-only Requirements guide and owner-local protected public-client OAuth launcher. It requires an already registered suitable test client, verified account/project IDs and explicit consent; production registration/redirect is not established. [Setup](todoist-private-project-read.md).
+
 ### Newly available in the local Studio
 
 - From a current verified Gmail message in Activity, choose **Reply**, enter your words, then inspect and approve the exact separate review. Google access and a live owner test are required for real delivery; the documented successful browser run used a disposable Gmail fixture.

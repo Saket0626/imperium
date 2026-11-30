@@ -34,6 +34,7 @@
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
   <script src="/company-letter-panel.js" defer></script>
+  <script src="/setup-voice-audition.js" defer></script>
   <script src="/studio-listen-panel.js" defer></script>
   <script src="/studio-finish-wait.js" defer></script>
   <script src="/speech-boundary-refinements.js" defer></script>
@@ -104,6 +105,17 @@
               </ol>
             </div>
             <div id="setup-stock-voice" class="setup-voice-sample" hidden><div><h3>VANCE's voice</h3><p id="setup-stock-voice-status" role="status">Hear the currently selected expressive voice.</p></div><button id="setup-stock-preview" type="button">Hear VANCE</button></div>
+            <section id="setup-voice-audition" class="setup-voice-audition" aria-label="Voice sample outcome" hidden>
+              <p id="setup-voice-audition-status" role="status"></p>
+              <div id="setup-voice-audition-feedback" class="sound-check-feedback" hidden aria-label="Rate the voice you heard">
+                <button id="setup-voice-clear" type="button">Clear enough</button><button id="setup-voice-quiet" type="button">Too quiet</button><button id="setup-voice-silent" type="button">No voice</button>
+              </div>
+              <div id="setup-voice-audition-recovery" class="setup-voice-recovery" hidden>
+                <h4>Still not hearing VANCE?</h4>
+                <p>Hearing the test tone does not confirm the voice is audible. Check the selected output and browser volume, then replay the sample at a comfortable level.</p>
+                <p>You can continue using text, or revisit Voice settings for other available voices. Nothing is changed automatically.</p>
+              </div>
+            </section>
           </div>
           <p class="note">The microphone test measures local signal level only. It makes no recording, transcript or upload, and stops when you leave this step.</p>
         </section>

@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+### Natural verified-mail continuation, voice audibility and Todoist test OAuth
+
+Actual authenticated browser natural exact Gmail read → visible source/receipt ACK → literal follow-up → separate exact review → one independently verified synthetic MIME/thread, 19 current source pins, strict close. Final25/25 paired exact+natural Gmail tests. [Contract](studio-gmail-reply-conversation.md). Actual Audio onboarding pinned real WAV playback (muted) with independent optional user voice report, quiet/failed/hung-preview recovery and 320px fit; six strict browser stages, 16 exact V8 guards, separate 5-stage tone and 26-view responsive regression. [Contract](studio-voice-audition.md). Todoist independently admitted test-only public-client PKCE and protected CAS, prior registered test client only. Actual synthetic consent browser callback/exchange/review/revoke, 20/20 relevant tests and five-stage Studio Requirements/read. [Contract](todoist-private-project-read.md). No live account, carrier, provider writes or physical hearing. $0.
+
 ### Current Gmail reply, Todoist, offline writing and visual evidence
 
 Exact pushed `a925134594c2a8b4c00866b7bbed7f45c57d5fc9`, independently confirmed on origin/main. Exact archive `.vance/archive-gmail-todoist-company-20261202/report.json` SHA256 `ade5f66cc16c4f3045142225ac3ad92e1de133a9344328285a0bf9f84fa1cc94`: all 47 collected passed (176.731s), 425 runtime byte matches, exact wheel `78725e9231fd66021cf4901079921f2ed122dbf60ab3750213b94b0d46338715`. Separate integrated source 53/53 (180.247s).

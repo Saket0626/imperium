@@ -299,7 +299,11 @@ def status(session, action_id):
         ).fetchone()
         result = task["result"]
         verified = task["state"] == "verified" and type(result) is dict and result.get("verified") is True
+        from .gmail_reply_conversation import display_offer
+
+        followup = display_offer(session, db, task) if task["args"].get("name") == "gmail.read" else None
         return _review_json(task) | {
+            **({"gmail_reply_followup": followup} if followup is not None else {}),
             "stage": task["stage"],
             "error": task["error"],
             "result": result,

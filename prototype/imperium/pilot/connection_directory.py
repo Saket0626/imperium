@@ -100,6 +100,7 @@ _SETUP_GUIDES = {
     "outlook-contacts-read": "outlook-contacts",
     "microsoft-teams-read": "microsoft-teams",
     "airtable-read": "airtable",
+    "todoist-read": "todoist",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {

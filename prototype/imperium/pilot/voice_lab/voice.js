@@ -14,6 +14,7 @@ let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, 
 let preferredVoice=null,confirmedVoice=null;
 let localeSaved=null,localeFingerprint=null;
 let stockVoiceState=null,stockPreview=null,stockSelectionPending=false;
+let setupAudition=null;
 let mariusBalanced=false,smoothPlayback=false;
 let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
 let studioLocalReview=false,studioReminderAvailable=false,studioReminderSeriesAvailable=false,studioReminderSeriesZone=null,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioCompanyActive=null,studioActionId=null;
@@ -769,6 +770,7 @@ function stockVoiceSnapshot(value){
   const previous=stockVoiceState?.active;
   const choices=Array.isArray(value?.voices)?value.voices.filter(item=>item&&typeof item.id==='string'&&/^pocket-[a-z]+$/.test(item.id)&&typeof item.label==='string'&&item.label.length<=32):[];
   stockVoiceState=choices.length?{voices:choices,active:value.active,saved:value.saved}:null;
+  if(previous!==stockVoiceState?.active)setupAudition?.reset();
   if(previous!==stockVoiceState?.active)resetMariusBalance();
   if(previous!==stockVoiceState?.active&&(waitClip||waitPrepare))retireWaitClip();
   el('stock-voice-panel').hidden=!stockVoiceState;
@@ -790,6 +792,7 @@ function stockControls(){
   el('setup-stock-preview').disabled=!allowed;
   el('stock-voice-apply').disabled=!allowed;
   el('stock-voice-reset').disabled=!allowed||!stockVoiceState?.voices.some(item=>item.id==='pocket-george');
+  setupAudition?.sync();
   syncMariusControls();
   localeControls();
 }
@@ -829,9 +832,17 @@ function changeSmoothPlayback(){
   smoothPlayback=control.checked===true;syncSmoothPlayback();
 }
 function stockCanUse(){return !!stockVoiceState&&connected&&!closed&&!companyMuted&&!browserMute&&!voiceReviewRequired&&priorityPending===null&&!stockSelectionPending&&!pending&&!stream&&!micStarting&&!replyIsPlaying()&&!workAudioActive()&&!speechSynthesis.speaking&&crewContactCurrent();}
-function stopStockPreview(){
+if(window.VanceSetupVoiceAudition&&el('setup-voice-audition')){
+  setupAudition=window.VanceSetupVoiceAudition.create({
+    root:el('setup-voice-audition'),status:el('setup-voice-audition-status'),feedback:el('setup-voice-audition-feedback'),recovery:el('setup-voice-audition-recovery'),
+    clearButton:el('setup-voice-clear'),quietButton:el('setup-voice-quiet'),silentButton:el('setup-voice-silent'),previewButton:el('setup-stock-preview'),
+    binding:()=>document.body.dataset.stage==='audio'&&!document.hidden&&!el('setup-stock-voice').hidden&&neuralKey&&stockCanUse()?{scope:companyScope,generation,voice:stockVoiceState.active}:null,
+  });
+}
+function stopStockPreview({preserveSetupAudition=false}={}){
   const owned=stockPreview;stockPreview=null;
-  if(owned){owned.controller.abort();if(owned.utterance){owned.utterance.onend=null;owned.utterance.onerror=null;owned.utterance.onstart=null;speechSynthesis.cancel();}if(owned.player){owned.player.pause();owned.player.removeAttribute('src');owned.player.load();}if(owned.url)URL.revokeObjectURL(owned.url);if(owned.statusId)el(owned.statusId).textContent='Preview stopped. Saved voice unchanged.';}
+  if(!preserveSetupAudition)setupAudition?.reset();
+  if(owned){clearTimeout(owned.auditionTimer);owned.controller.abort();if(owned.utterance){owned.utterance.onend=null;owned.utterance.onerror=null;owned.utterance.onstart=null;speechSynthesis.cancel();}if(owned.player){owned.player.onended=null;owned.player.onerror=null;owned.player.pause();owned.player.removeAttribute('src');owned.player.load();}if(owned.url)URL.revokeObjectURL(owned.url);if(owned.statusId)el(owned.statusId).textContent='Preview stopped. Saved voice unchanged.';}
   if(el('studio-locale-preview'))el('studio-locale-preview').textContent='Preview system voice';
   el('stock-voice-preview').textContent='Preview';el('setup-stock-preview').textContent='Hear VANCE';stockControls();
 }
@@ -843,8 +854,16 @@ async function previewStockVoice(setup=false){
   if(setup)window.vanceStopSetupChecks?.();
   const selected=setup?stockVoiceState.active:el('stock-voice').value;
   const voice=stockVoiceState.voices.find(item=>item.id===selected);if(!voice||!neuralKey)return;
-  const owned={controller:new AbortController(),player:null,url:null,statusId};stockPreview=owned;
+  const audition=setup?setupAudition?.start(voice.id):null;
+  if(setup&&setupAudition&&!audition)return;
+  const owned={controller:new AbortController(),player:null,url:null,statusId,audition,auditionTimer:null,started:false};stockPreview=owned;
   el(buttonId).textContent='Stop preview';el(statusId).textContent=`Preparing a private ${voice.label} sample…`;
+  const finish=(outcome,message)=>{
+    if(stockPreview!==owned)return;
+    stopStockPreview({preserveSetupAudition:!!audition});el(statusId).textContent=message;
+    if(audition)setupAudition.finish(audition,outcome);
+  };
+  if(audition)owned.auditionTimer=setTimeout(()=>finish('timeout','Preview timed out. Saved voice unchanged.'),25000);
   try{
     const response=await fetch(`/stock-preview?voice=${encodeURIComponent(voice.id)}`,{headers:{'X-Vance-Speech-Key':neuralKey},cache:'no-store',signal:owned.controller.signal});
     if(!response.ok||response.headers.get('Content-Type')!=='audio/wav')throw new Error('preview');
@@ -852,11 +871,11 @@ async function previewStockVoice(setup=false){
     if(stockPreview!==owned||!stockCanUse())return;
     if(mariusBalanceFor(voice.id)){content=await window.VanceBufferedStockGain.adjustBlob(content,voice.id);if(stockPreview!==owned||!stockCanUse()||!mariusBalanceFor(voice.id))return;}
     owned.url=URL.createObjectURL(content);owned.player=new Audio(owned.url);
-    owned.player.onended=()=>{if(stockPreview===owned){stopStockPreview();el(statusId).textContent=`${voice.label} sample finished. Saved voice unchanged.`;}};
-    owned.player.onerror=()=>{if(stockPreview===owned){stopStockPreview();el(statusId).textContent='Preview unavailable. Saved voice unchanged.';}};
+    owned.player.onended=()=>finish(audition&&!owned.started?'unavailable':'awaiting',audition&&!owned.started?'Preview unavailable. Saved voice unchanged.':`${voice.label} sample finished. Saved voice unchanged.`);
+    owned.player.onerror=()=>finish('unavailable','Preview unavailable. Saved voice unchanged.');
     await owned.player.play();
-    if(stockPreview===owned)el(statusId).textContent=`Playing ${voice.label}. Saved voice unchanged.`;
-  }catch{if(stockPreview===owned){stopStockPreview();el(statusId).textContent='Preview unavailable. Saved voice unchanged.';}}
+    if(stockPreview===owned){owned.started=true;el(statusId).textContent=`Playing ${voice.label}. Saved voice unchanged.`;}
+  }catch{finish('unavailable','Preview unavailable. Saved voice unchanged.');}
   finally{if(stockPreview===owned&&!owned.player)stopStockPreview();}
 }
 function applyStockVoice(voiceId){
@@ -1615,6 +1634,18 @@ function recordStudioActionTerminal(value){
   if(review.terminal&&review.terminal!=='uncertain'&&review.terminal!==activity.state)return false;
   review.terminal=activity.state;return true;
 }
+function acknowledgeGmailReadDisplay(value,terminal){
+  const a=value.activity,p=a?.gmail_reply_followup,binding=studioActionReview;
+  if(!terminal||a?.operation!=='gmail.read'||a.state!=='verified'||!p||p.version!=='studio-gmail-reply-display-v1'||!studioReviewHex(p.source_digest,64)||!studioReviewHex(p.receipt_digest,64)||typeof a.receipt!=='string'||!a.receipt||p.source_action_id!==a.action_id||p.generation!==generation||p.scope!==companyScope||!Number.isFinite(p.expires_at)||p.expires_at*1000<=Date.now())return;
+  const card=document.getElementById('studio-gmail-read-source');
+  if(!card)return;
+  const expected=card.textContent,fields=card.querySelectorAll('dd'),preview=card.querySelector('#studio-gmail-read-receipt');
+  if(!preview||preview.textContent!==a.receipt||fields.length!==2||fields[0].textContent!==p.recipient||fields[1].textContent!==p.subject)return;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(binding!==studioActionReview||!studioReviewCurrent()||!connected||closed||ws.readyState!==WebSocket.OPEN||!crewContactCurrent()||companyMuted||browserMute||priorityPending!==null||studioCompanyActive!==false||p.generation!==generation||p.scope!==companyScope||document.visibilityState!=='visible'||!card.isConnected||!card.getClientRects().length||card.closest('[hidden],[aria-hidden="true"]')||getComputedStyle(card).visibility!=='visible'||(card.checkVisibility&&!card.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true}))||card.dataset.actionId!==p.source_action_id||card.dataset.sourceDigest!==p.source_digest||card.dataset.receiptDigest!==p.receipt_digest||!preview.isConnected||preview.textContent!==a.receipt||card.textContent!==expected)return;
+    send({type:'gmail-read-displayed',action_id:a.action_id,digest:a.digest,source_digest:p.source_digest,receipt_digest:p.receipt_digest,generation:p.generation,scope:p.scope});
+  }));
+}
 function tasksCreateEntryBinding(){
   if(!studioTasksCreateAvailable||!studioLocalReview||studioOwnerOffline||document.hidden||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||(studioActionId!==null&&(!studioReviewCurrent()||!studioActionReview.terminal))||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation,previousUncertain:studioReviewCurrent()&&studioActionReview.operation==='tasks.task.create'&&studioActionReview.terminal==='uncertain'};
@@ -2141,7 +2172,7 @@ ws.onmessage=({data})=>{
     if(connected&&studioLocalReview&&value.generation===generation&&value.action_id===studioActionId){const bound=bindStudioActionReview(value);if(value.review?.operation!=='microsoft.todo.task.create'||bound)studioMessage(value);}
     return;
   }
-  if(value.type==='local-review-result'){if(connected&&studioLocalReview){const terminal=recordStudioActionTerminal(value),a=value.activity;if(studioActionReview?.operation==='microsoft.todo.task.create'&&a&&(!studioReviewCurrent()||value.action_id!==studioActionReview.id||a.action_id!==studioActionReview.id||a.digest!==studioActionReview.digest||a.operation!==studioActionReview.operation||!sameTodoReviewArgs(a.arguments,studioActionReview.args)||['verified','failed','uncertain','cancelled'].includes(a.state)&&!terminal||!['proposed','waiting','running','verified','failed','uncertain','cancelled'].includes(a.state)))return;studioMessage(value);studioRefresh();}return;}
+  if(value.type==='local-review-result'){if(connected&&studioLocalReview){const terminal=recordStudioActionTerminal(value),a=value.activity;if(studioActionReview?.operation==='microsoft.todo.task.create'&&a&&(!studioReviewCurrent()||value.action_id!==studioActionReview.id||a.action_id!==studioActionReview.id||a.digest!==studioActionReview.digest||a.operation!==studioActionReview.operation||!sameTodoReviewArgs(a.arguments,studioActionReview.args)||['verified','failed','uncertain','cancelled'].includes(a.state)&&!terminal||!['proposed','waiting','running','verified','failed','uncertain','cancelled'].includes(a.state)))return;studioMessage(value);acknowledgeGmailReadDisplay(value,terminal);studioRefresh();}return;}
   if(value.type==='studio-transient-read'||value.type==='studio-transient-retired'){
     if(connected&&!closed&&studioLocalReview&&!studioOwnerOffline&&studioCompanyActive===false&&!companyMuted&&!browserMute&&priorityPending===null&&!document.hidden&&value.scope===companyScope&&value.generation===generation&&value.action_id===studioActionId&&typeof value.digest==='string'&&/^[a-f0-9]{64}$/.test(value.digest)&&value.digest.length===64)studioMessage(value);
     return;

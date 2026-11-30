@@ -94,6 +94,13 @@ def run(chrome, output):
                 click('[data-workspace-destination="connections"]')
                 js("document.getElementById('studio-read-connections').open=true")
                 until(saved, seconds=20)
+                guide = 'button[data-setup-guide="todoist"]'
+                until(lambda: js(f"!!document.querySelector({json.dumps(guide)})&&!document.querySelector({json.dumps(guide)}).disabled"))
+                click(guide)
+                until(lambda: js("!document.getElementById('studio-connection-guide').hidden"))
+                assert js("(()=>{const body=document.getElementById('studio-connection-guide-body');return body.textContent.includes('localhost for testing')&&body.textContent.includes('data:read')&&body.textContent.includes('PlanOnly')&&body.textContent.includes('docs/todoist-private-project-read.md')&&!body.querySelector('pre')})()")
+                click('#studio-connection-guide-close')
+                mark('test-only-setup-requirements-guide-no-http')
                 selector='button[data-target-namespace="todoist-read"]'
                 until(lambda: js(f"!!document.querySelector({json.dumps(selector)})&&!document.querySelector({json.dumps(selector)}).disabled"))
                 click(selector)

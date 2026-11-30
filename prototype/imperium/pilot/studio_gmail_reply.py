@@ -30,8 +30,14 @@ _ANCHOR = re.compile(r"<[^<>\s]{1,500}>\Z")
 _KEYS = {"source_action_id", "source_digest", "body"}
 
 
-def recognizes(text):
+def exact_form(text):
     return type(text) is str and (text == PREFIX.rstrip() or text.startswith(PREFIX))
+
+
+def recognizes(text):
+    from .gmail_reply_conversation import recognizes as contextual
+
+    return exact_form(text) or contextual(text)
 
 
 def command(form):
@@ -55,7 +61,7 @@ def command(form):
 
 
 def parse(text):
-    if not recognizes(text) or len(text) > 1800:
+    if not exact_form(text) or len(text) > 1800:
         raise ProviderError("invalid-gmail-reply-form")
     form = json.loads(
         text[len(PREFIX) :], object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant
@@ -237,12 +243,27 @@ def proof(db, owner, event_id, now, *, require_fresh=True):
         row = _source_row(db, owner, event_id)
         if row is None or not _timestamp(now) or not _timestamp(row["created"]) or now < row["created"]:
             raise ValueError()
-        form = parse(row["content"])
-        source = _source(
-            db, owner, form["source_action_id"], row["session_id"], now, require_fresh=require_fresh
-        )
-        if source is None or source["source_digest"] != form["source_digest"]:
-            raise ValueError()
+        presentation = None
+        if exact_form(row["content"]):
+            form = parse(row["content"])
+            source = _source(
+                db, owner, form["source_action_id"], row["session_id"], now, require_fresh=require_fresh
+            )
+            if source is None or source["source_digest"] != form["source_digest"]:
+                raise ValueError()
+        else:
+            from .gmail_reply_conversation import source_for_turn
+
+            source, body, presentation = source_for_turn(
+                db, owner, event_id, now, require_fresh=require_fresh
+            )
+            form = {
+                "source_action_id": source["source_action_id"],
+                "source_digest": source["source_digest"],
+                "body": body,
+            }
+            command(form)  # Same literal body and byte/control bounds as the form.
+
         observed = datetime.fromisoformat(source["observed_at"]).timestamp()
         if not observed <= row["created"] < source["expires_at"]:
             raise ValueError()
@@ -262,6 +283,7 @@ def proof(db, owner, event_id, now, *, require_fresh=True):
             "source_digest": source["source_digest"],
             "expires_at": source["expires_at"],
             "source_identity_digest": _hash([source["thread_id"], source["anchor"], source["references"]]),
+            **({"natural_display": presentation} if presentation is not None else {}),
         }
         return args, metadata
     except _ERRORS:
@@ -373,6 +395,11 @@ def respond_exact(session, account, text, event_id, current, *, timings=None):
             row = _source_row(db, owner, event_id)
             if not _normal_scope(session, db, scope) or row is None or row["content"] != text:
                 raise ValueError()
+            if not exact_form(text):
+                from .studio_conversation_focus import current_serial, event_serial
+
+                if event_serial(db, owner, event_id) != current_serial(db, owner):
+                    raise ValueError()
             args, metadata = proof(db, owner, event_id, store.clock())
             if unresolved_same(db, owner, args):
                 return (
@@ -380,12 +407,22 @@ def respond_exact(session, account, text, event_id, current, *, timings=None):
                     None,
                 )
     except _ERRORS:
+        if not exact_form(text):
+            return (
+                'I need the exact recently displayed Gmail message and your literal reply. Open that verified message in Activity, or read it again and say "Reply to that email with: ...". Nothing was sent.',
+                None,
+            )
         return "That saved Gmail message is no longer current. Please open it again. Nothing was sent.", None
 
     def exact_current():
         if not current() or not available(session):
             return False
         with store.read_db() as db:
+            if not exact_form(text):
+                from .studio_conversation_focus import current_serial, event_serial
+
+                if event_serial(db, owner, event_id) != current_serial(db, owner):
+                    return False
             return _normal_scope(session, db, scope) and source_current(
                 db, owner, event_id, OPERATION, args, metadata, store.clock()
             )
@@ -405,7 +442,9 @@ def respond_exact(session, account, text, event_id, current, *, timings=None):
         timings.update(
             model_ms=0.0,
             proposal_ms=(time.monotonic() - started) * 1000,
-            planning_path="exact-owner-gmail-reply-form",
+            planning_path="exact-owner-gmail-reply-form"
+            if exact_form(text)
+            else "displayed-gmail-reply-followup",
             tool_state="not-dispatched",
         )
     if not action or route != "LOCAL":

@@ -1388,6 +1388,14 @@
     const note=node('p','note',reviewPending?'Waiting for the session to confirm the requested change.':(review.operation==='tasks.task.create'||todoCreateOperation(review.operation))&&review.state==='verified'&&!createReceipt?'Saved creation receipt unavailable in this view.':review.status||stateLabel(review.state));
     note.setAttribute('role','status');region.append(note);
     if(review.state==='proposed')region.append(node('p','note','Check the exact arguments below. Approval authorizes only this action and its displayed payload; the spoken request alone does not approve it.'));
+    const followup=review.gmail_reply_followup;
+    const gmailSourceDisplayed=review.operation==='gmail.read'&&review.verified===true&&review.state==='verified'&&followup&&followup.version==='studio-gmail-reply-display-v1'&&followup.source_action_id===review.action_id&&/^[a-f0-9]{64}$/.test(followup.source_digest)&&/^[a-f0-9]{64}$/.test(followup.receipt_digest)&&typeof followup.recipient==='string'&&typeof followup.subject==='string'&&typeof review.receipt==='string'&&!!review.receipt;
+    if(gmailSourceDisplayed){
+      const card=node('section','action-result');card.id='studio-gmail-read-source';card.dataset.actionId=review.action_id;card.dataset.sourceDigest=followup.source_digest;card.dataset.receiptDigest=followup.receipt_digest;
+      const heading=node('h4','','Verified message'),preview=node('p','activity-receipt',review.receipt),context=node('dl','action-payload');
+      preview.id='studio-gmail-read-receipt';preview.style.whiteSpace='pre-wrap';context.append(node('dt','','Reply recipient'),node('dd','',followup.recipient),node('dt','','Original subject'),node('dd','',followup.subject));
+      card.append(heading,preview,context,node('p','note','Say or type “Reply to that email with: …” to review your exact reply before sending.'));region.append(card);
+    }
     region.append(exactPayload(todoCreateOperation(review.operation)&&!todoCreateArgs(review.arguments)?{}:review.arguments));
     const detail=node('p','note',`Action ID: ${review.action_id}${review.expires_at?` · Review expires ${formatDate(review.expires_at)}`:''}`);
     region.append(detail);
@@ -1395,7 +1403,7 @@
     if(review.error)region.append(node('p','note',`Recorded error: ${String(review.error)}`));
     if(transientOperation(review.operation)&&review.state==='verified'&&transientAudit(review.result,review.operation))region.append(node('p','note','Read verified. Returned metadata is not retained.'));
     if((review.operation==='tasks.task.create'||todoCreateOperation(review.operation))&&review.state==='verified'&&createReceipt)region.append(createReceipt);
-    if(review.operation!=='tasks.task.create'&&!todoCreateOperation(review.operation)&&!transientOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
+    if(!gmailSourceDisplayed&&review.operation!=='tasks.task.create'&&!todoCreateOperation(review.operation)&&!transientOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
       const output=node('section','action-result');
       output.append(node('h4','',review.verified===true?(review.operation==='reminder.create'?'Saved local schedule':'Verified receipt'):'Recorded receipt'));
       output.append(typeof review.receipt==='string'?node('p','',review.receipt):node('pre','',JSON.stringify(review.receipt,null,2)));region.append(output);
@@ -1459,7 +1467,7 @@
     // Activity data is host-supplied; without it retain the recorded state
     // and never imply a verified outcome from a generic status string.
     if(activity&&activity.action_id===currentReview.action_id&&activity.digest===currentReview.digest){
-      currentReview={...currentReview,...activity,status:unavailable?'The temporary result cannot be shown. Start a fresh reviewed read.':typeof value.status==='string'?value.status:undefined};
+      currentReview={...currentReview,...activity,gmail_reply_followup:activity.gmail_reply_followup||null,status:unavailable?'The temporary result cannot be shown. Start a fresh reviewed read.':typeof value.status==='string'?value.status:undefined};
     }else{
       currentReview={...currentReview,status:unavailable?'The temporary result cannot be shown. Start a fresh reviewed read.':typeof value.status==='string'?value.status:'Status unavailable'};
     }
@@ -1966,6 +1974,16 @@
       command:'.\\ops\\vance-outlook-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <public-guid> -TenantId consumer -ExactContactIds',
       note:'Use -TenantId <organization-tenant-guid> for work/school. Only use an existing eligible account and app; do not upgrade or enable a paid resource. Metadata is temporary and independently reviewed; no email, phone, notes, recipient authorization or writes. Read docs/outlook-contacts-owner-setup.md.',
     },
+    'todoist':{
+      title:'Set up Todoist locally (test only)',
+      intro:'A separately registered read-only public OAuth client can be tested locally. The provider documents localhost for testing, not production; this is not a live connected account.',
+      steps:[
+        'Use an existing eligible dynamic public client (tdd_ ID), with exactly data:read, PKCE, an authorization-code and refresh-token grant, and the registered localhost callback http://localhost:8796/vance-todoist. VANCE does not register the client or store refresh tokens.',
+        'In the ignored owner configuration set the verified Todoist user ID, exact client ID, callback port 8796, oauth_local_test=true, and an independent protected encryption-key reference. No PAT, client secret or token in the browser or config.',
+        'Close Studio, run the PlanOnly command in docs/todoist-private-project-read.md, and review the exact provider prerequisites. In the private terminal explicitly approve sign-in, account identity and up to three exact private root project pins. VANCE checks one task per admitted project, then discards all proof data.',
+      ],
+      note:'No production OAuth callback, account approval, registration or live eligibility is claimed. No spend or additional access is needed to inspect the plan. See docs/todoist-private-project-read.md.',
+    },
     'airtable':{
       title:'Connect Airtable',
       intro:'Review one exact selected table and scalar field set from your existing eligible Airtable account. No imports or writes.',
@@ -2045,7 +2063,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='outlook-contacts-read'&&raw.setup_guide==='outlook-contacts'?'outlook-contacts':raw.namespace==='airtable-read'&&raw.setup_guide==='airtable'?'airtable':raw.namespace==='microsoft-teams-read'&&raw.setup_guide==='microsoft-teams'?'microsoft-teams':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':raw.namespace==='google-chat-read'&&raw.setup_guide==='google-chat'?'google-chat':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='outlook-contacts-read'&&raw.setup_guide==='outlook-contacts'?'outlook-contacts':raw.namespace==='todoist-read'&&raw.setup_guide==='todoist'?'todoist':raw.namespace==='airtable-read'&&raw.setup_guide==='airtable'?'airtable':raw.namespace==='microsoft-teams-read'&&raw.setup_guide==='microsoft-teams'?'microsoft-teams':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':raw.namespace==='google-chat-read'&&raw.setup_guide==='google-chat'?'google-chat':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup,setup_dependency:directorySetupDependency(raw.namespace,raw.setup_dependency)});
     }
     return {visibility:'normal',entries,groups};

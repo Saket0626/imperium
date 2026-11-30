@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Natural Gmail follow-up: exact positively displayed verified single source and deterministic receipt-text digest, same normal authenticated owner/session/gen/focus/current immediate turn, literal body via colon or complete quote, separate reviewed exact payload; no ambiguous or implicit recipient, no duplicate after uncertain/write, carrier raw grammar inert. View ACK is not physical hearing.
+- First-run voice audition: independent optional user voice report after current exact browser-completed authorized preview; bounded 25s renderer/playback recovery, separate tone result, no auto gain/voice/profile changes or memory; Stop/scope/stale cancels only preview.
+- Todoist guided setup only independently registered public test-only PKCE `tdd_` client, explicit localhost testing redirect per official docs, exact data:read/expected subject/private roots, two exact confirmations, protected independent key/CAS and local revocation. No register/refresh persistence, production callback or live consent claim.
+
 - Verified Gmail reply-from-read: same current authenticated normal owner session and fresh exact verified source receipt; separate owner-authored literal reply review, source metadata and permission recheck before any dispatch, exact MIME/thread receipt and no resend after uncertain; material correction only fences eligible undispatched work. Carrier raw forms cannot grant authority.
 - Todoist: distinct `todoist-read` exact `data:read` private personal root project; bounded one-page GET only, subject/project double-check, transient literal projection and independent revocation. No personal token fallback, traversal, model authority or live account claims.
 - Offline Company writing: literal temporary personal/habitat current idle owner space, explicit copy/select only, no persistence/WS/model/queue/send; clear on scope/turn/mute/stop/hide/end; connected and separate crew excluded.
