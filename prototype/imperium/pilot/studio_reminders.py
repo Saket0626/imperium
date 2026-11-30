@@ -106,6 +106,11 @@ def commit_approved(pilot, task):
         or "local_review" not in task["args"]
     ):
         raise ProviderError("local-reminder-review-required")
+    if "gmail_reminder_source" in task["args"]:
+        from .gmail_followup_reminder import grant_ready
+
+        if not grant_ready(pilot, task["account_id"]):
+            raise ProviderError("gmail-reminder-source-unavailable")
     if "calendar_reminder_source" in task["args"]:
         from .studio_calendar_reminder import grant_ready
 

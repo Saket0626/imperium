@@ -841,6 +841,7 @@ class LocalVoiceSession:
                         from .studio_combined_day_plan import recognizes as day_plan_request
                         from .studio_calendar_reschedule import recognizes as selected_reschedule
                         from .studio_calendar_reminder import recognizes as selected_reminder
+                        from .gmail_followup_reminder import recognizes as gmail_reminder_request, answer_lane as gmail_reminder_answer, answer_candidate as gmail_reminder_time
                         from .calendar_offer_conversation import (
                             recognizes as natural_offer,
                             answer_lane,
@@ -888,6 +889,8 @@ class LocalVoiceSession:
                             or day_plan_request(text)
                             or selected_reschedule(text)
                             or selected_reminder(text)
+                            or gmail_reminder_request(text)
+                            or (self.local_review_enabled and self._carrier_live is None and gmail_reminder_time(text) and gmail_reminder_answer(db, self.account_id, self.event_id, current_normal=False))
                             or natural_offer(text)
                             or natural_offer_clarification(text)
                             or (
@@ -2469,6 +2472,7 @@ class BrowserVoiceLab:
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/company-letter-panel.js": ("company_letter_panel.js", "text/javascript; charset=utf-8"),
             "/company-quiet-panel.js": ("company_quiet_panel.js", "text/javascript; charset=utf-8"),
+            "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
             "/setup-voice-audition.js": ("setup_voice_audition.js", "text/javascript; charset=utf-8"),
             "/stock-voice-comparison.js": ("stock_voice_comparison.js", "text/javascript; charset=utf-8"),
             "/channel-wording-panel.js": ("channel_wording_panel.js", "text/javascript; charset=utf-8"),
@@ -2546,6 +2550,7 @@ class BrowserVoiceLab:
         public_learn: PublicLearnPanel | None = None
         public_article: PublicArticlePanel | None = None
         word_game = None
+        handoff_requests = set()
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
         next_transient_poll = 0.0
@@ -5183,6 +5188,26 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-offline-handoff" and studio and not session.crew_profile:
+                    request_id, scope, handoff_generation = (
+                        value.get("request"), value.get("scope"), value.get("generation")
+                    )
+                    if (
+                        type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int or scope < 0
+                        or type(handoff_generation) is not int or handoff_generation < 0
+                    ):
+                        continue
+                    from .studio_offline_handoff import execute as offline_handoff
+
+                    result = {"status": "unavailable"}
+                    with work_lock, session.lock:
+                        if request_id not in handoff_requests and len(handoff_requests) < 256:
+                            handoff_requests.add(request_id)
+                            if pending_text is None and not worker_busy and not listening and finishing_capture is None and not local_work_busy:
+                                result = offline_handoff(session, value)
+                    send({"type": "studio-offline-handoff-result", "request": request_id, "scope": scope,
+                          "generation": handoff_generation, "result": result})
                 elif kind == "studio-wording-channel-change" and studio and not session.crew_profile:
                     request_id, scope, setting_generation = (
                         value.get("request"),

@@ -112,3 +112,18 @@ The distinct terminal resume `resume-20261202-c.json` verified all eight files a
 The Stop case settled with browser media closed and interrupted receipt observed in 118.0ms from the instrumentation click boundary; the native stream did not complete and only 5268 PCM samples were handed off. This is an observed polling/settlement duration, not direct acoustic interruption measurement. Actual native first PCM 279.6–407.2ms. No work, usage, model calls, provider calls, owner audio or physical listening. Browser was muted and signal measured inside the worklet, not intelligibility. This is three synthetic turns on an injected renderer, not a completed general conversation or speaker preference. Production selection and normal Pocket renderer unchanged. $0.
 
 Reproduce with `PYTHONPATH=prototype;prototype/tests;ops` in the existing isolated activity environment; `python -B -m unittest -v test_flash_lab_speech`, then `python -B ops/test_flash_studio_native.py --output .vance/flash-studio-native-NEW` using existing exact verified native artifacts. Do not substitute unverified source or weights.
+
+
+## Exact 8 kHz phone-codec holdout comparison
+
+`ops/probe_tontaube_phone_codec.py` reuses the exact 18 synthetic holdout WAVs, checks the original known report digest and every PCM hash, applies the existing phone 24kHz→8kHz signed PCM resampling and G.711 μ-law encoding, packetizes 20ms, and uses the production continuous `Mulaw16k` decoder back to 16kHz with exact 2N samples. No waveform resynthesis, actual carrier, network jitter/loss concealment, microphone, provider or human listener. Two fixture tests pass on exact codec bytes, packet-independent alignment and invalid inputs. The first A invocation incorrectly used a new-output validator on the existing source directory and exited before a report; B started and preserved its incomplete report but lacked the optional isolated Whisper import path. C used the existing dependency folder and completed all 18. Preserve the originals.
+
+Actual C report `.vance/tontaube-phone-codec-20261202-c/report.json`, SHA256 `0d13ba4d4b014b27f452a649efe16608d2e2b8d2252243cf79d950373439a6b4`. Same raw and normalized grading as clean holdout, same exact source PCM.
+
+|Voice|Clean Vosk time / joint|Phone Vosk time / joint|Clean Whisper time / joint|Phone Whisper time / joint|
+|---|---|---|---|---|
+|Marcus|5/6 / 4/6|5/6 / 4/6|6/6 / 6/6|6/6 / 6/6|
+|George|4/6 / 3/6|1/6 / 1/6|5/6 / 4/6|5/6 / 4/6|
+|Alba|5/6 / 4/6|3/6 / 2/6|6/6 / 5/6|5/6 / 4/6|
+
+Marcus retained both clean scores in this six-phrase sample, whereas stock voices lost some Vosk or Whisper joint score. Independent recognizers still disagree on Marcus's critical reads; no subjective, human, real handset or default selection acceptance. This is a valuable codec robustness indication, not carrier performance. Reproduce `PYTHONPATH=prototype;prototype/tests;ops;.vance/zipformer-lab/deps` using existing activity Python; run `python -B -m unittest test_tontaube_phone_codec` and `python -B ops/probe_tontaube_phone_codec.py --source .vance/tontaube-holdout-20261202-a --output .vance/tontaube-phone-codec-NEW`. $0.

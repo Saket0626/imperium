@@ -1,5 +1,11 @@
 # Use VANCE now — owner pilot
 
+### Follow-ups, offline handoff and setup
+
+- After an exact verified single Gmail message is positively displayed, say “Remind me to reply to that email tomorrow.” Choose the missing clock and separately approve the displayed local reminder. No Gmail send occurs.
+- Offline Company personal/habitat **Handoff notes** saves your literal notes privately and permits exact inspect/edit/delete; same-context restart keeps them. After normal reconnect, explicitly copy a selected note into an empty home-message editor; recipient remains blank and no draft or send is approved automatically.
+- Calendly Requirements now points to guided protected owner-local Sandbox setup. Only an independently already registered eligible confidential app and real owner consent can create a real connection; the local fixture is not a live account.
+
 ### New owner-visible controls
 
 - On an eligible verified Calendar event, use **Prepare local reminder**, choose an exact time (or explicitly apply a relative offset), review and save separately. Calendar is unchanged.

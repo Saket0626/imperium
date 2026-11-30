@@ -95,7 +95,7 @@ def run(chrome, output):
                 until(lambda: js(f"!!document.querySelector({json.dumps(guide)})&&!document.querySelector({json.dumps(guide)}).disabled"))
                 click(guide)
                 until(lambda: js("!document.getElementById('studio-connection-guide').hidden"))
-                assert js("(()=>{const body=document.getElementById('studio-connection-guide-body');return body.textContent.includes('users:read')&&body.textContent.includes('event_types:read')&&body.textContent.includes('not yet admitted')&&body.textContent.includes('docs/calendly-exact-event-type-metadata.md')&&!body.querySelector('pre')})()")
+                assert js("(()=>{const body=document.getElementById('studio-connection-guide-body');return body.textContent.includes('users:read')&&body.textContent.includes('event_types:read')&&body.textContent.includes('Sandbox')&&body.textContent.includes('protected DPAPI')&&body.textContent.includes('PlanOnly')&&body.textContent.includes('docs/calendly-exact-event-type-metadata.md')&&!body.querySelector('pre')})()")
                 click('#studio-connection-guide-close')
                 mark('read-only-setup-requirements-guide-no-http')
                 selector='button[data-target-namespace="calendly-read"]'

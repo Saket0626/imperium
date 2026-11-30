@@ -838,6 +838,14 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 #studio-company-quiet-finish { width:100%; margin-top:8px; }
 #studio-company-quiet-status:empty { display:none; }
 .studio-company-quiet [hidden] { display:none; }
+.studio-offline-handoff .controls { flex-wrap:wrap; gap:6px; }
+.studio-offline-handoff button { min-height:44px; white-space:normal; max-width:100%; }
+.studio-offline-handoff input,.studio-offline-handoff textarea,.studio-offline-handoff select { width:100%; min-width:0; max-width:100%; }
+#studio-offline-handoff-body { margin-top:10px; padding:10px; background:#f6f2e9; border:1px solid #d9ceba; min-width:0; }
+#studio-offline-handoff-editor { padding-top:10px; margin-top:10px; border-top:1px solid #d9ceba; min-width:0; }
+#studio-offline-handoff-delete-panel { padding:10px; margin-top:10px; border:1px solid #b08673; font-size:12px; }
+#studio-offline-handoff-status:empty { display:none; }
+.studio-offline-handoff [hidden] { display:none; }
 
 /* Literal local references must stay within the responsive privacy panel. */
 #studio-reference-shelf{min-width:0;overflow-wrap:anywhere;}

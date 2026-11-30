@@ -1610,7 +1610,7 @@
       const card=node('section','action-result');card.id='studio-gmail-read-source';card.dataset.actionId=review.action_id;card.dataset.sourceDigest=followup.source_digest;card.dataset.receiptDigest=followup.receipt_digest;
       const heading=node('h4','','Verified message'),preview=node('p','activity-receipt',review.receipt),context=node('dl','action-payload');
       preview.id='studio-gmail-read-receipt';preview.style.whiteSpace='pre-wrap';context.append(node('dt','','Reply recipient'),node('dd','',followup.recipient),node('dt','','Original subject'),node('dd','',followup.subject));
-      card.append(heading,preview,context,node('p','note','Say or type “Reply to that email with: …” to review your exact reply before sending.'));region.append(card);
+      card.append(heading,preview,context,node('p','note','Say or type “Reply to that email with: …” to review your exact reply before sending.'));if(remindersEnabled)card.append(node('p','note','Or say “Remind me to reply to that email tomorrow at 3 PM” to review a local follow-up reminder.'));region.append(card);
     }
     region.append(exactPayload(todoCreateOperation(review.operation)&&!todoCreateArgs(review.arguments)?{}:review.arguments));
     const detail=node('p','note',`Action ID: ${review.action_id}${review.expires_at?` · Review expires ${formatDate(review.expires_at)}`:''}`);
@@ -2202,14 +2202,14 @@
       note:'Use -TenantId <organization-tenant-guid> for work/school. Only use an existing eligible account and app; do not upgrade or enable a paid resource. Metadata is temporary and independently reviewed; no email, phone, notes, recipient authorization or writes. Read docs/outlook-contacts-owner-setup.md.',
     },
     'calendly':{
-      title:'Calendly event type read-only requirements',
-      intro:'Temporary name, reported duration, active flag and solo type for an exact owned standard event configuration. Fixture verified only; no live account connected.',
+      title:'Set up Calendly locally (Sandbox only)',
+      intro:'An eligible separately registered scoped Calendly Sandbox app supports an exact documented localhost OAuth 2.1 PKCE callback. Temporary own event-type configuration metadata only. Fixture verified; no live account connected.',
       steps:[
-        'Use an existing eligible newly scoped Calendly OAuth 2.1 app with exactly users:read and event_types:read. Never a legacy default-scope grant, personal access token or write scope. The event type scope is broader than one configuration; VANCE restricts each request independently.',
-        'Pin the verified user and organization IDs, app client ID, account_context=scoped-oauth and an independent protected key in ignored owner configuration. The app secret and finite access token belong only in an independently encrypted grant, never config or chat.',
-        'Trusted owner admission must establish exact own solo standard event type IDs. No scheduling links, locations, private availability, invitees, descriptions, team events, refresh or writes. Live onboarding is not yet admitted.',
+        'Use an existing eligible Sandbox app with exactly users:read and event_types:read, S256 PKCE and a registered exact localhost callback (for example http://localhost:8797/vance-calendly). No legacy default scope or PAT; production requires HTTPS.',
+        'Pin the verified user/organization IDs, registered client ID, account_context=scoped-oauth, oauth_environment=sandbox, oauth_local_test=true, exact callback port and URI, independent protected key and protected DPAPI client-secret references in ignored owner configuration. Never paste tokens or app secrets into Studio or chat.',
+        'Close Studio, inspect the no-network PlanOnly command in docs/calendly-exact-event-type-metadata.md, then explicitly approve sign-in, exact account, and up to three already-known own standard solo event type IDs in the private setup terminal. VANCE checks the current token and account, reads each exact configuration once for proof, then discards metadata.',
       ],
-      note:'Actual account/app eligibility and explicit consent remain required. No registration, billing, upgrade or live sign-in. See docs/calendly-exact-event-type-metadata.md.',
+      note:'Actual app, owner eligibility and consent remain requirements. No registration, billing, upgrade or live sign-in performed. Local removal does not establish provider revocation. See docs/calendly-exact-event-type-metadata.md.',
     },
     'jira':{
       title:'Jira Cloud issue read-only requirements',

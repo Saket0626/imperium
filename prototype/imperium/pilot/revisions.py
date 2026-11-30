@@ -252,7 +252,8 @@ def _protected_mail_target(db, account_id, target):
         "SELECT CASE WHEN json_type(args,'$.gmail_reply_source') IS NOT NULL THEN 'gmail-reply' "
         "WHEN json_type(args,'$.calendar_offer') IS NOT NULL THEN 'calendar-offer' "
         "WHEN json_type(args,'$.calendar_reschedule_source') IS NOT NULL THEN 'calendar-reschedule' "
-        "WHEN json_type(args,'$.calendar_reminder_source') IS NOT NULL THEN 'calendar-reminder' END "
+        "WHEN json_type(args,'$.calendar_reminder_source') IS NOT NULL THEN 'calendar-reminder' "
+        "WHEN json_type(args,'$.gmail_reminder_source') IS NOT NULL THEN 'gmail-reminder' END "
         "FROM tasks WHERE id=? AND account_id=? AND kind='action'",
         (target, account_id),
     ).fetchone()
@@ -984,6 +985,10 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
         return None
     state = revision["state"]
     reason = revision.get("error") or ""
+    if reason.startswith("gmail-reminder-"):
+        if reason.endswith("-cancelled-for-review"):
+            return "I cancelled the pending local Gmail reminder before it was scheduled. Read the message again and tell me the new day and time."
+        return "Check the saved local reminder or read the Gmail message again for a separate exact review. This correction did not change any existing reminder."
     if reason.startswith("calendar-reminder-"):
         if reason.endswith("-cancelled-for-review"):
             return "I cancelled that pending local reminder before it was scheduled. Read Calendar again and select the event to review a new reminder."
@@ -1496,7 +1501,7 @@ def validate_replacement(revision, name, arguments):
     original = revision["original"]
     if any(
         key in original["args"]
-        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source")
+        for key in ("calendar_offer", "gmail_reply_source", "calendar_reschedule_source", "calendar_reminder_source", "gmail_reminder_source")
     ):
         return False  # Fresh exact receipt proof and review only, never a generic replacement.
     operation = original["args"]["name"]

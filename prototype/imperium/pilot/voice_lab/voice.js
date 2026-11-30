@@ -30,7 +30,7 @@ let tasksCreateDraftRetiredRequest=null;
 let tasksDraftFollowupHiddenRequest=null;
 let studioActionReview=null;
 let studioWordGameAvailable=false,companyGamePanel=null,wordGameStopPending=null;
-let companyLetterPanel=null,companyQuietPanel=null;
+let companyLetterPanel=null,companyQuietPanel=null,offlineHandoffPanel=null;
 let studioBriefingAvailable=false;
 let captureId=null, extraSilence=0, explicitPatience=false, savedPatience=null;
 let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTranscript=null,submittedRequest=null;
@@ -46,7 +46,7 @@ let replyDisplay=false;
 let pronunciationProtocol=false;
 let workProgressTarget=null,workUtterance=null,workMedia=null,workSpeechSupported=false,workResultsSupported=false,workMediaSupported=false,watchTalkAt=-Infinity;
 let homeScope=null,homeRequest=null,homeDraft=null,homeOffset=0;
-let companyScope=0,availability=null;
+let companyScope=0,availability=null,companyContext=null,companyLink=null;
 let crewContact=null;
 const crewHeartbeatProtocol='vance-crew-heartbeat-v1',crewContactTimeoutMs=4000;
 const sampleClocks=new WeakMap();
@@ -592,10 +592,12 @@ function renderAvailability(){
 }
 function receiveAvailability(value){
   if(!value||!Number.isSafeInteger(value.scope)||value.scope<companyScope||value.scope<(availability?.scope??0))return;
-  availability=value;renderAvailability();
+  availability=value;renderAvailability();if(value.scope===companyScope&&['online','offline','unknown'].includes(value.link)){companyLink=value.link;offlineHandoffPanel?.sync();}
 }
 function companyPreference(value){
   studioCompanyActive=typeof value?.active==='boolean'?value.active:null;
+  companyContext=value?.active===true&&typeof value.context==='string'?value.context:null;
+  companyLink=['online','offline','unknown'].includes(value?.link)?value.link:null;
   companyMuted=browserMute||priorityPending!==null||value?.muted===true;
   const oldScope=companyScope;
   if(Number.isSafeInteger(value?.scope))companyScope=Math.max(companyScope,value.scope);
@@ -2022,6 +2024,13 @@ function wordGameBinding(){
      !Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};
 }
+function offlineHandoffBinding(){
+  if(!studioOwnerWorkspace||studioCompanyActive!==true||!['personal','habitat'].includes(companyContext)||crewPriorityControl||voiceReviewRequired||
+     !connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||wordGameStopPending!==null||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||
+     transcriptReview!==null||replyIsPlaying()||workAudioActive()||speechSynthesis.speaking||stockPreview||document.hidden||el('studio-room').hidden||
+     !Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
+  return {scope:companyScope,generation,context:companyContext,offline:studioOwnerOffline,online:!studioOwnerOffline&&companyLink==='online'};
+}
 function confirmWordGameStop(value){
   if(wordGameStopPending!==null&&Number.isSafeInteger(value)&&value>wordGameStopPending){
     wordGameStopPending=null;companyGamePanel?.sync();
@@ -2061,10 +2070,17 @@ if(window.VanceCompanyWordGamePanel&&el('studio-word-game-panel')){
       binding:()=>studioOwnerWorkspace?wordGameBinding():null,
       otherActivity:()=>el('studio-company-letter-editor')?.hidden===false||el('studio-word-game-close')?.disabled===false,
     }):null;
+  offlineHandoffPanel=window.VanceOfflineHandoffPanel&&el('studio-offline-handoff-panel')?
+    window.VanceOfflineHandoffPanel.mount(el('studio-offline-handoff-panel'),{
+      binding:offlineHandoffBinding,
+      request:value=>{const b=offlineHandoffBinding();if(!b||value.scope!==b.scope||value.generation!==b.generation||!studioReviewHex(value.request,24)||value.type!=='studio-offline-handoff')return false;send(value);return true;},
+      copyToEditor:(note,b)=>{const now=offlineHandoffBinding();if(!now||JSON.stringify(now)!==JSON.stringify(b)||!now.online||homeScope!==now.scope||el('home-drafts').hidden||homeRequest||homeDraft||['home-to','home-subject','home-body'].some(id=>el(id).value!==''))return false;
+        el('home-drafts').open=true;el('home-subject').value=note.subject;el('home-body').value=note.body;el('home-status').textContent='Unsaved local text · Add one recipient; review before any save or send.';el('home-to').focus();return el('home-subject').value===note.subject&&el('home-body').value===note.body&&el('home-to').value==='';},
+    }):null;
   companyGamePanel=Object.freeze({
-    sync(){game.sync();companyLetterPanel?.sync();companyQuietPanel?.sync();},
-    retire(){game.retire();companyLetterPanel?.retire();companyQuietPanel?.retire();},
-    end(){game.end();companyLetterPanel?.end();companyQuietPanel?.end();},
+    sync(){game.sync();companyLetterPanel?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();},
+    retire(){game.retire();companyLetterPanel?.retire();companyQuietPanel?.retire();offlineHandoffPanel?.retire();},
+    end(){game.end();companyLetterPanel?.end();companyQuietPanel?.end();offlineHandoffPanel?.end();},
     receive(value){game.receive(value);},
   });
   const gameObserver=new MutationObserver(()=>companyGamePanel?.sync());
@@ -2132,7 +2148,7 @@ ws.onmessage=({data})=>{
   if(['studio-word-game-reply','studio-word-game-result','studio-word-game-retired'].includes(value.type)){companyGamePanel?.receive(value);return;}
   if(value.type==='studio-state'&&connected){
     const scope=value.studio?.scope;
-    if(!Number.isSafeInteger(scope)||scope>=companyScope){studioOwnerWorkspace=scope===companyScope&&value.studio?.account_kind==='owner'&&value.studio.enabled===true;stockComparison?.sync();companyQuietPanel?.sync();if(studioOwnerWorkspace)channelWordingPanel?.accept(value.studio.wording_channels);else channelWordingPanel?.clear();}
+    if(!Number.isSafeInteger(scope)||scope>=companyScope){studioOwnerWorkspace=scope===companyScope&&value.studio?.account_kind==='owner'&&value.studio.enabled===true;stockComparison?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();if(studioOwnerWorkspace)channelWordingPanel?.accept(value.studio.wording_channels);else channelWordingPanel?.clear();}
   }
   if(value.type==='studio-state'){if(connected){if(Number.isSafeInteger(value.studio?.scope)&&value.studio.scope>companyScope){studioListenPanel?.clear();clearPendingReply();retireTasksCreateDraftRequest();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();studioCalendarEntryAvailable=false;studioCalendarZone=null;}if(value.studio?.scope===companyScope){if(studioReminderSeriesAvailable&&typeof value.studio.time_zone==='string'){if(studioReminderSeriesZone!==value.studio.time_zone)window.VanceStudio?.clearReminderSeries?.();studioReminderSeriesZone=value.studio.time_zone;}if(typeof value.studio.todo_create_available==='boolean'){studioTodoCreateAvailable=value.studio.todo_create_available;if(!studioTodoCreateAvailable)window.VanceStudio?.clearTodoCreateEntry?.();}studioLeadQueueAvailable=value.studio.lead_queue_available===true;studioBriefingAvailable=value.studio.briefing_controls_available===true;if(typeof value.studio.tasks_create_available==='boolean'){studioTasksCreateAvailable=value.studio.tasks_create_available;if(!studioTasksCreateAvailable)retireTasksCreateDraftRequest();}const zone=value.studio.calendar_entry_available===true&&typeof value.studio.time_zone==='string'?value.studio.time_zone:null;if(studioCalendarZone!==zone||zone===null){window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}studioCalendarZone=zone;studioCalendarEntryAvailable=zone!==null;}studioMessage(value);}return;}
   if(value.type==='transcript-shadow'){readTranscriptShadow(value);return;}
@@ -2399,6 +2415,7 @@ ws.onmessage=({data})=>{
   if(value.type==='stock-voice-selected'){voicePreference(value.voice);stockVoiceSnapshot(value.stock_voice);studioRefresh();return;}
   if(value.type==='stock-voice-error'){stockSelectionPending=false;stockControls();el('stock-voice-status').textContent=typeof value.message==='string'?value.message:'Voice unavailable.';return;}
   if(value.type==='studio-wording-channel-result'){channelWordingPanel?.receive(value);return;}
+  if(value.type==='studio-offline-handoff-result'){offlineHandoffPanel?.receive(value);return;}
   if(value.type==='voice-selection-error'){if(confirmedVoice&&voices.some(v=>v.voiceURI===confirmedVoice))el('voice').value=confirmedVoice;status(value.message);return;}
   if(value.type==='interrupted'){if(!Number.isSafeInteger(value.generation)||value.generation<generation)return;companyGamePanel?.retire();retireReplyCopy();window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearCombinedDayPlan?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearOpenLibraryPublicIsbn?.();window.VanceStudio?.clearLearnPublicDocs?.();window.VanceStudio?.clearWikipediaPublicArticle?.();window.VanceStudio?.clearPublicResearchIntent?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearTasksDateCorrection?.();window.VanceStudio?.clearTasksCompletion?.();window.VanceStudio?.clearCalendarOffer?.();window.VanceStudio?.clearGmailReply?.();dismissTranscriptShadow(false);if(studioReviewCurrent()&&Number.isSafeInteger(value.generation)&&value.generation>=generation)studioActionReview.generation=value.generation;generation=value.generation;acceptStudioListening(value);confirmWordGameStop(generation);if(pendingReplyPresentation&&pendingReplyPresentation.generation!==null&&Number.isSafeInteger(generation)&&generation>pendingReplyPresentation.generation)clearPendingReply();heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
   if(value.type==='status-withdrawn'){

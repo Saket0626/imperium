@@ -1090,6 +1090,10 @@ class Pilot:
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        from .gmail_followup_reminder import recognizes as gmail_reminder_request
+
+        if gmail_reminder_request(text):
+            return self._reply(task, "Open the exact verified Gmail message in normal connected Studio. No reminder was scheduled.")
         from .studio_calendar_reminder import recognizes as selected_reminder
 
         if selected_reminder(text):
@@ -1828,6 +1832,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if "gmail_reminder_source" in args:
+            from .gmail_followup_reminder import grant_ready as reminder_grant_ready
+
+            if not reminder_grant_ready(self, task["account_id"]):
+                return False
         if "calendar_reminder_source" in args:
             from .studio_calendar_reminder import grant_ready as reminder_grant_ready
 

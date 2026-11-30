@@ -182,8 +182,8 @@ def acknowledge_display(session, *, action_id, digest, source_digest, receipt_di
         return False
 
 
-def source_for_turn(db, owner, event_id, now, *, require_fresh=True):
-    """Resolve only a positively displayed exact read immediately before this turn."""
+def context_for_turn(db, owner, event_id, now, *, require_fresh=True):
+    """Resolve only the positively displayed exact read immediately before this turn."""
     from .calendar_offer_conversation import _row
     from .studio_gmail_reply import _source, _ERRORS
 
@@ -191,7 +191,6 @@ def source_for_turn(db, owner, event_id, now, *, require_fresh=True):
         row = _row(db, owner, event_id)
         if row is None or row["prior_message_id"] is None:
             raise ValueError()
-        body = literal_body(row["content"])
         boundary = min(row["id"] - 1, row["prior_message_id"])
         prior_ref = db.execute(
             "SELECT event_id,id FROM messages WHERE account_id=? AND role='user' AND id<=? ORDER BY id DESC LIMIT 1",
@@ -244,7 +243,6 @@ def source_for_turn(db, owner, event_id, now, *, require_fresh=True):
             raise ValueError()
         return (
             source,
-            body,
             {
                 "event_id": prev_id,
                 "acknowledged_at": receipt[0]["created"],
@@ -252,5 +250,21 @@ def source_for_turn(db, owner, event_id, now, *, require_fresh=True):
                 "receipt_digest": receipt_digest,
             },
         )
+    except _ERRORS:
+        raise ProviderError("gmail-reply-source-display-unavailable") from None
+
+
+def source_for_turn(db, owner, event_id, now, *, require_fresh=True):
+    """The existing natural reply route additionally requires the exact owner body."""
+    from .calendar_offer_conversation import _row
+    from .studio_gmail_reply import _ERRORS
+
+    try:
+        row = _row(db, owner, event_id)
+        if row is None:
+            raise ValueError()
+        body = literal_body(row["content"])
+        source, presentation = context_for_turn(db, owner, event_id, now, require_fresh=require_fresh)
+        return source, body, presentation
     except _ERRORS:
         raise ProviderError("gmail-reply-source-display-unavailable") from None

@@ -1,5 +1,13 @@
 # Pilot acceptance evidence
 
+### Guided Calendly, exact contextual Gmail reminder, private offline handoff
+
+Integrated source 219/219 in 247.755s. Updated standalone Showcase 03 (123 actual screenshot panels, 4 WAVs, 33 scoped surfaces): all six actual Chrome stages passed including 320/390px, direct WAV fallback and strict close; report SHA256 `2208a5a5c43f5f25bc715ca4613fc24499526d9989f9bdbd91cec1c7bcf244a0`. $0.
+
+Actual matched synthetic phone codec: six identical phrases per voice, true 8kHz μ-law round-trip/16kHz decode; Marcus retained Vosk joint 4/6 and Whisper 6/6, stock George Vosk 3→1 and Whisper 4→4; Alba Vosk 4→2 and Whisper 5→4. Report SHA256 `0d13ba4d4b014b27f452a649efe16608d2e2b8d2252243cf79d950373439a6b4`. Not carrier/hearing proof, no default voice promotion.
+
+Guided Calendly protected confidential Sandbox localhost OAuth with PKCE/state plus two exact reviews, encrypted CAS and independent local revoke (8 setup +5 DPAPI tests and two actual browser flows). Natural Gmail contextual reminder 15 focused/50 related tests and actual approved local schedule with no further Gmail read, model or send; focused missing-clock question and exact source/proof. Offline Company private literal handoff notes 5 focused/79 related and seven actual browser stages, restart/local delete/priority/private/crew controls and explicit transfer only into blank unsaved normal home editor with no recipient; no dispatch on reconnect. All fixture-only, $0. Negative actual Qwen Company candidate 7/9→5/9, unchanged guard withheld exclusive/unsubstantiated claims and candidate rejected.
+
 ### Experimental native audio streaming
 
 Actual injected Flash renderer in authenticated disposable Studio: exact deterministic Chicago/UTC turns played, date interrupted, native stop and next recovery, 484–750ms submit→digital signal, 118ms Stop→observed settlement, conservative interrupted receipt, no full ACK. Four fixture adapter tests; actual browser report `.vance/flash-studio-native-20261202-b/report.json` SHA256 `e7c70d7341c65c56c7d66916bce35980fd7c90af09971a23091fcd3b3d736770`, strict closure and source pins, no model/provider/work or physical hearing. Experimental only; production voice unchanged. [Details](tontaube-flash-native-lab.md). $0.

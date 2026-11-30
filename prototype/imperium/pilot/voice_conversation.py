@@ -363,6 +363,14 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or closing:
             timings["suppress_work_progress"] = True
+    from .gmail_followup_reminder import recognizes as gmail_reminder_request, respond as respond_gmail_reminder, answer_candidate as gmail_reminder_time
+
+    if gmail_reminder_request(text) or (local_review and local_session is not None and gmail_reminder_time(text)):
+        if not local_review or local_session is None:
+            return "Open the exact verified Gmail message in normal connected Studio. No reminder was scheduled.", None
+        gmail_reminder = respond_gmail_reminder(local_session, account, text, event_id, current, timings=timings)
+        if gmail_reminder is not None:
+            return gmail_reminder
     from .studio_calendar_reminder import recognizes as selected_reminder, respond_exact as respond_selected_reminder
 
     if selected_reminder(text):

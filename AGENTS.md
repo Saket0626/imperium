@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Calendly Sandbox setup takes independently registered confidential app/exact localhost callback and DPAPI secret, PKCE/state and two exact account/target reviews; protected CAS/local revoke, no real consent, provider-side revoke, app registration or secret persistence outside the approved encrypted store.
+- Gmail contextual reminder: exact current positively presented single verified source in same normal owner thread, focused one-hop timing clarification only with positive question proof, separate durable local review, recompute source/grant at approval and dispatch. No Gmail send or provider read after source.
+- Offline handoff: literal explicitly saved personal/habitat notes scoped to exact authenticated local context, no model/recipient/executor. Explicit transfer after normal online rejoin only to blank unsaved home editor with blank recipient. No reconnect replay, no crew, exact deletion/privacy erasure.
+
 - Calendly exact current active owner/org/app/client introspection and independently pinned solo event type, transient metadata only; no invitees/calendar links/scheduling or live claim.
 - Calendar reminder handoff: current exact complete eligible verified personal event snapshot, explicit separate local review and clock selection, no implicit provider write or stale/changed source authority.
 - Quiet Company: idle authenticated personal/habitat only, visual session timer/self-paced and explicit finish/stop; no audio, model, external effect, persistence or clinical/crew authority.

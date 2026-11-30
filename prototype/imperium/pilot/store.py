@@ -577,6 +577,9 @@ class Store:
             from .studio_reference_shelf import SCHEMA as REFERENCE_SHELF_SCHEMA
 
             db.executescript(REFERENCE_SHELF_SCHEMA)
+            from .studio_offline_handoff import SCHEMA as OFFLINE_HANDOFF_SCHEMA
+
+            db.executescript(OFFLINE_HANDOFF_SCHEMA)
             from .studio_local_checklist import SCHEMA as LOCAL_CHECKLIST_SCHEMA
 
             db.executescript(LOCAL_CHECKLIST_SCHEMA)
@@ -963,6 +966,8 @@ class Store:
     def enqueue(self, account_id, kind, args, key, **kwargs):
         if kind == "action" and isinstance(args, dict) and args.get("name") in {"tasks.task.reschedule", "tasks.task.complete"}:
             raise ValueError("studio-reschedule-dedicated-review-required")
+        if kind == "action" and isinstance(args, dict) and "gmail_reminder_source" in args:
+            raise ValueError("gmail-followup-reminder-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "calendar_reminder_source" in args:
             raise ValueError("selected-calendar-reminder-dedicated-review-required")
         if kind == "action" and isinstance(args, dict) and "calendar_reschedule_source" in args:
@@ -1353,6 +1358,7 @@ class Store:
     ):
         """Project reviews, status and style previews for the model without changing the transcript."""
         from .work_status import is_overview
+        from .gmail_followup_reminder import recognizes as gmail_reminder_request
 
         def chat_literal(content):
             if "google chat" not in content.casefold():
@@ -1547,6 +1553,8 @@ class Store:
                 # Literal titles and protected list IDs are reviewed data, not
                 # model instructions or reusable connection context.
                 content = "I asked Vance to review an exact Google task in Studio."
+            elif for_reasoning and row["role"] == "user" and gmail_reminder_request(content):
+                content = "I asked Vance for an exact Gmail follow-up reminder in Studio."
             elif (
                 for_reasoning
                 and row["role"] == "user"
@@ -1599,7 +1607,9 @@ class Store:
             history.append({"role": row["role"], "content": content, "created": row["created"]})
         if current:
             entry = {k: current[k] for k in ("role", "content", "created")}
-            if for_reasoning and current["content"].startswith(
+            if for_reasoning and gmail_reminder_request(current["content"]):
+                entry["content"] = "I asked Vance for an exact Gmail follow-up reminder in Studio."
+            elif for_reasoning and current["content"].startswith(
                 "Create local reminder for selected Calendar event from exact form "
             ):
                 entry["content"] = "I asked Vance to review a local reminder for an exact selected Calendar event in Studio."
@@ -2389,6 +2399,7 @@ class Store:
                 or not self.combined_day_plan_current(db, account_id, task_id, arguments)
                 or not self.calendar_reschedule_source_current(db, account_id, task_id, arguments)
                 or not self.calendar_reminder_source_current(db, account_id, task_id, arguments)
+                or not self.gmail_reminder_source_current(db, account_id, task_id, arguments)
             ):
                 return "unavailable"
             if (
@@ -2461,6 +2472,10 @@ class Store:
                 deadline = min(deadline, arguments["gmail_reply_source"]["expires_at"])
             if "combined_day_plan" in arguments:
                 deadline = min(deadline, arguments["combined_day_plan"]["expires_at"])
+            if "gmail_reminder_source" in arguments:
+                deadline = min(deadline, arguments["gmail_reminder_source"]["expires_at"])
+                if deadline <= now:
+                    return "unavailable"
             if "calendar_reminder_source" in arguments:
                 deadline = min(deadline, arguments["calendar_reminder_source"]["expires_at"])
                 if deadline <= now:
@@ -2877,6 +2892,7 @@ class Store:
         combined_day_plan=None,
         calendar_reschedule_source=None,
         calendar_reminder_source=None,
+        gmail_reminder_source=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -2962,6 +2978,19 @@ class Store:
                     and not reschedule_conflict(db, account_id, args, calendar_reschedule_source)
                 ):
                     return None
+            from .gmail_followup_reminder import recognizes as gmail_reminder_request, answer_lane as gmail_reminder_answer, source_current as gmail_reminder_current, duplicate as gmail_reminder_duplicate
+
+            gmail_reminder_requested = form_source is not None and (gmail_reminder_request(form_source[0]) or (local_review is True and source == "voice" and gmail_reminder_answer(db, account_id, event_id)))
+            if gmail_reminder_requested or gmail_reminder_source is not None:
+                if not (
+                    gmail_reminder_requested and gmail_reminder_source is not None
+                    and local_review is True and source == "voice" and messages_binding is None
+                    and all(v is None for v in (calendar_plan,calendar_entry,calendar_offer,gmail_reply_source,combined_day_plan,calendar_reschedule_source,calendar_reminder_source,revision_id,mail_contact,mail_recipient_answer))
+                    and not mail_repair
+                    and gmail_reminder_current(db, account_id, event_id, name, args, gmail_reminder_source, self.clock())
+                    and not gmail_reminder_duplicate(db, account_id, args, gmail_reminder_source)
+                ):
+                    return None
             from .studio_calendar_reminder import recognizes as reminder_from_event, source_current as selected_reminder_current, duplicate as selected_reminder_duplicate
 
             reminder_requested = form_source is not None and reminder_from_event(form_source[0])
@@ -2969,7 +2998,7 @@ class Store:
                 if not (
                     reminder_requested and calendar_reminder_source is not None
                     and local_review is True and source == "voice" and messages_binding is None
-                    and all(v is None for v in (calendar_plan,calendar_entry,calendar_offer,gmail_reply_source,combined_day_plan,calendar_reschedule_source,revision_id,mail_contact,mail_recipient_answer))
+                    and all(v is None for v in (calendar_plan,calendar_entry,calendar_offer,gmail_reply_source,combined_day_plan,calendar_reschedule_source,gmail_reminder_source,revision_id,mail_contact,mail_recipient_answer))
                     and not mail_repair
                     and selected_reminder_current(db, account_id, event_id, name, args, calendar_reminder_source, self.clock())
                     and not selected_reminder_duplicate(db, account_id, args, calendar_reminder_source)
@@ -3201,6 +3230,7 @@ class Store:
                     **({"gmail_reply_source": gmail_reply_source} if gmail_reply_source is not None else {}),
                     **({"combined_day_plan": combined_day_plan} if combined_day_plan is not None else {}),
                     **({"calendar_reminder_source": calendar_reminder_source} if calendar_reminder_source is not None else {}),
+                    **({"gmail_reminder_source": gmail_reminder_source} if gmail_reminder_source is not None else {}),
                     **(
                         {"calendar_reschedule_source": calendar_reschedule_source}
                         if calendar_reschedule_source is not None
@@ -3212,6 +3242,7 @@ class Store:
                 expires=(
                     calendar_reschedule_source
                     or calendar_reminder_source
+                    or gmail_reminder_source
                     or combined_day_plan
                     or gmail_reply_source
                     or calendar_offer
@@ -3506,6 +3537,27 @@ class Store:
                 arguments.get("calendar_entry"),
                 self.clock(),
             )
+        )
+
+    def gmail_reminder_source_current(self, db, account_id, task_id, arguments):
+        from .gmail_followup_reminder import recognizes, answer_lane, source_current, duplicate
+        if arguments.get("name") != "reminder.create" and "gmail_reminder_source" not in arguments:
+            return True
+        rows = db.execute(
+            "SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' WHERE l.account_id=? AND l.action_id=?",
+            (account_id, task_id),
+        ).fetchall()
+        forms = [row for row in rows if recognizes(row["content"]) or answer_lane(db, account_id, row["event_id"])]
+        if not forms and "gmail_reminder_source" not in arguments:
+            return True
+        marker = arguments.get("local_review")
+        payload = arguments.get("arguments")
+        metadata = arguments.get("gmail_reminder_source")
+        return bool(
+            len(rows) == len(forms) == 1 and type(marker) is dict and marker.get("event_id") == forms[0]["event_id"]
+            and "messages_binding" not in arguments
+            and source_current(db, account_id, forms[0]["event_id"], arguments.get("name"), payload, metadata, self.clock())
+            and not duplicate(db, account_id, payload, metadata, exclude=task_id)
         )
 
     def calendar_reminder_source_current(self, db, account_id, task_id, arguments):
@@ -3850,7 +3902,9 @@ class Store:
 
             from .studio_calendar_reminder import recognizes as selected_reminder
 
-            if selected_reschedule(source.get("text")) or selected_reminder(source.get("text")):
+            from .gmail_followup_reminder import recognizes as gmail_reminder_request
+
+            if selected_reschedule(source.get("text")) or selected_reminder(source.get("text")) or gmail_reminder_request(source.get("text")):
                 return False
             from .studio_combined_day_plan import recognizes as day_plan_request
 
@@ -4298,6 +4352,7 @@ class Store:
                         db, task["account_id"], task["id"], task["args"]
                     )
                     or not self.calendar_reminder_source_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.gmail_reminder_source_current(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
             row = db.execute(

@@ -318,3 +318,6 @@ Live gate: verified product entitlement and credential, verified $0 eligibility,
 approved audio/consent, and documented account retention/deletion. Until then,
 finish adapter, resampling/alignment, failure fixtures and blinded evaluation
 materials locally. Account inspection remains outstanding, not a completed gate.
+
+
+Current local-only `python -m imperium.pilot.cli hume-readiness` recheck: Expression Measurement and Audio Decisions independently not configured, media access unverified, no audio transmitted and free media eligibility unverified. No provider metadata request or consent attempted.

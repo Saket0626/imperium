@@ -350,6 +350,7 @@ def erase_company(
         )
         db.execute("DELETE FROM company_facts WHERE account_id=? AND context=?", (account_id, context))
         db.execute("DELETE FROM home_drafts WHERE account_id=? AND context=?", (account_id, context))
+        db.execute("DELETE FROM studio_offline_handoff WHERE account_id=? AND context=?", (account_id, context))
         if _table(db, "company_controls"):
             db.execute("DELETE FROM company_controls WHERE account_id=? AND context=?", (account_id, context))
         db.execute(
