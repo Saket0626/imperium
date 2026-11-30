@@ -387,7 +387,7 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.http.calls, [])
         review, review_text = self.requests[-1]
         action = self.store.task(review)["sms_review_action"]
-        self.assertIn(json.dumps(pay["body"]), review_text)
+        self.assertIn("> " + pay["body"], review_text.splitlines())
         saved = self.store.task(action)
         self.assertEqual(saved["state"], "proposed")
         self.assertEqual(saved["args"]["arguments"], pay)
@@ -1251,7 +1251,10 @@ class RbmTests(unittest.TestCase):
         self.assertFalse(self.sms_attempts)
 
     def test_old_proposal_cannot_bind_approval_to_changed_mail_after_delivery(self):
-        action = self.delivered_mail_review()
+        # This migration fixture predates both action digests and the native
+        # review version. New native reviews have separate fail-closed tests.
+        with patch("imperium.pilot.store._native_review_format", return_value={}):
+            action = self.delivered_mail_review()
         review, text = self.requests[-1]
         self.assertIn(fixtures.PAYLOAD["to"], text)
         saved = self.store.task(action)
@@ -1276,7 +1279,10 @@ class RbmTests(unittest.TestCase):
         self.assertFalse(self.sms_attempts)
 
     def test_old_proposal_recovers_exact_json_review_after_wording_change(self):
-        with patch("imperium.pilot.receipts.review_details", return_value=None):
+        with (
+            patch("imperium.pilot.store._native_review_format", return_value={}),
+            patch("imperium.pilot.receipts.review_details", return_value=None),
+        ):
             action = self.delivered_mail_review()
         review, text = self.requests[-1]
         self.assertIn('"to":"' + fixtures.PAYLOAD["to"] + '"', text)
