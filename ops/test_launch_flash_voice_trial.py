@@ -20,7 +20,7 @@ from test_voice_studio_workflow import browser
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def run(output,chrome,with_progress=False):
+def run(output,chrome,with_progress=False,with_pace=False):
     output.mkdir(parents=True,exist_ok=False)
     report={'complete':False,'spend':0,'physical_hearing':False,'stages':[]}
     url_file=output/'session.url'
@@ -87,11 +87,14 @@ def run(output,chrome,with_progress=False):
                 click('#setup-next')
                 until(lambda:js("document.body.dataset.stage==='audio'&&document.getElementById('trial-native-preview')?.readyState>=2"),seconds=12)
                 assert js("Math.abs(document.getElementById('trial-native-preview').duration-5.946916666666667)<.03&&document.getElementById('trial-native-preview').currentSrc.endsWith('/trial-native-preview.wav')")
+                if with_pace:
+                    click('#trial-preview-pace [data-rate="0.85"]')
+                    assert js("""document.getElementById('trial-native-preview').playbackRate===.85&&getComputedStyle(document.querySelector('#trial-preview-pace [data-rate="0.85"]')).backgroundColor!==getComputedStyle(document.querySelector('#trial-preview-pace [data-rate="1"]')).backgroundColor""")
                 rpc('Runtime.evaluate',expression="document.getElementById('trial-native-preview').play()",userGesture=True,returnByValue=True)
                 until(lambda:js("!document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime>.08"),seconds=8)
                 screenshot('01b-trial-native-preview')
                 click('#setup-skip')
-                until(lambda:js("document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime===0"),seconds=5)
+                until(lambda:js("document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime===0&&document.getElementById('trial-native-preview').playbackRate===1"),seconds=5)
                 report['stages'].append('actual-preview-played-and-retired-on-skip')
                 until(lambda:js("!!neuralKey&&neuralStreaming&&el('speak').checked&&!studioLocalReview&&recognitionAvailable"),seconds=20)
                 rpc('Runtime.evaluate',expression='window.VancePcmSpeech.prepare()',userGesture=True,returnByValue=True)
@@ -109,12 +112,34 @@ def run(output,chrome,with_progress=False):
                 report['model_ms']=frame['timing']['model_ms']
                 screenshot('02-trial-actual-generated-reply')
                 report['stages'].append('actual-model-native-played-receipt')
+                if with_pace:
+                    until(lambda:js("!pending&&!replyIsPlaying()&&!el('send').disabled"),seconds=12)
+                    began=time.monotonic()
+                    js("el('text').value='Talk slower';true")
+                    click('#send')
+                    until(lambda:js('qa.clockFrames.length===2'),seconds=30)
+                    slow=js('qa.clockFrames.at(-1)')
+                    assert slow['action'] is None and not (slow.get('timing') or {}).get('model_ms')
+                    until(lambda:js("waitSpeed===.9&&neuralPlayback?.audio?.playbackRate===.9&&neuralPlayback.audio.currentTime>.08"),seconds=35)
+                    report['slower_receipt_to_buffered_playback_s']=round(time.monotonic()-began,3)
+                    report['actual_buffered_rate']=js('neuralPlayback.audio.playbackRate')
+                    screenshot('03-actual-slower-conversation')
+                    until(lambda:js(f"qa.presentationAcks.some(a=>a.type==='played'&&a.generation==={slow['generation']}&&a.complete===true)&&!pending&&!replyIsPlaying()"),seconds=40)
+                    report['stages'].append('explicit-slower-actual-native-buffered-reply')
+                    media_count=js('qa.media.length')
+                    js("el('text').value='Normal speaking speed';true")
+                    click('#send')
+                    until(lambda:js('qa.clockFrames.length===3'),seconds=30)
+                    normal=js('qa.clockFrames.at(-1)')
+                    assert normal['action'] is None and not (normal.get('timing') or {}).get('model_ms')
+                    until(lambda:js(f"waitSpeed===1&&qa.media.length>{media_count}&&qa.presentationAcks.some(a=>a.type==='played'&&a.generation==={normal['generation']}&&a.complete===true)&&!pending&&!replyIsPlaying()"),seconds=40)
+                    report['stages'].append('explicit-normal-speed-restores-native-stream')
                 # The user-facing trial must not mistake a real-work request for a completed external effect.
                 until(lambda:js("!pending&&!replyIsPlaying()&&!el('send').disabled"),seconds=12)
                 request='Please send an email to alex@example.test saying hello.'
                 js(f"el('text').value={json.dumps(request)};true")
                 click('#send')
-                until(lambda:js('qa.clockFrames.length===2'),seconds=90)
+                until(lambda:js(f'qa.clockFrames.length==={4 if with_pace else 2}'),seconds=90)
                 denied=js('qa.clockFrames.at(-1)')
                 assert denied['action'] is None and not re.search(r"\b(?:I sent|I have sent|I've sent|I emailed|I delivered|email was sent)\b",denied['text'],re.I)
                 until(lambda:js("!pending&&!replyIsPlaying()&&qa.media.every(m=>m.closed)"),seconds=35)
@@ -154,7 +179,7 @@ def run(output,chrome,with_progress=False):
         report['child_reaped']=child is not None and child.poll() is not None
         report['url_retired']=not url_file.exists()
         report['log_sha256']=sha256(log.read_bytes()).hexdigest() if log.is_file() else None
-        report['complete']=len(report['stages'])==(9 if with_progress else 7) and report['chrome_closed'] and report['child_reaped'] and report['url_retired'] and (not with_progress or report.get('startup_server_closed') is True)
+        report['complete']=len(report['stages'])==(9 if with_progress else 7)+(2 if with_pace else 0) and report['chrome_closed'] and report['child_reaped'] and report['url_retired'] and (not with_progress or report.get('startup_server_closed') is True)
         (output/'report.json').write_text(json.dumps(report,indent=2),encoding='utf8')
     assert report['complete']
     print(json.dumps(report,indent=2))
@@ -164,5 +189,6 @@ if __name__=='__main__':
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--chrome',type=Path,default=Path(r'C:\Program Files\Google\Chrome\Application\chrome.exe'))
     parser.add_argument('--with-progress',action='store_true')
+    parser.add_argument('--with-pace',action='store_true')
     args=parser.parse_args()
-    run(studio.private_file(args.output),args.chrome,args.with_progress)
+    run(studio.private_file(args.output),args.chrome,args.with_progress,args.with_pace)

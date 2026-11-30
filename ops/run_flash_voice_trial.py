@@ -40,7 +40,28 @@ from studio_public_startup_seed import stage_public_seed
 PREVIEW_REPORT_SHA='70aa77f85d6eb4aef26f44aa484dcbf35081b215fc19516d520115f302b28002'
 PREVIEW_WAV_SHA='6787ecb247df25b82f42599c47c96c95b07e47aac26a58f1b3fa5aa7fd6b121f'
 PREVIEW_PCM_SHA='621d0f867d83768aeb8f8c6ef199a27b0841586c5b6f619002a0277ac64147b4'
-PREVIEW_JS=b"""(()=>{const a=document.getElementById('trial-native-preview');if(!a)return;const stop=()=>{a.pause();a.currentTime=0};['setup-next','setup-back','setup-skip','leave','speaker-check'].forEach(id=>document.getElementById(id)?.addEventListener('click',stop,true));document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});window.addEventListener('pagehide',stop);new MutationObserver(()=>{if(document.body.dataset.stage!=='audio')stop()}).observe(document.body,{attributes:true,attributeFilter:['data-stage']});a.addEventListener('play',()=>{if(document.body.dataset.stage!=='audio'||document.hidden)stop()});})();"""
+PREVIEW_JS=r"""(()=>{
+ const a=document.getElementById('trial-native-preview'),group=document.getElementById('trial-preview-pace'),note=document.getElementById('trial-preview-pace-note');
+ if(!a||!group||!note)return;
+ const choices=[...group.querySelectorAll('button[data-rate]')];
+ const rates=new Set(['0.85','1','1.15']);
+ const stop=()=>{a.pause();a.currentTime=0};
+ const select=(rate)=>{
+   if(!rates.has(rate))return;
+   stop();a.playbackRate=Number(rate);a.preservesPitch=true;
+   for(const b of choices)b.setAttribute('aria-pressed',String(b.dataset.rate===rate));
+   note.textContent='Preview only: '+rate+'×. Press Play to listen. Conversation speed is separate.';
+ };
+ for(const b of choices)b.addEventListener('click',()=>{if(document.body.dataset.stage==='audio'&&!document.hidden)select(b.dataset.rate)});
+ const reset=()=>select('1');
+ ['setup-next','setup-back','setup-skip','leave'].forEach(id=>document.getElementById(id)?.addEventListener('click',reset,true));
+ document.getElementById('speaker-check')?.addEventListener('click',stop,true);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
+ window.addEventListener('pagehide',reset);
+ new MutationObserver(()=>{if(document.body.dataset.stage!=='audio')reset()}).observe(document.body,{attributes:true,attributeFilter:['data-stage']});
+ a.addEventListener('play',()=>{if(document.body.dataset.stage!=='audio'||document.hidden)reset()});
+ select('1');
+})();""".encode('utf8')
 
 
 def load_public_preview(private):
@@ -108,6 +129,7 @@ class TrialLab(BrowserVoiceLab):
                 '<h1 tabindex="-1">Meet Vance<span class="accent">.</span></h1>':'<h1 tabindex="-1">Try the alternate voice<span class="accent">.</span></h1>',
                 "Your personal assistant, with a voice of its own. Let's get you ready for a conversation.":"This is a disposable local conversation trial. It cannot access your connected accounts or normal saved assistant. Your trial data is removed on normal exit.",
                 'aria-label="VANCE, main content"':'aria-label="VANCE experimental voice trial, main content"',
+                'Expressive local voice <small>Pocket TTS · English</small>':'Experimental local voice <small>Flash · English</small>',
                 'fill="#e94b16"/></svg> VANCE</a>':'fill="#e94b16"/></svg> VANCE / TRIAL</a>',
                 '<div id="studio-main" tabindex="-1" class="sr-only">VANCE workspace</div>':'<div id="studio-main" tabindex="-1" class="sr-only">VANCE experimental trial. No connected accounts, normal saved settings or external work.</div>',
             }
@@ -120,7 +142,7 @@ class TrialLab(BrowserVoiceLab):
                 script_anchor='<script src="/voice.js" defer></script>'
                 if html.count(anchor)!=1 or html.count(script_anchor)!=1:
                     return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE,'Trial preview interface unavailable')
-                html=html.replace(anchor,'<div class="setup-voice-sample" style="flex-wrap:wrap"><div><h3>Alternate voice preview</h3><p>Actual local reference from the experimental renderer. Playing it does not change settings.</p></div><audio id="trial-native-preview" controls preload="metadata" aria-label="Experimental native voice preview" src="/trial-native-preview.wav" style="width:100%;max-width:340px"></audio></div>'+anchor,1)
+                html=html.replace(anchor,'<div class="setup-voice-sample" style="flex-wrap:wrap"><div><h3>Alternate voice preview</h3><p>Actual local reference from the experimental renderer. Playing it does not change settings.</p></div><audio id="trial-native-preview" controls preload="metadata" aria-label="Experimental native voice preview" src="/trial-native-preview.wav" style="width:100%;max-width:340px"></audio><div style="width:100%;min-width:0"><style>#trial-preview-pace button[aria-pressed=true]{background:#e8deca;border-color:#9c7547;color:#27251f}</style><div id="trial-preview-pace" class="controls" role="group" aria-label="Preview pace"><button type="button" data-rate="0.85" aria-pressed="false">Slower</button><button type="button" data-rate="1" aria-pressed="true">Natural</button><button type="button" data-rate="1.15" aria-pressed="false">Faster</button></div><p id="trial-preview-pace-note" class="note" role="status">Preview only. This does not change conversation speed.</p></div></div>'+anchor,1)
                 html=html.replace(script_anchor,script_anchor+'<script src="/trial-preview.js" defer></script>',1)
             response.body=html.encode('utf8')
             del response.headers['Content-Length']

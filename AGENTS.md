@@ -1,5 +1,7 @@
 # VANCE working agreement
 
+- Alternate trial preview pace only explicit local 0.85/1/1.15× on pinned public WAV, no autoplay/persistence/settings mutation; retire/reset on leave. Actual conversation speed uses existing exact preference; preserve distinct buffered vs streaming evidence and no listener claim.
+
 - Search Console independent exact trusted OAuth subject/property/role; canonical domain/HTTPS root, separate one finalized completed Pacific-day Google-reported web byProperty clicks/impressions only (no total traffic/completeness claim). No visitor query, origin follow, write, reusable grant or live claim.
 - Local reminder replacement only future owner-authored exact one-shot same current source/digest and explicit reviewed replacement; atomic new schedule + cancellation of exact still-future old, immutable old receipt and rollback/race fences. No provider-derived durable copy.
 - Human-channel recovery only explicit current authenticated private Offline personal/habitat or separated dry-crew saved mute and scope/generation + latest operator barrier; exact existing text-only Resume company, no auto mic, speech, work or reconnect.

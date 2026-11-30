@@ -59,11 +59,23 @@ def run(output,chrome):
                                 screenshot(f'trial-preview-mobile-{width}')
                             rpc('Emulation.clearDeviceMetricsOverride')
                             report['stages'].append('actual-native-wav-mobile-390-320')
+                            clip="document.getElementById('trial-native-preview')"
+                            def choice(rate):
+                                return f'#trial-preview-pace [data-rate="{rate}"]'
+                            for rate in ('0.85','1.15','1'):
+                                click(choice(rate))
+                                assert js(f"{clip}.paused&&{clip}.currentTime===0&&{clip}.playbackRate==={rate}&&{clip}.preservesPitch&&document.querySelector('{choice(rate)}').getAttribute('aria-pressed')==='true'")
+                                assert js("document.querySelectorAll('#trial-preview-pace [aria-pressed=true]').length===1&&document.getElementById('trial-preview-pace-note').textContent.includes('Preview only')")
+                                rpc('Runtime.evaluate',expression=f'{clip}.play()',userGesture=True,returnByValue=True)
+                                until(lambda:js(f"!{clip}.paused&&{clip}.currentTime>.08"),seconds=7)
+                            screenshot('trial-preview-pace-desktop')
+                            report['stages'].append('same-wav-three-explicit-preview-paces')
                             def start():
                                 rpc('Runtime.evaluate',expression="document.getElementById('trial-native-preview').play()",userGesture=True,returnByValue=True)
                                 until(lambda:js("!document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime>.08"),seconds=7)
                             def retired(stage):
-                                until(lambda:js(f"document.body.dataset.stage==='{stage}'&&document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime===0"),seconds=7)
+                                until(lambda:js(f"document.body.dataset.stage==='{stage}'&&document.getElementById('trial-native-preview').paused&&document.getElementById('trial-native-preview').currentTime===0&&document.getElementById('trial-native-preview').playbackRate===1"),seconds=7)
+                            click(choice('0.85'))
                             start()
                             click('#setup-back')
                             retired('welcome')
@@ -93,7 +105,7 @@ def run(output,chrome):
         markers=[json.loads(p.read_text(encoding='utf8')) for p in output.glob('browser-ownership-*.json')]
         report['chrome_closed']=len(markers)==1 and markers[0]['verified_closed'] and markers[0]['after']['active']==0 and markers[0]['root_wait']==0
         report['relay_closed']=port is not None and studio.socket_closed(port)
-        report['complete']=len(report['stages'])==3 and all(report.get(k) for k in ('chrome_closed','relay_thread_closed','relay_closed','no_model_or_work'))
+        report['complete']=len(report['stages'])==4 and all(report.get(k) for k in ('chrome_closed','relay_thread_closed','relay_closed','no_model_or_work'))
         (output/'report.json').write_text(json.dumps(report,indent=2),encoding='utf8')
     assert report['complete']
     print(json.dumps(report,indent=2))

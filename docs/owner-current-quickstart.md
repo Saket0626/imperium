@@ -1,5 +1,9 @@
 # Use VANCE now — owner pilot
 
+### Choose a comfortable voice pace
+
+In the disposable alternate voice trial Audio setup, choose **Slower / Natural / Faster**, then Play the same native sample. Preview-only; standard or trial conversation pace isn't changed. Once chatting, type or say **Talk slower**, **Talk faster**, or **Normal speaking speed**. Actual native trial verified the typed slower command produced 0.90× buffered playback and normal restored 1× streaming. Other voice features and human listening remain independently measured.
+
 ### Edit reminders and recover a private conversation
 
 - **Activity → Reminders → Manage → Edit reminder** on an eligible future owner-authored one-shot reminder. Change the literal text or time, inspect the exact original and replacement, and approve. Original remains active while drafting/reviewing; one atomic local replacement retires it only on verified success.
