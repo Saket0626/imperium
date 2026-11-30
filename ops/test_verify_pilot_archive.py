@@ -17,6 +17,7 @@ class ArchiveAuditTests(unittest.TestCase):
         })
         self.assertEqual(fixture_summary("Ran 8 tests in 0.5s\nOK (skipped=1, expected failures=2)\n")["passed_tests"], 5)
         self.assertEqual(fixture_summary("Ran 3 tests in 0.5s\nOK\n")["passed_tests"], 3)
+        self.assertEqual(fixture_summary("test_alpha (fixture.Sample.test_alpha) ... ok\ntest_beta (fixture.Sample.test_beta) ... skipped 'optional'\nRan 2 tests in 0.4s\nOK (skipped=1)\n")["passed_tests"], 1)
         for log in ("Ran 4 tests in 1s\nOK (skipped=4)\n", "Ran 4 tests in 1s\nOK (skipped=1, skipped=2)\n",
                     "Ran 3 tests in 1s\nFAILED (failures=1)\n", "Ran 2 tests in 1s\nOK (unexpected successes=1)\n"):
             self.assertIsNone(fixture_summary(log))

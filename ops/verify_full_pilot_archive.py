@@ -52,7 +52,7 @@ def main():
     os.environ.clear()
     os.environ.update(env)
     print(f"Exact committed default pilot modules: {len(tests)}",flush=True)
-    report=verify(args.revision,args.output,tests)
+    report=verify(args.revision,args.output,tests,verbose=True)
     print(json.dumps(report,indent=2),flush=True)
 
 

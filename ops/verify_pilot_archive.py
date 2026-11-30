@@ -143,7 +143,7 @@ def _test_environment(wheel, source):
     return env
 
 
-def verify(revision, output, tests):
+def verify(revision, output, tests, *, verbose=False):
     if not _REVISION.fullmatch(revision) or not tests or any(not _MODULE.fullmatch(test) for test in tests):
         raise ValueError("exact-revision-and-fixture-modules-required")
     if len(set(tests)) != len(tests):
@@ -194,7 +194,7 @@ def verify(revision, output, tests):
             "import sys, os, unittest; import imperium.pilot.engine as engine; "
             "assert os.path.normcase(str(engine.__file__)).startswith(os.path.normcase(sys.argv[1] + os.sep)); "
             "print('exact wheel runtime import verified', flush=True); "
-            "unittest.main(module=None, argv=['unittest', *sys.argv[2:], '-q'])"
+            "unittest.main(module=None, argv=['unittest', *sys.argv[2:], " + repr("-v" if verbose else "-q") + "])"
         )
         code, elapsed = _run([str(runner), "-c", fixture, str(wheel), *tests], source, env, output / "fixtures.log")
         # The full fixture log stays in the private output. Honest pass/skip
