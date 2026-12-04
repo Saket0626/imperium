@@ -1,2 +1,7 @@
 # Calendar byte fixtures deliberately retain RFC-style CRLF for quote offsets.
 prototype/fixtures/*.ics -text whitespace=cr-at-eol
+
+# Generated conversation datasets and checksums are byte-exact LF on all platforms.
+prototype/fixtures/conversation_playbook/*.jsonl text eol=lf
+prototype/fixtures/conversation_playbook/manifest.json text eol=lf
+prototype/fixtures/conversation_playbook/candidate_fewshot.md text eol=lf
