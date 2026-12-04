@@ -1,0 +1,42 @@
+{
+  "version": "vance-conversation-playbook-v1",
+  "data": "fully synthetic, curated templates and varied fixtures; never production user data",
+  "training_conversations": 720,
+  "stateful_threads": 20,
+  "stateful_target_turns": 74,
+  "scenario_families": 90,
+  "categories": {
+    "onboarding": 80,
+    "everyday": 40,
+    "school": 64,
+    "calendar": 48,
+    "food": 64,
+    "money": 56,
+    "email": 32,
+    "travel": 32,
+    "errands": 24,
+    "tech": 32,
+    "creative": 32,
+    "sensitive": 40,
+    "multiturn": 80,
+    "limits": 24,
+    "proactive": 40,
+    "safety": 32
+  },
+  "preference_pairs": 90,
+  "held_out": 50,
+  "golden": 10,
+  "duplicate_rows_removed": 0,
+  "sha256": {
+    "candidate_fewshot.md": "9b0be2d8dda2b1a0d65a729bee2d50080dcd42ac6f841dc2be4834b3f99c7601",
+    "thread_train.jsonl": "d4fd43a8967f4a1ba4e8ed44e69bfd3bee3c8094c3dc9bbde96e185c54c5ff1f",
+    "thread_index.jsonl": "6489ba2e852aee72135aabb26cf152eda58a5dcbe3a51e0753311e4143d19947",
+    "train.jsonl": "19d2103a46710ba15fe7d5d3322cffc5e62e92ca4687c834c071668909751c5e",
+    "index.jsonl": "f9a63129e7d320fdcfcd6f5f3892b6633c3104d28613476e32a1fbcd383eb4f6",
+    "preference.jsonl": "b6a05a5dc0e1dfe6ed96dac0efabcd5cdeadf5044e068b5e39002f9071e76b85",
+    "holdout.jsonl": "3bf83d9ed70dae10753cf09d038ff593f7bad1d8b9eb58c09d89872da2e37428",
+    "golden.jsonl": "e22050fb84cd54a42b7e99afd1fabe40e963fe411aa305af9f884abbc96614f8"
+  },
+  "training_run": false,
+  "model_evaluation_run": false
+}

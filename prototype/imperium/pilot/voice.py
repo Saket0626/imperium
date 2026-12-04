@@ -36,6 +36,7 @@ _SIGNATURE = re.compile(r"[A-Za-z0-9+/=]{1,128}")
 _TERMINAL = {"completed", "busy", "failed", "no-answer", "canceled"}
 _STATUSES = _TERMINAL | {"queued", "initiated", "ringing", "in-progress"}
 _TRIAL_LINKS = 8  # Leave room below the carrier's ten-hop limit, including call entry.
+_TRIAL_FINAL_RESULT_WAIT = 1.5  # Last admitted webhook; no extra carrier redirect.
 _PENDING_HANDOFF = {"waiting", "running", "submitted"}
 _HANDOFF_UNCERTAIN_REPLY = "I couldn't verify the text handoff. We can stay on the call."
 
@@ -349,6 +350,38 @@ class VoiceTurnAdapter(ABC):
             ).rowcount
         return authenticated() if changed else self._hangup()
 
+    def _wait_trial_final_result(self, sid, sequence):
+        """Bound the final admitted webhook's local wait without a ninth hop.
+
+        Concurrent duplicate webhooks share the same immutable turn row. They
+        must not mark it interrupted merely because the original worker hasn't
+        completed its journal transaction within the ordinary 200 ms wait.
+        The later renderer still checks authorization, epoch, call expiry,
+        sequence, turn deadline and verified receipt. This is read-only waiting.
+        """
+        end = time.monotonic() + _TRIAL_FINAL_RESULT_WAIT
+        while not self._closed.is_set():
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                return
+            try:
+                with read_connection(self.database, timeout=min(0.1, remaining)) as db:
+                    row = db.execute(
+                        "SELECT t.state,t.deadline,c.expires,c.state AS call_state,c.sequence "
+                        "FROM voice_turns t JOIN voice_calls c USING(call_sid) "
+                        "WHERE t.call_sid=? AND t.sequence=?",
+                        (sid, sequence),
+                    ).fetchone()
+                if (
+                    row is None or row["state"] != "running" or row["call_state"] != "open"
+                    or row["sequence"] != sequence or self.clock() >= min(row["deadline"], row["expires"])
+                ):
+                    return
+            except sqlite3.OperationalError:
+                # A busy local journal is not evidence of completion.
+                pass
+            self._closed.wait(min(0.025, max(0, end - time.monotonic())))
+
     def _submit_turn(self, call, sequence, speech, *, note_turn=None, handoff_wait=False):
         sid = call["call_sid"]
         if not self._live(call) or not call["authenticated"] or not self._permit(sid, "voice.turn"):
@@ -364,6 +397,7 @@ class VoiceTurnAdapter(ABC):
             if db.execute("SELECT 1 FROM voice_media_offers WHERE call_sid=?", (sid,)).fetchone():
                 return self._hangup()
             trial = self._trial_call(db, sid)
+            final_trial_link = trial and self._links_left(db, sid) == 0
             if handoff_wait:
                 if self._handoff_wait(db, sid, sequence - 1) in {None, "skipped"}:
                     raise ProviderError("voice-stale-turn")
@@ -403,6 +437,8 @@ class VoiceTurnAdapter(ABC):
                     self._slots.release()
                     raise
         if existing:
+            if final_trial_link:
+                self._wait_trial_final_result(sid, sequence)
             return self._render_result(sid, sequence, 0) if trial else self._waiting(sid, sequence)
         thread = threading.Thread(target=self._run_turn, args=(sid, sequence, text), daemon=True)
         with self._threads_lock:
@@ -421,7 +457,10 @@ class VoiceTurnAdapter(ABC):
                 )
             raise
         if trial:
-            thread.join(timeout=0.2)
+            if final_trial_link:
+                self._wait_trial_final_result(sid, sequence)
+            else:
+                thread.join(timeout=0.2)
             return self._render_result(sid, sequence, 0)
         return self._waiting(sid, sequence)
 

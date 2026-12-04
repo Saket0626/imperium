@@ -2549,6 +2549,8 @@ class BrowserVoiceLab:
             "/company-routine.css": ("company-routine.css", "text/css; charset=utf-8"),
             "/session-timer-panel.js": ("session-timer-panel.js", "text/javascript; charset=utf-8"),
             "/session-timer.css": ("session-timer.css", "text/css; charset=utf-8"),
+            "/literal-reader-panel.js": ("literal-reader-panel.js", "text/javascript; charset=utf-8"),
+            "/literal-reader.css": ("literal-reader.css", "text/css; charset=utf-8"),
             "/company-reflection-panel.js": ("company-reflection-panel.js", "text/javascript; charset=utf-8"),
             "/company-reflection.css": ("company-reflection.css", "text/css; charset=utf-8"),
             "/offline-handoff-panel.js": ("offline_handoff_panel.js", "text/javascript; charset=utf-8"),
@@ -2600,6 +2602,10 @@ class BrowserVoiceLab:
         owner_studio_role = None
         draft_scope = None
         owns_session = False
+        google_offer = None
+        google_job = None
+        google_collecting = None
+        google_restart = False
         send_lock = threading.Lock()
         work_lock = threading.Lock()
         pending_text = None
@@ -4489,11 +4495,21 @@ class BrowserVoiceLab:
                     name="vance-crew-priority",
                 )
                 priority_watch.start()
+            def google_current():
+                return (
+                    session.local_review_enabled and not session.owner_offline
+                    and not session.crew_profile and session._valid()
+                    and not session.company_snapshot().get("active")
+                    and not session.company_snapshot().get("muted")
+                    and not worker_busy and not local_work_busy and pending_text is None
+                    and not listening and finishing_capture is None and not session.busy
+                )
+
             while self.clock() < self.expires:
                 from .presence import current as company_current
 
                 timeout = min(idle_poll, BROWSER_STATUS_POLL_SECONDS) if session.browser_status else idle_poll
-                if word_game is not None and word_game.engaged():
+                if word_game is not None and word_game.engaged() or google_job is not None:
                     timeout = min(timeout, 0.25)
                 if endpoint.pending is not None or (recognizer and recognizer.pending()):
                     timeout = 0.02
@@ -4506,6 +4522,40 @@ class BrowserVoiceLab:
                     # control or work request needs a live transport at admission.
                     save_playback_before_close(session, message)
                     continue
+                if google_job is not None:
+                    job, done, result = google_job
+                    command = json.loads(message) if isinstance(message, str) else None
+                    if command == {"type": "google-connect-cancel"}:
+                        google_job = None
+                        send({"type": "google-connect-result", "ok": False, "message": "Connection cancelled. No new grant was saved."})
+                        continue
+                    if isinstance(command, dict) and command.get("type") == "leave":
+                        break
+                    priority_mute = isinstance(command, dict) and (
+                        command.get("type") == "priority-mute"
+                        or (command.get("type") == "text" and command.get("text") == "Priority mute")
+                    )
+                    if priority_mute:
+                        google_job = None
+                        send({"type": "google-connect-result", "ok": False, "message": "Google connection paused for human communication. No new grant was saved."})
+                    elif done.is_set():
+                        google_job = None
+                        if result.get("ok") and google_current():
+                            try:
+                                job.publish()
+                            except Exception:
+                                send({"type": "google-connect-result", "ok": False, "message": "Google connection could not be saved. Reopen Studio if the session has ended."})
+                            else:
+                                google_restart = True
+                                break
+                        else:
+                            from .studio_google_connect import consent_error_message
+
+                            send({"type": "google-connect-result", "ok": False, "message": consent_error_message(result.get("error") if not result.get("ok") else "connection-changed")})
+                    else:
+                        continue
+                    if not priority_mute:
+                        message = None
                 # Read consent with the normal session check after the receive wait.
                 active = session._active_session(preferences=self.analysis_fixture is not None)
                 if active is None:
@@ -4722,6 +4772,40 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                if kind == "google-connect-confirm":
+                    offer, google_offer = google_offer, None
+                    if (
+                        offer is None or set(value) != {"type", "offer"} or value["offer"] != offer[0]
+                        or (google_collecting is not None and not google_collecting.is_set())
+                        or self.clock() >= offer[1] or session.context_generation() != offer[2]
+                        or session.generation != offer[3] or not google_current()
+                    ):
+                        send({"type": "google-connect-result", "ok": False, "message": "That request expired. Ask me to connect Google again."})
+                        continue
+                    try:
+                        job = self.pilot.google_chat_consent()
+                    except Exception:
+                        send({"type": "google-connect-result", "ok": False, "message": "Google sign-in isn't available in this workspace."})
+                        continue
+                    done, result = threading.Event(), {}
+                    def collect_google(job=job, done=done, result=result):
+                        try:
+                            job.collect()
+                            result["ok"] = True
+                        except ProviderError as error:
+                            result["ok"] = False
+                            result["error"] = error.code
+                        except Exception:
+                            result["ok"] = False
+                        finally:
+                            done.set()
+                    google_collecting = done
+                    google_job = (job, done, result)
+                    send({"type": "google-connect-started"})
+                    threading.Thread(target=collect_google, daemon=True, name="vance-google-consent").start()
+                    continue
+                if kind in {"text", "interrupt", "cancel-reply", "mic-start", "priority-mute", "leave"}:
+                    google_offer = None
                 if kind not in ("studio-home-discard", "studio-state"):
                     home_discard_review = None
                 if kind not in ("studio-company-fact-forget", "studio-state"):
@@ -8275,6 +8359,18 @@ class BrowserVoiceLab:
                         media = None
                     finishing_capture = capture_finish_intake = None
                     listening = False
+                    from .studio_google_connect import requested as google_requested
+
+                    if studio and "review" not in value and capture is None and google_requested(value["text"]):
+                        google_setup_available = (
+                            callable(getattr(self.pilot, "google_chat_consent", None))
+                            and google_current()
+                            and (google_collecting is None or google_collecting.is_set())
+                        )
+                        if google_setup_available:
+                            google_offer = (secrets.token_hex(16), self.clock() + 120, session.context_generation(), session.generation)
+                        send({"type": "google-connect-offer", "request": request_id, "offer": google_offer[0] if google_offer else None})
+                        continue
                     turn(value["text"], capture, request_id, expected_context=expected_context)
                 elif kind == "interrupt" and set(value) in (
                     interrupt_fields,
@@ -8773,10 +8869,24 @@ class BrowserVoiceLab:
                 )
             if profile_lock is not None:
                 cleanup("profile_lock", profile_lock.close)
-            if acquired:
-                self.slot.release()
             if self.connection is connection:
                 self.connection = None
+            if acquired and google_restart:
+                # A published Google grant retires the account epoch. Never rebind
+                # the old session; mint a one-use replacement after normal cleanup.
+                self.token = secrets.token_urlsafe(32)
+                self._launch_claimed = False
+                self.session = None
+                self.worker = self.recognition = None
+                self.idle.clear()
+                self.slot.release()
+                try:
+                    send({"type": "google-connect-result", "ok": True, "restart": self.token})
+                except ConnectionClosed:
+                    self.idle.set()
+                return
+            if acquired:
+                self.slot.release()
             if acquired and owns_session:
                 with work_lock:
                     handler_done = True

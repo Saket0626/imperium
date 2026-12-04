@@ -459,9 +459,11 @@ class WatchTransportTests(unittest.TestCase):
             self.assertEqual(self.store.history("owner")[-1]["content"], reply["text"])
 
     def test_ignored_watch_is_bounded_and_has_no_transcript(self):
-        with patch.object(fixtures.Recognizer, "text", "um"), self.lab(None) as (lab, ws):
-            now = [time.monotonic()]
-            lab.clock = lambda: now[0]
+        # The complete lab lifetime and paced capture must share one
+        # synthetic monotonic clock from construction; do not rebase an
+        # already-expiring real-time session after a host scheduling gap.
+        now = [time.monotonic()]
+        with patch.object(fixtures.Recognizer, "text", "um"), self.lab(None, clock=lambda: now[0]) as (lab, ws):
             self.watch(ws)
             for _ in range(120):
                 now[0] += 0.1

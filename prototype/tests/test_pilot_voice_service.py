@@ -352,6 +352,50 @@ class VoiceServiceTests(unittest.TestCase):
         _, body = self.request(f"/voice/result?call={CALL}&turn=2")
         self.assertIn("The project is called Iris.", body)
 
+    def test_exhausted_trial_link_has_bounded_wait_and_cannot_publish_late_result(self):
+        adapter = self.runtime.adapter
+        adapter.trial_mode = True
+        self.authenticate()
+        # Synthetic exact journal setup: the admitted first turn is the
+        # final available link. No extra carrier link may be reserved.
+        with adapter._db() as db:
+            while adapter._links_left(db, CALL):
+                slot = adapter._links_left(db, CALL)
+                self.assertIsNotNone(adapter._reserve_link(db, CALL, f"fixture:{slot}"))
+        entered, release = threading.Event(), threading.Event()
+        original = adapter.handle_turn
+
+        def held(*args, **kwargs):
+            entered.set()
+            release.wait(3)
+            return original(*args, **kwargs)
+
+        try:
+            with patch("imperium.pilot.voice._TRIAL_FINAL_RESULT_WAIT", 0.1), patch.object(
+                adapter, "handle_turn", side_effect=held
+            ):
+                status, body = self.turn("What is 2 plus 2?", sequence=1)
+                self.assertTrue(entered.is_set())
+                self.assertEqual(status, "200 OK")
+                self.assertIn("Hangup", body)
+                self.assertNotIn("2 + 2 = 4", body)
+                release.set()
+                self.assertEqual(self.wait_turn(sequence=1), "interrupted")
+                status, duplicate = self.turn("What is 2 plus 2?", sequence=1)
+                self.assertEqual(status, "200 OK")
+                self.assertIn("Hangup", duplicate)
+                self.assertNotIn("2 + 2 = 4", duplicate)
+        finally:
+            release.set()
+        with adapter._db() as db:
+            row = db.execute(
+                "SELECT state,reply FROM voice_turns WHERE call_sid=? AND sequence=1", (CALL,)
+            ).fetchone()
+            self.assertEqual((row["state"], row["reply"]), ("interrupted", None))
+            self.assertEqual(adapter._links_left(db, CALL), 0)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.tasks(), [])
+
     def test_trial_call_shares_redirects_across_slow_turns_and_a_fast_followup(self):
         self.runtime.adapter.trial_mode = True
         self.authenticate()
@@ -396,7 +440,19 @@ class VoiceServiceTests(unittest.TestCase):
             # Persisted mode and reservations control this call after config changes.
             self.runtime.adapter.trial_mode = False
 
-        status, body = self.turn("What is 2 plus 2?", sequence=3)
+        # The final trial link has no redirect budget. A slow journal/worker
+        # scheduling interval must not discard an otherwise fast verified answer.
+        original = self.runtime.adapter.handle_turn
+        def delayed(*args, **kwargs):
+            time.sleep(0.35)
+            return original(*args, **kwargs)
+
+        with patch.object(self.runtime.adapter, "handle_turn", side_effect=delayed):
+            with ThreadPoolExecutor(max_workers=2) as requests:
+                first = requests.submit(self.turn, "What is 2 plus 2?", sequence=3)
+                duplicate = requests.submit(self.turn, "What is 2 plus 2?", sequence=3)
+                status, body = first.result(timeout=4)
+                self.assertEqual(duplicate.result(timeout=4), (status, body))
         self.assertEqual(status, "200 OK")
         self.assertEqual(ElementTree.fromstring(body).find("Say").text, "2 + 2 = 4.")
         self.assertIn("Hangup", body)

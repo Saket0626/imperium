@@ -320,6 +320,21 @@ def respond(
     """
     if not current():
         raise ProviderError("voice-turn-interrupted")
+    from .studio_gmail_inbox import (
+        recognizes as inbox_review_request, respond as respond_inbox_review,
+        selected_request as inbox_selected_request, respond_selected as respond_inbox_selected,
+    )
+
+    if inbox_selected_request(text):
+        return respond_inbox_selected(
+            local_session if local_review and not carrier_provider else None,
+            account, text, event_id, current, timings=timings,
+        )
+    if inbox_review_request(text):
+        return respond_inbox_review(
+            local_session if local_review and not carrier_provider else None,
+            account, text, event_id, current, timings=timings,
+        )
     from .studio_combined_day_plan import recognizes as day_plan_request, respond as respond_day_plan
 
     if day_plan_request(text):

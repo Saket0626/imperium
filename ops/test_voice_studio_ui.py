@@ -20,6 +20,7 @@ import time
 from urllib.request import urlopen
 
 from websockets.sync.client import connect
+from studio_asset_contract import static_asset_paths
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,54 +38,12 @@ window.summary={account_kind:'owner',enabled:true,provisioned:true,wording_profi
 studio.onMessage({type:'ready',studio:window.summary,local_review:true,company:{scope:0,muted:false}});
 e('patience').oninput=()=>calls.push(['pace',e('patience').value]);e('leave').onclick=()=>studio.onMessage({type:'connection-ended'});
 """
+# Use the exact host route table: this fixture substitutes only voice.js.
+# A stale handwritten list silently omitted scripts used by live controls.
+
 FILES = {
-    "/": (UI / "index.html", "text/html"),
-    "/studio.js": (UI / "studio.js", "text/javascript"),
-    "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
-    "/company-letter-panel.js": (UI / "company_letter_panel.js", "text/javascript; charset=utf-8"),
-    "/company-quiet-panel.js": (UI / "company_quiet_panel.js", "text/javascript; charset=utf-8"),
-    "/company-routine-panel.js": (UI / "company-routine-panel.js", "text/javascript; charset=utf-8"),
-    "/company-routine.css": (UI / "company-routine.css", "text/css"),
-    "/session-timer-panel.js": (UI / "session-timer-panel.js", "text/javascript; charset=utf-8"),
-    "/session-timer.css": (UI / "session-timer.css", "text/css"),
-    "/company-reflection-panel.js": (UI / "company-reflection-panel.js", "text/javascript; charset=utf-8"),
-    "/company-reflection.css": (UI / "company-reflection.css", "text/css"),
-    "/offline-library-panel.js": (UI / "offline-library-panel.js", "text/javascript; charset=utf-8"),
-    "/offline-library.css": (UI / "offline-library.css", "text/css"),
-    "/company-forget-panel.js": (UI / "company-forget-panel.js", "text/javascript; charset=utf-8"),
-    "/company-forget.css": (UI / "company-forget.css", "text/css"),
-    "/home-discard-panel.js": (UI / "home-discard-panel.js", "text/javascript; charset=utf-8"),
-    "/home-discard.css": (UI / "home-discard.css", "text/css"),
-    "/home-reconnect-panel.js": (UI / "home-reconnect-panel.js", "text/javascript; charset=utf-8"),
-    "/home-reconnect.css": (UI / "home-reconnect.css", "text/css"),
-    "/offline-handoff-panel.js": (UI / "offline_handoff_panel.js", "text/javascript; charset=utf-8"),
-    "/private-context-export.js": (UI / "private_context_export.js", "text/javascript; charset=utf-8"),
-    "/checkin-schedule-panel.js": (UI / "checkin_schedule_panel.js", "text/javascript; charset=utf-8"),
-    "/setup-voice-audition.js": (UI / "setup_voice_audition.js", "text/javascript; charset=utf-8"),
-    "/stock-voice-comparison.js": (UI / "stock_voice_comparison.js", "text/javascript; charset=utf-8"),
-    "/channel-wording-panel.js": (UI / "channel_wording_panel.js", "text/javascript; charset=utf-8"),
-    "/quiet-hours-panel.js": (UI / "quiet_hours_panel.js", "text/javascript; charset=utf-8"),
-    "/quick-action-launcher.js": (UI / "quick_action_launcher.js", "text/javascript; charset=utf-8"),
-    "/workspace-overview.js": (UI / "workspace_overview.js", "text/javascript; charset=utf-8"),
-    "/lead-followup-panel.js": (UI / "lead-followup-panel.js", "text/javascript; charset=utf-8"),
-    "/reminder-entry-panel.js": (UI / "reminder-entry-panel.js", "text/javascript; charset=utf-8"),
-    "/calendar-entry.js": (UI / "calendar-entry.js", "text/javascript; charset=utf-8"),
-    "/conversation-activity-panel.js": (UI / "conversation-activity-panel.js", "text/javascript; charset=utf-8"),
-    "/recent-dialogue-panel.js": (UI / "recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
-    "/saved-briefing-panel.js": (UI / "saved-briefing-panel.js", "text/javascript; charset=utf-8"),
-    "/nws-public-forecast-panel.js": (UI / "nws-public-forecast-panel.js", "text/javascript; charset=utf-8"),
-    "/crossref-public-doi-panel.js": (UI / "crossref-public-doi-panel.js", "text/javascript; charset=utf-8"),
-    "/local-checklist-panel.js": (UI / "local-checklist-panel.js", "text/javascript; charset=utf-8"),
-    "/reminder-series-panel.js": (UI / "reminder-series-panel.js", "text/javascript; charset=utf-8"),
-    "/tasks-create-entry-panel.js": (UI / "tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
-    "/buffered-stock-gain.js": (UI / "buffered-stock-gain.js", "text/javascript; charset=utf-8"),
-    "/studio.css": (UI / "studio.css", "text/css"),
-    "/human-recovery.css": (UI / "human-recovery.css", "text/css"),
-    "/human-recovery-panel.js": (UI / "human-recovery-panel.js", "text/javascript; charset=utf-8"),
-    "/assets/assistant-workspace.jpg": (UI / "assets/assistant-workspace.jpg", "image/jpeg"),
-    "/assets/sound-study.jpg": (UI / "assets/sound-study.jpg", "image/jpeg"),
-    "/assets/rhythm-study.jpg": (UI / "assets/rhythm-study.jpg", "image/jpeg"),
-    "/assets/ibm-plex-sans-latin.woff2": (UI / "assets/ibm-plex-sans-latin.woff2", "font/woff2"),
+    route: (UI / relative, mime)
+    for route, (relative, mime) in static_asset_paths(ROOT)["routes"].items()
 }
 
 

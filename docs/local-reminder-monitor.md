@@ -32,10 +32,19 @@ monitor starts with monitoring **off**, then the locally signed-in user can:
   monitor shows no reminder body, count, ID, recipient, exact due time or
   connected account information. It does not play audio, raise a toast,
   bring the window to the foreground or contact a phone.
-- Choose **Open Studio offline** to open the existing private owner interface
-  with no provider credentials or background dispatch. Use its Reminders
-  controls to read and acknowledge or cancel an exact item. The opening
-  request is not a receipt; normal Studio session startup rules still apply.
+- Choose **Open Local Essentials** to open the existing private owner
+  workspace with local reminders and other model-free controls. It does not
+  start the conversational model, recognition, native speech, provider
+  credentials or dispatch. This is useful when you only want to read or
+  manage a local due reminder. A separately selected installed system voice
+  may still read text; no microphone or native voice engine is started.
+- Choose **Open Studio offline** to open the regular offline private owner
+  interface with local model/voice capabilities and no provider credentials
+  or background dispatch. Both choices use existing Studio Reminders controls
+  for reading, acknowledging or cancelling an exact item. Neither opening
+  request is a delivery receipt. The monitor never picks a mode or starts it
+  automatically; both buttons are disabled while one requested launcher lives.
+  Use that Studio's own Leave / stop controls.
 - Choose **Pause monitoring** or close the window at any time. The monitor
   ceases checking and clears the cue; an explicitly opened Studio has its own
   stop controls. Nothing is registered at sign-in, and nothing is automatically
@@ -99,3 +108,49 @@ The genuine current Windows input-desktop API returned available. Locked or
 unavailable desktop and explicit offline launch boundaries use injected
 desktop/child states; no actual owner monitor, Studio launch, credentials,
 provider actions, external calls or costs are part of this proof.
+## Local Essentials launch fence and verification
+
+The new button invokes the existing installed activity-environment Python and
+`ops/run_offline_essentials.py` directly, with the exact selected owner account
+and resolved configuration, the existing allowlisted isolated environment,
+and a transient private DB/route/account admission fingerprint. No provider
+credentials/proxy variables, model/voice options or reminder contents are
+passed. The monitor rechecks current unlocked desktop, selected DB and
+route/epoch immediately on the click; the separate no-model launcher
+independently reconstructs the same opaque fingerprint under the existing
+Studio and dispatch-worker locks, and rechecks it immediately before spawning
+the private loopback browser host. Stale admission, changed route or database,
+locked desktop or existing child cannot start this path. No credential or
+reminder authorization follows from the fingerprint. The original regular
+Offline selection remains unchanged.
+
+The actual synthetic-only fixture proof used an existing separately approved
+local reminder due at the real test clock. Native hidden Tk showed the generic
+cue after explicit Start, without a due occurrence or acknowledgment. The
+actual button constructed the exact isolated launcher command; the test
+redirected only the `--open-browser` handoff into its own owned muted Chromium.
+The no-model launcher independently admitted the same fixture account/fence,
+and the authenticated private Local Essentials workspace showed the exact
+scheduled reminder. Exactly one local due occurrence was saved inside Studio;
+no read mark, provider effect, text, call or external schedule was created.
+Explicit Leave retired the child, Chrome, port and private session link, and
+both monitor launch choices became available again. All four stages passed,
+launcher-ready 0.906s (test observation, not a startup guarantee), nine exact
+source hashes unchanged; no real owner launch or spend. Evidence:
+`.vance/monitor-essentials-browser-a-3063f62e/report.json`, SHA-256
+`67c36be86f009ed067ea7ba30981d2a96cdfba3fcbd47b5332dfecd58c14f4f4`.
+The screenshot shows only synthetic reminder text inside Studio; no real
+owner state or session URL was retained. Physical owner perception is unverified.
+
+**19/19** focused combined direct native monitor and Essentials launcher tests
+passed (12.124s), including five new tests: explicit mutually exclusive modes,
+locked/changed painted cue, failed spawn, exact sanitized command, and changed
+DB/route fence refusal under existing locks before any child start. Ruff and
+Mypy passed. To reproduce with disposable owner fixtures:
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.venv/Scripts/python.exe -m unittest test_reminder_monitor_essentials.MonitorEssentialsTests test_local_reminder_monitor_ui.MonitorUITests test_pilot_studio_reminder_monitor test_offline_essentials -v
+$out=Join-Path (Get-Location) ('.vance/monitor-essentials-browser-'+[guid]::NewGuid().ToString('N'))
+.venv/Scripts/python.exe ops/test_reminder_monitor_essentials_browser.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output $out
+```

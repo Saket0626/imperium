@@ -208,6 +208,11 @@ def build_owner_pilot(
         **read_options,
     )
     pilot.local_reminders_enabled = True
+    if token_store is not None and config["google"].get("client_secrets_file"):
+        from .studio_google_connect import GoogleChatConsent
+
+        client = config["google"]["client_secrets_file"]
+        pilot.google_chat_consent = lambda: GoogleChatConsent(store, token_store, account_id, client)
     if create_manager is not None:
         pilot.tasks_create_owner = account_id
         pilot.tasks_create_manager = create_manager

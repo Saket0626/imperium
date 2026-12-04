@@ -386,9 +386,13 @@ def status(session, action_id):
         from .studio_combined_day_plan import display_view
 
         followup = display_offer(session, db, task) if task["args"].get("name") == "gmail.read" else None
+        from .studio_gmail_inbox import search_choices
+
+        inbox_choices = search_choices(session, db, task) if task["args"].get("name") == "gmail.search" else None
         day_view = display_view(session, db, task) if "combined_day_plan" in task["args"] else None
         return _review_json(task) | {
             **({"gmail_reply_followup": followup} if followup is not None else {}),
+            **({"gmail_inbox_choices": inbox_choices} if inbox_choices is not None else {}),
             **({"combined_day_plan_view": day_view} if day_view is not None else {}),
             "stage": task["stage"],
             "error": task["error"],

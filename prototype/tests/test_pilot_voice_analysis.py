@@ -84,7 +84,7 @@ class VoiceAnalysisTests(unittest.TestCase):
         self.assertFalse(capture.current(new))
 
     @contextmanager
-    def lab(self, mode="confusion", activity_factory=None):
+    def lab(self, mode="confusion", activity_factory=None, *, clock=None):
         from websockets.sync.client import connect
         from websockets.sync.server import serve
 
@@ -99,6 +99,7 @@ class VoiceAnalysisTests(unittest.TestCase):
             model=object(),
             analysis_fixture=mode,
             activity_factory=activity_factory,
+            **({"clock": clock} if clock is not None else {}),
         )
         with (
             patch("imperium.pilot.local_voice.OfflineRecognizer", Recognizer),

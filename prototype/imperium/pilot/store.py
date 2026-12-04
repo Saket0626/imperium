@@ -1472,6 +1472,12 @@ class Store:
             from .sentry_plan import exact_arguments
             return any(exact_arguments(content, op) is not None for op in ("sentry.organization.get", "sentry.error_count.get"))
 
+        def shifts_literal(content):
+            if "shifts" not in content.casefold():
+                return False
+            from .microsoft_shifts_plan import exact_arguments
+            return exact_arguments(content, "shifts.shift.get") is not None
+
         def planner_literal(content):
             if "planner" not in content.casefold():
                 return False
@@ -1750,6 +1756,8 @@ class Store:
                 content = "I asked Vance to review an exact Microsoft Lists read in Studio."
             elif for_reasoning and row["role"] == "user" and sentry_literal(content):
                 content = "I asked Vance to review an exact Sentry organization read in Studio."
+            elif for_reasoning and row["role"] == "user" and shifts_literal(content):
+                content = "I asked Vance to review exact Microsoft Shifts shared shift times in Studio."
             elif for_reasoning and row["role"] == "user" and planner_literal(content):
                 content = "I asked Vance to review exact Microsoft Planner plan metadata in Studio."
             elif for_reasoning and row["role"] == "user" and youtube_literal(content):
@@ -1846,6 +1854,8 @@ class Store:
                 entry["content"] = "I asked Vance to review an exact Microsoft Lists read in Studio."
             elif for_reasoning and sentry_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact Sentry organization read in Studio."
+            elif for_reasoning and shifts_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact Microsoft Shifts shared shift times in Studio."
             elif for_reasoning and planner_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Microsoft Planner plan metadata in Studio."
             elif for_reasoning and youtube_literal(current["content"]):

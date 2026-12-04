@@ -3,6 +3,7 @@ let studioListenPanel=null,humanRecoveryPanel=null;
 let humanRecoveryMode=null,humanRecoveryScope=null,humanRecoveryEnded=false,humanRecoveryContactLost=false;
 const el=id=>document.getElementById(id), status=text=>{el('status').textContent=text;studioListenPanel?.sync();humanRecoveryPanel?.sync();};
 let token=location.hash.slice(1); history.replaceState(null,'',location.pathname);
+let googleCard=null,googleConnecting=false,googleRestart=null;
 const ws=new WebSocket(`ws://${location.host}/session`);
 let generation=0, heard=0, reply='', playEpoch=0, pending=false, connected=false;
 let pendingReplyPresentation=null,pendingReplyRetiredRequest=null;
@@ -20,7 +21,7 @@ let stockComparison=null,studioOwnerWorkspace=false,studioOwnerZone=null;
 let channelWordingPanel=null,quietHoursPanel=null;
 let mariusBalanced=false,smoothPlayback=false;
 let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
-let studioLocalReview=false,studioReminderAvailable=false,studioReminderSeriesAvailable=false,studioReminderSeriesZone=null,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioCompanyActive=null,studioActionId=null;
+let studioLocalReview=false,studioReminderAvailable=false,studioReminderSeriesAvailable=false,studioReminderSeriesZone=null,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioLocalEssentials=false,studioCompanyActive=null,studioActionId=null;
 let studioLeadQueueAvailable=false;
 let studioConversationActivityAvailable=false;
 let studioRecentDialogueAvailable=false,studioDialogueErasureAvailable=false,studioConversationFocusAvailable=false,studioConversationLanesAvailable=false,studioReferenceShelfAvailable=false,studioReferenceExtractAvailable=false,studioLocalChecklistAvailable=false;
@@ -31,7 +32,7 @@ let tasksCreateDraftRetiredRequest=null;
 let tasksDraftFollowupHiddenRequest=null;
 let studioActionReview=null;
 let studioWordGameAvailable=false,companyGamePanel=null,wordGameStopPending=null;
-let companyLetterPanel=null,companyQuietPanel=null,offlineHandoffPanel=null,privateExportPanel=null,checkinPlanPanel=null,companyRoutinePanel=null,companyReflectionPanel=null,sessionTimerPanel=null,offlineLibraryPanel=null,privateFactForgetPanel=null;
+let companyLetterPanel=null,companyQuietPanel=null,offlineHandoffPanel=null,privateExportPanel=null,checkinPlanPanel=null,companyRoutinePanel=null,companyReflectionPanel=null,sessionTimerPanel=null,literalReaderPanel=null,offlineLibraryPanel=null,privateFactForgetPanel=null;
 let studioBriefingAvailable=false;
 let captureId=null, extraSilence=0, explicitPatience=false, savedPatience=null;
 let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTranscript=null,submittedRequest=null;
@@ -186,6 +187,15 @@ function stopPendingReply(correct=false){
 function pendingReplyKey(event){
   if(event.key!=='Escape'||event.isComposing||event.keyCode===229||event.repeat)return;
   if(stopPendingReply())event.preventDefault();
+}
+function inboxSelectionLabel(text){
+  const prefix='Review selected Gmail message ';
+  if(typeof text!=='string'||!text.startsWith(prefix)||text.length>250)return null;
+  try{
+    const form=JSON.parse(text.slice(prefix.length));
+    if(!form||Object.keys(form).sort().join(',')!=='digest,message_id,source_id'||typeof form.source_id!=='string'||typeof form.digest!=='string'||typeof form.message_id!=='string'||!/^[a-f0-9]{32}$/.test(form.source_id)||!/^[a-f0-9]{64}$/.test(form.digest)||!/^[A-Za-z0-9_-]{1,64}$/.test(form.message_id))return null;
+    return text===prefix+JSON.stringify({source_id:form.source_id,digest:form.digest,message_id:form.message_id})?'Read the selected Gmail message':null;
+  }catch{return null;}
 }
 function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});return p;}
 const offlineReferencePublishers=Object.freeze({
@@ -665,7 +675,8 @@ function readTranscriptShadow(value){
 function submitText(text,review=null,humanResume=null,leadReview=null){
   if(!crewContactCurrent())return;
   if(/^(priority mute|human channel)[.! ]*$/i.test(text)){requestPriorityMute(review);return;}
-  if(!connected||!text||browserMute||priorityPending!==null)return;
+  if(!connected||!text||browserMute||priorityPending!==null||googleConnecting)return;
+  if(googleCard){googleCard.querySelectorAll('button').forEach(b=>b.disabled=true);googleCard=null;}
   companyGamePanel?.retire();
   retireReplyCopy();
   window.VanceStudio?.retireStarters?.();
@@ -683,7 +694,7 @@ function submitText(text,review=null,humanResume=null,leadReview=null){
   if(leadReview){clearPendingReply();submittedRequest=null;}else if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});else cancelCapture(repeatControl,!repeatControl&&taskDateQuestionHandoffCurrent(true));
   endSpeech=performance.now();turnStart=0;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
-  submittedRequest={id,auto:true,draftAllowed:!document.hidden,timing:{kind:'text',sentAt:endSpeech}};pending=true;
+  submittedRequest={id,text,auto:true,draftAllowed:!document.hidden,timing:{kind:'text',sentAt:endSpeech}};pending=true;
   beginPendingReply(review===null?text:null);studioListenPanel?.sync();
   if(humanResume)send({type:'studio-human-resume',request:id,scope:humanResume.scope,generation:humanResume.generation});
   else if(leadReview)send({type:"studio-lead-followup-propose",request:id,...leadReview});
@@ -818,6 +829,7 @@ function stockControls(){
   stockComparison?.sync();
   channelWordingPanel?.sync();
   quietHoursPanel?.sync();
+  literalReaderPanel?.sync();
   syncMariusControls();
   localeControls();
 }
@@ -912,6 +924,7 @@ if(window.VanceSetupVoiceAudition&&el('setup-voice-audition')){
 }
 function stopStockPreview({preserveSetupAudition=false,preserveComparison=false}={}){
   const owned=stockPreview;stockPreview=null;
+  if(owned?.kind==='literal-reader')literalReaderPanel?.hostStop(owned.literalReaderTicket);
   if(!preserveSetupAudition)setupAudition?.reset();
   if(!preserveComparison)stockComparison?.retire();
   if(owned){clearTimeout(owned.auditionTimer);owned.controller.abort();if(owned.utterance){owned.utterance.onend=null;owned.utterance.onerror=null;owned.utterance.onstart=null;speechSynthesis.cancel();}if(owned.player){owned.player.onended=null;owned.player.onerror=null;owned.player.pause();owned.player.removeAttribute('src');owned.player.load();}if(owned.url)URL.revokeObjectURL(owned.url);if(owned.statusId)el(owned.statusId).textContent='Preview stopped. Saved voice unchanged.';}
@@ -1631,7 +1644,7 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   if(value.operation==='confirm')window.VanceStudio?.clearTransientRead?.();
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
-const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read','jira-read','calendly-read','miro-read','monday-read','box-read','confluence-read','google-analytics-read','google-search-console-read','youtube-read','microsoft-planner-read','sentry-read','microsoft-lists-read','wrike-read','zotero-read','smartsheet-read','vimeo-read','mastodon-read']);
+const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read','airtable-read','todoist-read','figma-read','zoom-read','hubspot-read','jira-read','calendly-read','miro-read','monday-read','box-read','confluence-read','google-analytics-read','google-search-console-read','youtube-read','microsoft-planner-read','sentry-read','microsoft-lists-read','wrike-read','zotero-read','smartsheet-read','vimeo-read','mastodon-read','microsoft-shifts-read']);
 function readTargetBinding(){
   if(!studioReadConnectionControls||studioOwnerOffline||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};
@@ -2210,10 +2223,30 @@ if(window.VanceCompanyWordGamePanel&&el('studio-word-game-panel')){
   };
   sessionTimerPanel=window.VanceSessionTimer&&el('studio-session-timer')?
     window.VanceSessionTimer.mount(el('studio-session-timer'),{binding:sessionTimerBinding}):null;
+  // Read a literal user-entered passage in the exclusive existing preview
+  // lane. The ready marker is host supplied; the lane never receives text.
+  const literalReaderBinding=()=>{
+    const context=studioCompanyActive===false?'normal':studioCompanyActive===true&&['personal','habitat'].includes(companyContext)?companyContext:null;
+    if(!studioLocalEssentials||!studioOwnerOffline||!studioOwnerWorkspace||!context||crewPriorityControl||neuralKey||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||browserMuteRequest!==null||priorityPending!==null||voiceReviewRequired||document.hidden||el('studio-room').hidden||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
+    return {scope:companyScope,generation,context};
+  };
+  const literalReaderIdle=()=>!!literalReaderBinding()&&!stockPreview&&!pending&&!stream&&!wireCapture&&!micStarting&&!transcribing&&!finishing&&!awaitingTranscript&&transcriptReview===null&&!replyIsPlaying()&&!workAudioActive()&&!speechSynthesis.speaking&&!speechSynthesis.pending;
+  literalReaderPanel=window.VanceLiteralReader&&el('studio-literal-reader')?
+    window.VanceLiteralReader.mount(el('studio-literal-reader'),{
+      binding:literalReaderBinding,installed:()=>speechSynthesis.getVoices(),preferred:()=>el('voice').value,idle:literalReaderIdle,
+      claim:ticket=>{
+        const b=literalReaderBinding();
+        if(!b||!literalReaderIdle()||b.scope!==ticket.binding.scope||b.generation!==ticket.binding.generation||b.context!==ticket.binding.context||!speechSynthesis.getVoices().some(v=>v.localService===true&&v.voiceURI===ticket.voiceURI&&v.name===ticket.name&&v.lang===ticket.lang))return false;
+        stockPreview={kind:'literal-reader',controller:new AbortController(),literalReaderTicket:ticket};return true;
+      },
+      owns:ticket=>stockPreview?.kind==='literal-reader'&&stockPreview.literalReaderTicket===ticket,
+      release:ticket=>{if(stockPreview?.kind==='literal-reader'&&stockPreview.literalReaderTicket===ticket){const owned=stockPreview;stockPreview=null;owned.controller.abort();stockControls();syncChatReplyMode();}},
+      speech:speechSynthesis,utterance:text=>new SpeechSynthesisUtterance(text),chunk:text=>speechChunks(text,null).map(c=>c.text),
+    }):null;
   companyGamePanel=Object.freeze({
-    sync(){game.sync();companyLetterPanel?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();checkinPlanPanel?.sync();companyRoutinePanel?.sync();companyReflectionPanel?.sync();offlineLibraryPanel?.sync();privateFactForgetPanel?.sync();homeDiscardPanel?.sync();homeReconnectPanel?.sync();sessionTimerPanel?.sync();},
-    retire(){game.retire();companyLetterPanel?.retire();companyQuietPanel?.retire();offlineHandoffPanel?.retire();privateExportPanel?.retire();checkinPlanPanel?.retire();companyRoutinePanel?.retire();companyReflectionPanel?.retire();offlineLibraryPanel?.retire();privateFactForgetPanel?.retire();homeDiscardPanel?.retire();homeReconnectPanel?.retire();},
-    end(){game.end();companyLetterPanel?.end();companyQuietPanel?.end();offlineHandoffPanel?.end();privateExportPanel?.end();checkinPlanPanel?.end();companyRoutinePanel?.end();companyReflectionPanel?.end();offlineLibraryPanel?.end();privateFactForgetPanel?.end();homeDiscardPanel?.end();homeReconnectPanel?.end();sessionTimerPanel?.end();},
+    sync(){game.sync();companyLetterPanel?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();checkinPlanPanel?.sync();companyRoutinePanel?.sync();companyReflectionPanel?.sync();offlineLibraryPanel?.sync();privateFactForgetPanel?.sync();homeDiscardPanel?.sync();homeReconnectPanel?.sync();sessionTimerPanel?.sync();literalReaderPanel?.sync();},
+    retire(){game.retire();companyLetterPanel?.retire();companyQuietPanel?.retire();offlineHandoffPanel?.retire();privateExportPanel?.retire();checkinPlanPanel?.retire();companyRoutinePanel?.retire();companyReflectionPanel?.retire();offlineLibraryPanel?.retire();privateFactForgetPanel?.retire();homeDiscardPanel?.retire();homeReconnectPanel?.retire();literalReaderPanel?.retire();},
+    end(){game.end();companyLetterPanel?.end();companyQuietPanel?.end();offlineHandoffPanel?.end();privateExportPanel?.end();checkinPlanPanel?.end();companyRoutinePanel?.end();companyReflectionPanel?.end();offlineLibraryPanel?.end();privateFactForgetPanel?.end();homeDiscardPanel?.end();homeReconnectPanel?.end();sessionTimerPanel?.end();literalReaderPanel?.end();},
     receive(value){game.receive(value);},
   });
   const gameObserver=new MutationObserver(()=>companyGamePanel?.sync());
@@ -2303,13 +2336,47 @@ if(el('human-recovery')&&window.VanceHumanRecovery){humanRecoveryPanel=window.Va
   observer.observe(el('studio-room'),{attributes:true,attributeFilter:['hidden']});
   observer.observe(el('send'),{attributes:true,attributeFilter:['disabled']});
 }
+function googleConnectMessage(value){
+  if(value.type==='google-connect-offer'){
+    if(!connected||!pending||value.request!==submittedRequest?.id)return;
+    const text=submittedRequest.text||'Connect my Google account';
+    clearPendingReply();pending=false;submittedRequest=null;entry('You',text);
+    const card=entry('VANCE',value.offer?'Connect Google to VANCE':'Google sign-in is not configured for this workspace.');
+    if(value.offer){
+      card.classList.add('google-connect-card');
+      const copy=document.createElement('p');copy.textContent='Use your Google account to connect Gmail and Calendar. You’ll sign in securely with Google, then come straight back here.';card.append(copy);
+      const button=document.createElement('button');button.type='button';button.className='google-connect-button';button.textContent='Continue with Google';
+      const g=document.createElement('span');g.textContent='G';g.setAttribute('aria-hidden','true');button.prepend(g);
+      button.onclick=()=>{if(!connected||googleConnecting||googleCard!==card)return;googleConnecting=true;button.disabled=true;send({type:'google-connect-confirm',offer:value.offer});};
+      card.append(button);
+      const note=document.createElement('small');note.textContent='You choose what to allow. Never enter your password in this chat.';card.append(note);
+      googleCard=card;
+    }
+    status('Ready');scrollGoogleCard(card);return;
+  }
+  if(value.type==='google-connect-started'&&googleConnecting&&googleCard){
+    googleCard.querySelectorAll('button').forEach(b=>b.remove());
+    const p=document.createElement('p');p.textContent='Waiting for Google sign-in…';p.setAttribute('role','status');googleCard.append(p);
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.onclick=()=>{cancel.disabled=true;send({type:'google-connect-cancel'});};googleCard.append(cancel);
+    status('Waiting for Google…');return;
+  }
+  if(value.type==='google-connect-result'){
+    googleConnecting=false;
+    if(googleCard){googleCard.querySelectorAll('button,[role=status]').forEach(b=>b.remove());googleCard=null;}
+    if(value.ok===true&&typeof value.restart==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value.restart)){
+      googleRestart=value.restart;status('Google connected. Refreshing your private session…');return;
+    }
+    entry('VANCE',typeof value.message==='string'?value.message:'Google wasn’t connected. Try again.');if(!browserMute&&!companyMuted)status('Ready');
+  }
+}
+function scrollGoogleCard(card){if(card)card.scrollIntoView({block:'nearest'});}
 ws.onmessage=({data})=>{
   if(!crewContactCurrent())return;
   const value=JSON.parse(data);
   if(['studio-word-game-reply','studio-word-game-result','studio-word-game-retired'].includes(value.type)){companyGamePanel?.receive(value);return;}
   if(value.type==='studio-state'&&connected){
     const scope=value.studio?.scope;
-    if(!Number.isSafeInteger(scope)||scope>=companyScope){studioOwnerWorkspace=scope===companyScope&&value.studio?.account_kind==='owner'&&value.studio.enabled===true;studioOwnerZone=studioOwnerWorkspace&&typeof value.studio?.time_zone==='string'?value.studio.time_zone:null;stockComparison?.sync();sessionTimerPanel?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();checkinPlanPanel?.sync();companyRoutinePanel?.sync();companyReflectionPanel?.sync();offlineLibraryPanel?.sync();privateFactForgetPanel?.sync();if(studioOwnerWorkspace){channelWordingPanel?.accept(value.studio.wording_channels);quietHoursPanel?.accept(value.studio.quiet_hours,value.studio.checkin_schedule);}else{channelWordingPanel?.clear();quietHoursPanel?.clear();}}
+    if(!Number.isSafeInteger(scope)||scope>=companyScope){studioOwnerWorkspace=scope===companyScope&&value.studio?.account_kind==='owner'&&value.studio.enabled===true;studioOwnerZone=studioOwnerWorkspace&&typeof value.studio?.time_zone==='string'?value.studio.time_zone:null;stockComparison?.sync();sessionTimerPanel?.sync();literalReaderPanel?.sync();companyQuietPanel?.sync();offlineHandoffPanel?.sync();privateExportPanel?.sync();checkinPlanPanel?.sync();companyRoutinePanel?.sync();companyReflectionPanel?.sync();offlineLibraryPanel?.sync();privateFactForgetPanel?.sync();if(studioOwnerWorkspace){channelWordingPanel?.accept(value.studio.wording_channels);quietHoursPanel?.accept(value.studio.quiet_hours,value.studio.checkin_schedule);}else{channelWordingPanel?.clear();quietHoursPanel?.clear();}}
   }
   if(value.type==='studio-state'){humanRecoveryPanel?.sync();if(connected){if(Number.isSafeInteger(value.studio?.scope)&&value.studio.scope>companyScope){studioListenPanel?.clear();clearPendingReply();retireTasksCreateDraftRequest();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();studioCalendarEntryAvailable=false;studioCalendarZone=null;}if(value.studio?.scope===companyScope){if(studioReminderSeriesAvailable&&typeof value.studio.time_zone==='string'){if(studioReminderSeriesZone!==value.studio.time_zone)window.VanceStudio?.clearReminderSeries?.();studioReminderSeriesZone=value.studio.time_zone;}if(typeof value.studio.todo_create_available==='boolean'){studioTodoCreateAvailable=value.studio.todo_create_available;if(!studioTodoCreateAvailable)window.VanceStudio?.clearTodoCreateEntry?.();}studioLeadQueueAvailable=value.studio.lead_queue_available===true;studioBriefingAvailable=value.studio.briefing_controls_available===true;if(typeof value.studio.tasks_create_available==='boolean'){studioTasksCreateAvailable=value.studio.tasks_create_available;if(!studioTasksCreateAvailable)retireTasksCreateDraftRequest();}const zone=value.studio.calendar_entry_available===true&&typeof value.studio.time_zone==='string'?value.studio.time_zone:null;if(studioCalendarZone!==zone||zone===null){window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}studioCalendarZone=zone;studioCalendarEntryAvailable=zone!==null;}studioMessage(value);}return;}
   if(value.type==='transcript-shadow'){readTranscriptShadow(value);return;}
@@ -2472,7 +2539,19 @@ ws.onmessage=({data})=>{
   if(value.type==='company-availability'){receiveAvailability(value);return;}
   if(value.type==='home-drafts-reset'){homePreference(value.company,true);return;}
   if(value.type==='home-drafts'||value.type==='home-drafts-error'){receiveHome(value);return;}
+  if(['google-connect-offer','google-connect-started','google-connect-result'].includes(value.type)){googleConnectMessage(value);return;}
   if(value.type==='ready'){
+    try{if(sessionStorage.getItem('vance-google-connected')==='1'){sessionStorage.removeItem('vance-google-connected');setTimeout(()=>{
+      if(!connected||closed||companyMuted||browserMute||studioCompanyActive!==false||companyScope!==value.company?.scope)return;
+      const saved=value.studio?.google?.state==='connected';
+      const card=entry('VANCE',saved?'Your Google account is connected. Ask about Gmail or your calendar, and I’ll check what Google allows.':'Google sign-in finished, but I couldn’t verify the saved connection.');
+      if(saved&&value.studio?.google?.unread_review_available===true){
+        const button=document.createElement('button');button.type='button';button.className='google-connect-button';button.textContent='Check unread mail';
+        const note=document.createElement('small');note.textContent='Up to five messages, headers only. You review before anything is read.';
+        button.onclick=()=>{if(!connected||closed||companyMuted||browserMute||studioCompanyActive!==false||companyScope!==value.company?.scope||pending||googleConnecting||el('text').value.trim())return;button.disabled=true;submitText('Review up to five unread Gmail messages');};
+        card.classList.add('google-connect-card');card.append(button,note);
+      }
+    },200);}}catch{}
     connected=true;studioListenPanel?.reset();
     studioOwnerWorkspace=value.studio?.account_kind==='owner'&&value.studio?.enabled===true;
     studioOwnerZone=studioOwnerWorkspace&&typeof value.studio?.time_zone==='string'?value.studio.time_zone:null;
@@ -2496,6 +2575,7 @@ ws.onmessage=({data})=>{
     studioLeadQueueAvailable=value.studio?.lead_queue_available===true;
     studioBriefingAvailable=value.studio?.briefing_controls_available===true;
     studioOwnerOffline=value.studio?.offline===true;
+    studioLocalEssentials=studioOwnerOffline&&value.local_essentials===true;
     studioWordGameAvailable=value.studio_word_game===true&&studioOwnerOffline;
     replyWaitSupported=value.reply_wait_audio_protocol===replyWaitProtocol&&studioOwnerOffline;
     if(el('wait-speech-option'))el('wait-speech-option').hidden=!replyWaitSupported;
@@ -2646,7 +2726,7 @@ ws.onmessage=({data})=>{
     if(/^company erase[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();}
     if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear|erase)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
     if(/^(priority mute|human channel)[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();suspendSpeech();}
-    generation=value.generation;retireHiddenTasksDraftFollowup(value);confirmWordGameStop(generation);studioActionId=null;studioActionReview=null;studioMessage({type:'turn',generation});heard=0;reply='';presentedReply=null;pending=true;pendingReplyFrame(value,'preparing');currentDialogueOwnerLine={line:entry('You',(/^Prepare exact lead follow-up review [a-f0-9]{32}$/.test(value.text)?'Prepare exact lead follow-up review':null)||window.VanceMailDrafts?.ownerLabel(value.text)||window.VanceTasksCreateEntryPanel?.ownerLabel(value.text)||window.VanceCalendarCancel?.ownerLabel(value.text)||window.VanceReminderEntryPanel?.ownerLabel(value.text)||window.VanceCalendarEntryPanel?.ownerLabel(value.text)||window.VanceGmailReply?.ownerLabel(value.text)||window.VanceCalendarOffer?.ownerLabel(value.text)||value.text),generation,scope:companyScope,request:value.request??null};el('partial').textContent='';
+    generation=value.generation;retireHiddenTasksDraftFollowup(value);confirmWordGameStop(generation);studioActionId=null;studioActionReview=null;studioMessage({type:'turn',generation});heard=0;reply='';presentedReply=null;pending=true;pendingReplyFrame(value,'preparing');currentDialogueOwnerLine={line:entry('You',(/^Prepare exact lead follow-up review [a-f0-9]{32}$/.test(value.text)?'Prepare exact lead follow-up review':null)||window.VanceMailDrafts?.ownerLabel(value.text)||window.VanceTasksCreateEntryPanel?.ownerLabel(value.text)||window.VanceCalendarCancel?.ownerLabel(value.text)||window.VanceReminderEntryPanel?.ownerLabel(value.text)||window.VanceCalendarEntryPanel?.ownerLabel(value.text)||window.VanceGmailReply?.ownerLabel(value.text)||window.VanceCalendarOffer?.ownerLabel(value.text)||inboxSelectionLabel(value.text)||value.text),generation,scope:companyScope,request:value.request??null};el('partial').textContent='';
     endSpeech=endSpeech||performance.now();sample=newSample(generation);samples.push(sample);if(samples.length>100)samples.shift();status(value.replayed===true?'Repeating your last reply…':'Thinking locally…');beginWatch();return;
   }
   if(value.type==='playback-pending'){
@@ -2700,14 +2780,14 @@ function retireSession(notify=false,message='Private session ended. Open a new p
   humanRecoveryEnded=true;humanRecoveryScope=null;
   closed=true;smoothPlayback=false;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
   stockVoiceSnapshot(null);
-  studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioReminderSeriesAvailable=false;studioReminderSeriesZone=null;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioConversationActivityAvailable=false;studioRecentDialogueAvailable=false;studioDialogueErasureAvailable=false;studioConversationFocusAvailable=false;studioConversationLanesAvailable=false;studioReferenceShelfAvailable=false;studioReferenceExtractAvailable=false;studioLocalChecklistAvailable=false;studioNwsPublicForecastAvailable=false;studioCrossrefPublicDoiAvailable=false;studioOpenLibraryPublicIsbnAvailable=false;studioWikipediaPublicArticleAvailable=false;studioPublicResearchIntentAvailable=false;studioTasksCreateAvailable=false;studioTodoCreateAvailable=false;studioCalendarEntryAvailable=false;studioCalendarZone=null;studioReadConnectionControls=false;studioLeadQueueAvailable=false;studioBriefingAvailable=false;studioOwnerOffline=false;transcriptShadowEnabled=false;studioActionId=null;studioActionReview=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;currentDialogueOwnerLine=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
+  studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioReminderSeriesAvailable=false;studioReminderSeriesZone=null;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioConversationActivityAvailable=false;studioRecentDialogueAvailable=false;studioDialogueErasureAvailable=false;studioConversationFocusAvailable=false;studioConversationLanesAvailable=false;studioReferenceShelfAvailable=false;studioReferenceExtractAvailable=false;studioLocalChecklistAvailable=false;studioNwsPublicForecastAvailable=false;studioCrossrefPublicDoiAvailable=false;studioOpenLibraryPublicIsbnAvailable=false;studioWikipediaPublicArticleAvailable=false;studioPublicResearchIntentAvailable=false;studioTasksCreateAvailable=false;studioTodoCreateAvailable=false;studioCalendarEntryAvailable=false;studioCalendarZone=null;studioReadConnectionControls=false;studioLeadQueueAvailable=false;studioBriefingAvailable=false;studioOwnerOffline=false;studioLocalEssentials=false;transcriptShadowEnabled=false;studioActionId=null;studioActionReview=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;currentDialogueOwnerLine=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   if(el('studio-locale-sample'))el('studio-locale-sample').value='';localeSaved=null;localeFingerprint=null;populateLocaleMenus(true);
   for(const id of ['send','mic','stop','text','voice','speak-work','export','priority','leave'])el(id).disabled=true;
   status(message);
 }
 function endPrivateSession(message){if(!closed){retireSession(false,message);ws.close();}}
-ws.onclose=event=>{retireSession(false,event.code===1013&&event.reason==='Owner Studio occupied'?'Another owner Studio session is open. Close it before opening a new one. No work was changed.':undefined);studioListenPanel?.clear();};
+ws.onclose=event=>{if(googleRestart){const fresh=googleRestart;googleRestart=null;try{sessionStorage.setItem('vance-google-connected','1');}catch{}location.hash=fresh;location.reload();return;}retireSession(false,event.code===1013&&event.reason==='Owner Studio occupied'?'Another owner Studio session is open. Close it before opening a new one. No work was changed.':undefined);studioListenPanel?.clear();};
 // Preserve internal line breaks and an unsent draft when the authenticated
 // transport cannot accept it. Enter is explicit keyboard submission on
 // desktop; touch Return, Shift+Enter and IME composition remain text input.

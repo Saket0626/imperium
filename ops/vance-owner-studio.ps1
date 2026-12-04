@@ -178,6 +178,8 @@ try {
     if ($vanceWrikeConfigured -and ($vanceConfig['wrike']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['wrike']['account_context'] -cne 'expiring-owner-oauth' -or $vanceConfig['wrike']['existing_work_schedule_entitlement'] -ne $true)) { throw 'Wrike transient-only runtime required' }
     $vanceListsConfigured = -not $Offline -and $vanceConfig['microsoft_lists'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_lists']['enabled'] -eq $true
     if ($vanceListsConfigured -and ($vanceConfig['microsoft_lists']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['microsoft_lists']['account_context'] -cne 'work-school-delegated')) { throw 'Lists transient-only runtime required' }
+    $vanceShiftsConfigured = -not $Offline -and $vanceConfig['microsoft_shifts'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_shifts']['enabled'] -eq $true
+    if ($vanceShiftsConfigured -and ($vanceConfig['microsoft_shifts']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['microsoft_shifts']['account_context'] -cne 'work-school-delegated' -or $vanceConfig['microsoft_shifts']['entitlement'] -cne 'existing-licensed-organizational-shifts-admin-consent')) { throw 'Shifts transient-only runtime required' }
     $vancePlannerConfigured = -not $Offline -and $vanceConfig['microsoft_planner'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_planner']['enabled'] -eq $true
     if ($vancePlannerConfigured -and ($vanceConfig['microsoft_planner']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['microsoft_planner']['account_context'] -cne 'work-school-delegated')) { throw 'Planner transient-only runtime required' }
     $vanceYouTubeConfigured = -not $Offline -and $vanceConfig['youtube'] -is [Collections.IDictionary] -and $vanceConfig['youtube']['enabled'] -eq $true
@@ -482,6 +484,13 @@ try {
         $vanceFailure='existing-protected-microsoft-lists-key-unavailable'
         $vanceProviderKeys[$vanceListsEnv] = Get-VanceProviderSecret $vanceListsEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceListsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Lists read key required' }
+    }
+    if ($vanceShiftsConfigured) {
+        $vanceShiftsEnv = $vanceConfig['microsoft_shifts']['encryption_key_env']
+        if ($vanceShiftsEnv -cnotmatch '^VANCE_MICROSOFT_SHIFTS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Shifts key reference' }
+        $vanceFailure='existing-protected-microsoft-shifts-key-unavailable'
+        $vanceProviderKeys[$vanceShiftsEnv] = Get-VanceProviderSecret $vanceShiftsEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceShiftsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Shifts read key required' }
     }
     if ($vancePlannerConfigured) {
         $vancePlannerEnv = $vanceConfig['microsoft_planner']['encryption_key_env']
@@ -926,6 +935,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Lists key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceShiftsConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'microsoft-shifts-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceShiftsEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceShiftsEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Shifts key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {

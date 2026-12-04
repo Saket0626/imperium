@@ -179,6 +179,16 @@ _DRAFT_PRIOR = re.compile(
     r"still (?:going ahead|happening|on track)|as scheduled|as planned|looking forward to seeing you (?:there|then))\b",
     re.IGNORECASE,
 )
+# A topic-only draft cannot manufacture completed attendance or success.
+# This admits no general semantic truth claim: the bounded phrases must
+# actually occur in the owner's current request before they are presented.
+_DRAFT_PAST_OUTCOME = re.compile(
+    r"\b(?:everything went well|(?:the|our) (?:workshop|session|meeting|event|presentation) "
+    r"(?:went well|was successful)|(?:i|we) (?:really )?enjoyed (?:the|our) "
+    r"(?:workshop|session|meeting|event|presentation)|(?:i|we) (?:attended|participated in) "
+    r"(?:the|our) (?:workshop|session|meeting|event|presentation)|what (?:we|i) covered)\b",
+    re.IGNORECASE,
+)
 _DRAFT_SIGNATURE = re.compile(
     r"(?:^|\n|[.!?]\s+)(?:best(?: regards)?|kind regards|regards|sincerely|cheers|thanks|thank you)\s*,\s*"
     r"([A-Za-z][A-Za-z .'-]{0,49})\s*\.?\s*\Z",
@@ -216,6 +226,8 @@ def unsupported_draft_detail(reply, request):
     if any(literal(match[0]) not in supplied for match in _DRAFT_DETAIL.finditer(reply)):
         return True
     if any(match[0].casefold() not in source for match in _DRAFT_PRIOR.finditer(reply)):
+        return True
+    if any(match[0].casefold() not in source for match in _DRAFT_PAST_OUTCOME.finditer(reply)):
         return True
     signature = _DRAFT_SIGNATURE.search(reply)
     return bool(signature and signature[1].strip(" .").casefold() not in source)

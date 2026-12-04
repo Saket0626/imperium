@@ -587,6 +587,8 @@ def default_catalog(
     include_microsoft_lists=False,
     sentry_enabled=False,
     include_sentry=False,
+    shifts_enabled=False,
+    include_shifts=False,
     planner_enabled=False,
     include_planner=False,
     youtube_enabled=False,
@@ -2318,6 +2320,15 @@ def default_catalog(
                 ReceiptContract(fields, "Exact reviewed Sentry owner organization or accepted-error ingestion aggregate; temporary display only.", True),
                 hints, implementation="pilot" if sentry_enabled is True else "candidate",
             ))
+    if shifts_enabled is True or include_shifts is True:
+        from .microsoft_shifts_provider import CAPABILITIES as SHIFTS_CAPABILITIES, SHIFT_GET, _FIELDS
+        app = AppContract("shifts", "microsoft-shifts", "Microsoft Shifts", ("microsoft shifts", "teams shifts"))
+        apps = (*apps, app)
+        operations = (*operations, OperationContract.from_capability(
+            SHIFT_GET, app, SHIFTS_CAPABILITIES[SHIFT_GET],
+            ReceiptContract((*sorted(_FIELDS), "task_epoch"), "Exact reviewed self-assigned shared shift UTC start/end and last modified; temporary display only.", True),
+            ("metadata for team id", "shift metadata", "shift times"), implementation="pilot" if shifts_enabled is True else "candidate",
+        ))
     if planner_enabled is True or include_planner is True:
         from .microsoft_planner_provider import CAPABILITIES as PLANNER_CAPABILITIES, PLAN_GET, _FIELDS
         app = AppContract("planner", "microsoft-planner", "Microsoft Planner", ("microsoft planner", "planner"))

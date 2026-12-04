@@ -55,6 +55,7 @@ from .read_providers import (
     WRIKE,
     LISTS,
     SENTRY,
+    SHIFTS,
     PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,
@@ -696,6 +697,25 @@ def _configured_independent_read_capabilities(config, spec):
             ref = peer.get("encryption_key_env")
             if (type(ref) is str and ref.casefold() == key_name.casefold()) or peer.get("client_id") == profile["client_id"]:
                 raise ValueError(error)
+    if spec == SHIFTS:
+        from .microsoft_shifts_provider import principal_id, PERSONAL_TENANT, ENTITLEMENT
+        pins = ("expected_subject", "tenant_id", "expected_team_id", "client_id")
+        try:
+            if any(principal_id(profile.get(field)) != profile[field] for field in pins):
+                raise ValueError(error)
+        except ProviderError:
+            raise ValueError(error) from None
+        if (profile["tenant_id"] == PERSONAL_TENANT or profile.get("account_context") != "work-school-delegated"
+            or profile.get("entitlement") != ENTITLEMENT
+            or not re.fullmatch(r"VANCE_MICROSOFT_SHIFTS_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(name in profile for name in ("access_token", "refresh_token", "token", "client_secret", "encryption_key"))):
+            raise ValueError(error)
+        for name, peer in config.items():
+            if name == spec.config_key or type(peer) is not dict:
+                continue
+            ref, client = peer.get("encryption_key_env"), peer.get("client_id")
+            if (type(ref) is str and ref.casefold() == key_name.casefold()) or (type(client) is str and client.casefold() == profile["client_id"]):
+                raise ValueError(error)
     if spec == PLANNER:
         from .microsoft_planner_provider import principal_id, PERSONAL_TENANT
         pins = ("expected_subject", "tenant_id", "expected_group_id", "client_id")
@@ -888,7 +908,7 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
-    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO, SMARTSHEET, VIMEO, MASTODON):
+    if spec in (CHAT, AIRTABLE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO, SMARTSHEET, VIMEO, MASTODON, SHIFTS):
         for name, peer in config.items():
             if name == spec.config_key or type(peer) is not dict:
                 continue
@@ -896,7 +916,7 @@ def _build_independent_read_services(config, store, spec):
             peer_key = os.environ.get(ref) if type(ref) is str else None
             if peer_key == key:
                 raise ValueError(spec.error_prefix + "-key-not-independent")
-            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO, SMARTSHEET, VIMEO, MASTODON) and peer_key:
+            if spec in (AIRTABLE, TODOIST, FIGMA, ZOOM, HUBSPOT, JIRA, CALENDLY, MIRO, MONDAY, BOX, CONFLUENCE, ANALYTICS, SEARCH_CONSOLE, YOUTUBE, PLANNER, SENTRY, LISTS, WRIKE, ZOTERO, SMARTSHEET, VIMEO, MASTODON, SHIFTS) and peer_key:
                 try:
                     equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
                 except (ValueError, binascii.Error):
@@ -965,6 +985,8 @@ def _build_independent_read_services(config, store, spec):
             raise ValueError("microsoft-lists-configured-identity-mismatch")
         if spec == SENTRY and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("organization_id", "expected_organization_id"), ("client_id", "client_id"), ("region", "region"))):
             raise ValueError("sentry-configured-identity-mismatch")
+        if spec == SHIFTS and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("tenant_id", "tenant_id"), ("team_id", "expected_team_id"), ("client_id", "client_id"), ("entitlement", "entitlement"))):
+            raise ValueError("microsoft-shifts-configured-identity-mismatch")
         if spec == PLANNER and any(getattr(grant, attr) != config[spec.config_key][field] for attr, field in (("subject", "expected_subject"), ("tenant_id", "tenant_id"), ("group_id", "expected_group_id"), ("client_id", "client_id"))):
             raise ValueError("microsoft-planner-configured-identity-mismatch")
         if spec == YOUTUBE and (grant.subject != config[spec.config_key]["expected_subject"] or grant.channel_id != config[spec.config_key]["expected_channel_id"]):

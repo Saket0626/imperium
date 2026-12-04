@@ -1,0 +1,11 @@
+.room-detail.literal-reader{margin:10px 0 0;}
+.literal-reader summary{min-height:44px;align-content:center;cursor:pointer;}
+.literal-reader-panel{padding:12px 0 4px;}
+.literal-reader-panel .note{font-size:13px;line-height:1.5;overflow-wrap:anywhere;}
+.literal-reader-panel label{display:block;font-size:13px;font-weight:600;min-width:0;}
+.literal-reader-panel textarea{display:block;width:100%;max-width:100%;min-height:130px;margin:6px 0;resize:vertical;box-sizing:border-box;font:inherit;line-height:1.5;}
+.literal-reader-choices{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px;}
+.literal-reader-choices select{display:block;width:100%;max-width:100%;min-height:44px;margin:5px 0;box-sizing:border-box;}
+.literal-reader-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.literal-reader-actions button{min-height:44px;white-space:normal;max-width:100%;}
+@media(max-width:600px){.literal-reader-choices{grid-template-columns:1fr;gap:5px;}.literal-reader-actions{display:block;}.literal-reader-actions button{width:100%;margin:4px 0;}}

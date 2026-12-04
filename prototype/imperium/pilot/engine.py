@@ -105,6 +105,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "microsoft-lists.item.get",
         "sentry.organization.get",
         "sentry.error_count.get",
+        "shifts.shift.get",
         "planner.plan.get",
         "youtube.video.get",
         "search-console.property.get",
@@ -324,6 +325,9 @@ class Pilot:
         sentry_manager=None,
         sentry_connector=None,
         sentry_capabilities=None,
+        shifts_manager=None,
+        shifts_connector=None,
+        shifts_capabilities=None,
         planner_manager=None,
         planner_connector=None,
         planner_capabilities=None,
@@ -456,6 +460,8 @@ class Pilot:
         self.microsoft_lists_capabilities = dict(microsoft_lists_capabilities or {})
         self.sentry_manager, self.sentry_connector = sentry_manager, sentry_connector
         self.sentry_capabilities = dict(sentry_capabilities or {})
+        self.shifts_manager, self.shifts_connector = shifts_manager, shifts_connector
+        self.shifts_capabilities = dict(shifts_capabilities or {})
         self.planner_manager, self.planner_connector = planner_manager, planner_connector
         self.planner_capabilities = dict(planner_capabilities or {})
         self.youtube_manager, self.youtube_connector = youtube_manager, youtube_connector

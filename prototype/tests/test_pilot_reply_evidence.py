@@ -157,6 +157,25 @@ class ReplyEvidenceTests(unittest.TestCase):
                         present(claim, {}, channel=channel, user_text="Draft an email to Sam").reason
                     )
 
+    def test_grounded_dialogue_trial_unprovided_past_outcome_is_withheld(self):
+        # Exact synthetic model failure from the dialogue-only trial:
+        request = "Draft a note to Mira about Friday's art workshop. Just wording, don't send."
+        raw = (
+            "Hey Mira, just a quick note about Friday’s art workshop — everything went well, "
+            "and I really enjoyed the session. Thought I’d share a quick recap in case you wanted "
+            "to see what we covered. Let me know if you'd like to chat about anything specific "
+            "or if there’s something you’d like to explore next time!"
+        )
+        for channel in ("sms", "voice"):
+            withheld = present(raw, {}, channel=channel, user_text=request)
+            self.assertEqual(withheld.reason, "unsupported-draft-detail")
+            self.assertNotIn("everything went well", withheld.text)
+            neutral = "Hi Mira, could you tell me more about Friday's art workshop?"
+            self.assertEqual(present(neutral, {}, channel=channel, user_text=request).text, neutral)
+            supplied = "Draft a note to Mira saying everything went well and I really enjoyed the session. Just wording, don't send."
+            exact = "Hi Mira, everything went well and I really enjoyed the session."
+            self.assertEqual(present(exact, {}, channel=channel, user_text=supplied).text, exact)
+
     def test_draft_grounding_withholds_actual_model_invented_details(self):
         request = "Draft an email to Sam about tomorrow's workshop. Just compose the wording; don't send it."
         model_draft = (

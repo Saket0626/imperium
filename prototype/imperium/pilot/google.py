@@ -694,9 +694,10 @@ def authorize_google(account_id, client_secrets_file, token_store, expected_emai
     transferring the encrypted credential database and key through a secret
     channel, or a separately configured web OAuth flow.
     """
-    from google_auth_oauthlib.flow import InstalledAppFlow
+    from google_auth_oauthlib import flow as oauth_flow
+    from oauthlib.oauth2 import OAuth2Error
 
-    class BoundedInstalledAppFlow(InstalledAppFlow):
+    class BoundedInstalledAppFlow(oauth_flow.InstalledAppFlow):
         def fetch_token(self, **kwargs):
             kwargs["timeout"] = TIMEOUT
             return super().fetch_token(**kwargs)
@@ -724,7 +725,7 @@ def authorize_google(account_id, client_secrets_file, token_store, expected_emai
             port=0,
             timeout_seconds=180,
             authorization_prompt_message=None,
-            success_message="VANCE sign-in finished. You can close this window.",
+            success_message="VANCE received your Google response. Return to VANCE for connection status.",
             access_type="offline",
             prompt="consent",
         )
@@ -767,7 +768,17 @@ def authorize_google(account_id, client_secrets_file, token_store, expected_emai
         return token_store.status(account_id)
     except ProviderError:
         raise
-    except Exception:
+    except OAuth2Error as error:
+        # Only known OAuth error categories leave this boundary. Never pass
+        # through provider descriptions, account data or callback URLs.
+        code = getattr(error, "error", None)
+        if code == "access_denied":
+            raise ProviderError("google-authorization-denied") from None
+        raise ProviderError("google-authorization-failed") from None
+    except Exception as error:
+        timeout_type = getattr(oauth_flow, "WSGITimeoutError", None)
+        if isinstance(timeout_type, type) and isinstance(error, timeout_type):
+            raise ProviderError("google-authorization-timeout") from None
         raise ProviderError("google-authorization-failed") from None
 
 

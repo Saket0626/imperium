@@ -45,6 +45,7 @@ from .read_providers import (
     WRIKE,
     LISTS,
     SENTRY,
+    SHIFTS,
     PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,
@@ -92,6 +93,7 @@ SUPPORTED = frozenset(
         WRIKE.namespace,
         LISTS.namespace,
         SENTRY.namespace,
+        SHIFTS.namespace,
         PLANNER.namespace,
         YOUTUBE.namespace,
         SEARCH_CONSOLE.namespace,
@@ -591,6 +593,12 @@ def _choices(namespace, grant):
     if namespace == SENTRY.namespace:
         from .sentry_provider import ORG_GET
         return (SENTRY, "Organization", ((grant.organization_id, ((ORG_GET, "Prepare organization metadata", f'Read Sentry metadata for organization ID "{grant.organization_id}"'),)),))
+    if namespace == SHIFTS.namespace:
+        from .microsoft_shifts_provider import SHIFT_GET
+        return (SHIFTS, "Saved target", tuple(
+            (target, ((SHIFT_GET, "Prepare shared shift times", f'Read Microsoft Shifts metadata for team ID "{grant.team_id}" shift ID "{target}"'),))
+            for target in grant.shift_ids
+        ))
     if namespace == PLANNER.namespace:
         from .microsoft_planner_provider import PLAN_GET
         return (PLANNER, "Plan", tuple(

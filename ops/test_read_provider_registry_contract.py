@@ -68,6 +68,7 @@ CATALOG_FLAGS = {
     "wrike-read": "wrike",
     "microsoft-lists-read": "microsoft_lists",
     "sentry-read": "sentry",
+    "microsoft-shifts-read": "shifts",
     "microsoft-planner-read": "planner",
     "youtube-read": "youtube",
     "google-search-console-read": "search_console",

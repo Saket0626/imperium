@@ -705,6 +705,14 @@ SENTRY = ReadProvider(
     ("sentry", "sentry-read"), ("sentry:%", "sentry-read:%"), "sentry_plan",
     ("subject", "organization_id", "client_id", "region"), metadata_retention="transient-only",
 )
+SHIFTS = ReadProvider(
+    "microsoft-shifts-read", "microsoft-shifts", "shifts", "microsoft_shifts",
+    "microsoft_shifts_provider", "MicrosoftShiftsConnector", "microsoft_shifts_connection", "MicrosoftShiftsConnectionStore",
+    frozenset({"shifts.shift.get"}), (("shifts", "Microsoft Shifts"),),
+    "Connected Microsoft Shifts account", ("microsoft shifts account", "teams shifts account"), "microsoft-shifts", "microsoft_subject",
+    ("microsoft-shifts", "microsoft-shifts-read"), ("shifts:%", "microsoft-shifts:%", "microsoft-shifts-read:%"), "microsoft_shifts_plan",
+    ("subject", "tenant_id", "team_id", "client_id"), metadata_retention="transient-only",
+)
 PLANNER = ReadProvider(
     "microsoft-planner-read", "microsoft-planner", "planner", "microsoft_planner",
     "microsoft_planner_provider", "MicrosoftPlannerConnector", "microsoft_planner_connection", "MicrosoftPlannerConnectionStore",
@@ -788,6 +796,7 @@ READ_PROVIDERS = (
     WRIKE,
     LISTS,
     SENTRY,
+    SHIFTS,
     PLANNER,
     YOUTUBE,
     SEARCH_CONSOLE,

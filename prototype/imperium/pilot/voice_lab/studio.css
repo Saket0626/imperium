@@ -901,3 +901,10 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 #studio-combined-day-plan .day-plan-section{min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}
 #studio-combined-day-plan .day-plan-section h4{margin:0 0 5px}
 #studio-combined-day-plan .day-plan-section p{margin:5px 0 0}
+
+#thread .google-connect-card { width: min(420px,91%); padding: 18px; background: #fff; border: 1px solid #ddd8cf; border-radius: 4px 16px 16px 16px; box-shadow: 0 5px 18px #20202009; }
+.google-connect-card p { font-size: 14px; color: #5d5951; margin: 10px 0 14px; }
+.google-connect-card .google-connect-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #fff; border: 1px solid #c8c7c3; border-radius: 8px; color: #292724; font: inherit; font-weight: 600; cursor: pointer; padding: 12px; }
+.google-connect-card .google-connect-button:hover { background: #f4f3f0; }
+.google-connect-card .google-connect-button span { font-weight: 800; color: #4285f4; font-size: 20px; }
+.google-connect-card small { display: block; font-size: 11px; line-height: 1.5; color: #77736c; margin-top: 10px; }

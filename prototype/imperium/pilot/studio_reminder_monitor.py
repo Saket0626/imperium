@@ -105,6 +105,21 @@ class ReminderMonitor:
             raise ValueError("owner-state-unavailable") from None
         self._retired = False
 
+    def launch_binding(self) -> str:
+        """Opaque current admission identity for the exact local Essentials launch.
+
+        Only the stored DB/owner identity is carried to the launcher, not a
+        reminder, count, due time, owner phone, or account/provider record.
+        The launcher independently reconstructs it under its existing locks.
+        This fingerprint is a context fence, never credential or authority.
+        """
+        if self._retired or self._owner is None:
+            raise ValueError("owner-state-unavailable")
+        return sha256(json.dumps(
+            [str(self._database), self._file, self._account, self._owner.hex()],
+            separators=(",", ":"),
+        ).encode()).hexdigest()
+
     def poll(self, *, now: float | None = None) -> Status:
         """Return only an attention state, never counts, IDs, text or timings.
 

@@ -140,6 +140,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "microsoft-lists.item.get",
                 "sentry.organization.get",
                 "sentry.error_count.get",
+                "shifts.shift.get",
                 "planner.plan.get",
                 "youtube.video.get",
                 "search-console.property.get",

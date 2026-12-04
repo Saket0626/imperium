@@ -40,9 +40,12 @@ def _connection(session, account, publication_pending):
         if status.get("reason") not in {"google-not-connected", "google-reconnect-required"}:
             return {"state": "unavailable", "reason": "Saved authorization could not be verified."}
         return {"state": "disconnected", "reason": "No usable saved authorization."}
+    from .studio_gmail_inbox import grant_available
+
     return {
         "state": "connected",
         "reason": "Saved authorization; provider reachability was not checked.",
+        "unread_review_available": grant_available(session, status),
     }
 
 
@@ -317,6 +320,13 @@ def snapshot(session, *, external_execution=False):
             ),
             "voice": voice,
             "google": connection_info,
+            "google_chat_setup_available": bool(
+                visibility == "normal"
+                and account["provisioned"]
+                and getattr(session, "local_review_enabled", False)
+                and connection_info.get("state") == "disconnected"
+                and callable(getattr(session.pilot, "google_chat_consent", None))
+            ),
             **{
                 spec.runtime: read_statuses[spec.namespace]
                 for spec in READ_PROVIDERS

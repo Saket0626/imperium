@@ -1,5 +1,42 @@
 # VANCE project state
 
+## Current product work — first-value connected inbox and grounded delivery
+
+See [grounded delivery checkpoint](docs/grounded-delivery-20261204.md).
+Actual browser consent→bounded unread metadata review→select actual
+header→separate exact message review, three fixture GETs, zero model calls
+or sends, no live consent. Exact informal reference fixes measured slang
+miss in shared SMS/voice fast path; new conservative draft outcome guard
+blocks actual model fabrication without rejecting supplied literal facts.
+Actual Qwen dialogue-only trial 6/8 vs 7/8 raw gates, semantic draft
+regression and slow outlier, no prompt promotion. Synthetic Silero cadence
+30 cases with 3 false overlap adaptations, no promotion; real local Store
+64-owner/256-turn four-run queue experiment no wrong/duplicate claim,
+index throughput not better, no promotion. 166 related tests plus targeted
+current selection, real Chrome proof; immutable package regression
+recorded separately. Keep all external live gates and $0 cap.
+
+
+## Current source quality audit — 2026-12-04 (not a pushed release)
+
+See [system quality audit](docs/system-quality-audit-20261204.md) for exact
+source inventory, original failures, corrections and product-track gates.
+Previous immutable 49d172c8 full run 4,345 cases / 1 fail / 1 error / 9 skips;
+both failing paths independently reconciled, no full pass claim. New bounded
+final trial carrier local wait (concurrent duplicate no extra hop, late
+timeout no result), clock-consistent watch fixture; fixed Google handler
+shadowing model readiness and stale browser fixture asset map. First-time
+Google composer shortcut and real Chrome denied/cancel/retry → one fixture
+Gmail GET after exact approval. 351 integrated current-source fixtures and
+later focused tests pass, multiple actual Chrome/native Tk fixtures pass.
+568 exact source-snapshot wheel runtime byte matches/74 static routes,
+active pilot lint and all runtime undefined-name/syntax checks pass.
+49 scoped directory surfaces (48 independent read families, 74 read ops),
+not live accounts. Owner service Disabled, SMS0, public origin/bind off.
+No spend/live effects/model promotion; working tree not committed in this
+direct task, prior unrelated changes preserved. Full acceptance open.
+
+
 ## Current product checkpoint — verified warm voice join, blinded human rater, timezone and Mastodon
 
 Integrated current source 166/166 in 109.297s, no skips/failures.

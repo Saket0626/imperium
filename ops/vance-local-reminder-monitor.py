@@ -92,6 +92,29 @@ def launch_studio(account, config, device):
     )
 
 
+def launch_local_essentials(account, config, binding):
+    """Explicit click only, use the installed existing no-model runner."""
+    try:
+        from run_shared_voice_studio import isolated_environment
+    except (ImportError, OSError):
+        raise OSError("local-essentials-launch-unavailable") from None
+
+    python = ROOT / ".vance/activity-env/Scripts/python.exe"
+    runner = ROOT / "ops/run_offline_essentials.py"
+    if not python.is_file() or not runner.is_file():
+        raise OSError("local-essentials-launch-unavailable")
+    return subprocess.Popen(
+        [str(python), str(runner), "--account", account, "--config", str(config.resolve()),
+         "--monitor-binding", binding, "--open-browser"],
+        cwd=ROOT,
+        env=isolated_environment(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+
+
 class MonitorWindow:
     def __init__(
         self,
@@ -102,18 +125,21 @@ class MonitorWindow:
         *,
         desktop=interactive_desktop,
         launch=launch_studio,
+        launch_essentials=launch_local_essentials,
         clock=time.time,
     ):
         self.root, self.account, self.config, self.device = root, account, config, device
         self.desktop, self.launch = desktop, launch
+        self.launch_essentials = launch_essentials
         self.clock = clock
         self.monitor = None
         self.database = None
         self.child = None
+        self.child_mode = None
         self.timer = None
         root.title("VANCE | Local reminder monitor")
         root.configure(bg=PAPER)
-        root.minsize(420, 260)
+        root.minsize(420, 300)
         root.columnconfigure(0, weight=1)
         root.protocol("WM_DELETE_WINDOW", self.close)
         try:
@@ -166,11 +192,20 @@ class MonitorWindow:
             style="Monitor.TButton",
         )
         self.open.grid(row=0, column=1, sticky="w")
+        self.essentials = ttk.Button(
+            buttons, text="Open Local Essentials", command=self.open_essentials,
+            state="disabled", style="Monitor.TButton",
+        )
+        self.essentials.grid(row=1, column=0, columnspan=2, sticky="w", pady=(7, 0))
         self.toggle.focus_set()
 
     def _show(self, text, detail, *, attention=False):
         self.status.configure(text=text, fg=ACCENT if attention else INK)
         self.detail.configure(text=detail)
+
+    def _launch_state(self, enabled):
+        for button in (self.open, self.essentials):
+            button.configure(state="normal" if enabled else "disabled")
 
     def _stop_timer(self):
         if self.timer is not None:
@@ -182,7 +217,7 @@ class MonitorWindow:
         self.monitor = None
         self.database = None
         self.toggle.configure(text="Start monitoring")
-        self.open.configure(state="disabled")
+        self._launch_state(False)
         self._show(
             "Monitoring is off",
             "No reminder status is shown. Start again to check the current owner profile.",
@@ -213,7 +248,7 @@ class MonitorWindow:
             return
         if not self.desktop():
             self._show("No reminder shown", "Monitoring notices are hidden until your desktop is available.")
-            self.open.configure(state="disabled")
+            self._launch_state(False)
         else:
             try:
                 same_database = database_from_config(self.config) == self.database
@@ -235,11 +270,11 @@ class MonitorWindow:
                 )
                 return
             running = self.child is not None and self.child.poll() is None
-            self.open.configure(state="normal" if status != "unavailable" and not running else "disabled")
+            self._launch_state(status != "unavailable" and not running)
             if status == "ready":
                 self._show(
                     "A reminder is ready",
-                    "Open Studio to read or manage it. Nothing has been sent or acknowledged.",
+                    "Open Studio or Local Essentials to read or manage it. Nothing has been sent or acknowledged.",
                     attention=True,
                 )
             elif status == "unavailable":
@@ -254,11 +289,22 @@ class MonitorWindow:
                 )
             if running:
                 self.detail.configure(
-                    text="Offline Studio has been requested. Use its own close / stop controls."
+                    text=f"{self.child_mode} has been requested. Use its own close / stop controls."
                 )
+            elif self.child is not None:
+                if self.child.poll() != 0:
+                    self.detail.configure(text=f"{self.child_mode} could not open or stay open. You may try again.")
+                self.child = None
+                self.child_mode = None
         self.timer = self.root.after(POLL_MS, self.refresh)
 
     def open_studio(self):
+        self._open(essentials=False)
+
+    def open_essentials(self):
+        self._open(essentials=True)
+
+    def _open(self, *, essentials):
         # Recheck immediately. A painted cue is never authority for a launch.
         try:
             same_database = database_from_config(self.config) == self.database
@@ -274,12 +320,15 @@ class MonitorWindow:
             self._stop_timer()
             self.refresh()
             return
+        mode = "Local Essentials" if essentials else "Offline Studio"
         try:
-            self.child = self.launch(self.account, self.config, self.device)
-        except OSError:
-            self._show(
-                "Studio could not open", "Open the existing VANCE Studio - Offline shortcut or try again."
-            )
+            if essentials:
+                self.child = self.launch_essentials(self.account, self.config, self.monitor.launch_binding())
+            else:
+                self.child = self.launch(self.account, self.config, self.device)
+            self.child_mode = mode
+        except (OSError, ValueError):
+            self._show(f"{mode} could not open", "Open the corresponding existing VANCE Studio shortcut or try again.")
             return
         self._stop_timer()
         self.refresh()

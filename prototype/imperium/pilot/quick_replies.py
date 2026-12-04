@@ -16,8 +16,18 @@ from .profiles import effective_profile, timezone_label
 
 VERSION = "vance-quick-replies-v2"
 CLOCK_VERSION = "vance-host-clock-v3"
+TIP_VERSION = "vance-host-tip-v1"
 _UNSIGNED_NUMBER = r"(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?"
 _NUMBER = rf"-?{_UNSIGNED_NUMBER}"
+# A quoted bill and tip rate are arithmetic, not a payment authorization.
+# Accept only a standalone tip calculation with an exact nonnegative rate
+# and at most two decimal places in the bill. No implicit currency conversion.
+_TIP = re.compile(
+    r"(?:(?:what is|what's|whats|calculate|how much is) (?:a )?)?"
+    r"(?P<rate>(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,2})?)\s*(?:%|percent) tip (?:on|for) "
+    r"(?P<currency>\$)?(?P<bill>(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?)"
+    r"(?:,? (?:and (?:the )?total|total too|including total))?"
+)
 _MATH = re.compile(
     rf"(?:(?:what is|what's|calculate)\s+)?({_NUMBER})\s*"
     rf"(\+|-|\*|/|×|÷|plus|minus|times|multiplied by|divided by)\s*({_NUMBER})",
@@ -254,6 +264,34 @@ def _clock_answer(normalized, profile, now, timezone_name):
     return QuickReply(reply, "local-time", (source,))
 
 
+def _tip_answer(normalized, profile):
+    match = _TIP.fullmatch(normalized)
+    if match is None:
+        return None
+    rate = Fraction(match["rate"])
+    if rate > 100:
+        # Could be intentional but requires clarification rather than a guess.
+        return None
+    bill = Fraction(match["bill"])
+    # Round the actual tip to cents half-up, then add it to the exact bill.
+    # Fraction avoids binary-float rounding at e.g. 10% of 12.35.
+    raw_cents = bill * rate
+    tip_cents = (raw_cents + Fraction(1, 2)) // 1
+    total_cents = bill * 100 + tip_cents
+    currency = match["currency"] or ""
+    def amount(cents):
+        units, remainder = divmod(int(cents), 100)
+        return f"{currency}{units}.{remainder:02d}"
+    tip, total = amount(tip_cents), amount(total_cents)
+    if profile == "butler":
+        text = f"The tip is {tip}, bringing the total to {total}."
+    elif profile == "robotic":
+        text = f"Tip: {tip}. Total: {total}."
+    else:
+        text = f"{tip} tip, so {total} total."
+    return QuickReply(text, "tip")
+
+
 def answer(text, preferences, *, channel, now, timezone_name):
     if type(text) is not str or not 1 <= len(text) <= 160:
         return None
@@ -264,6 +302,19 @@ def answer(text, preferences, *, channel, now, timezone_name):
     clock = _clock_answer(normalized.replace("’", "'"), profile, now, timezone_name)
     if clock is not None:
         return clock
+    tip = _tip_answer(normalized.replace("’", "'"), profile)
+    if tip is not None:
+        return tip
+    from .informal_language import VERSION as informal_version, definition
+
+    if (sense := definition(normalized)) is not None:
+        term, meaning = sense
+        prefix = "In informal usage" if profile == "butler" else "In slang"
+        return QuickReply(
+            f'{prefix}, “{term}” {meaning}.',
+            "informal-reference",
+            ({"kind": "local-lexicon", "version": informal_version, "term": term},),
+        )
     match = _MATH.fullmatch(normalized)
     spoken_match = _SPOKEN_MATH.fullmatch(normalized) if match is None else None
     match = match or spoken_match
@@ -300,6 +351,8 @@ def record_timing(timings, reply):
         version = (
             CLOCK_VERSION
             if reply.route in {"local-time", "local-date", "local-clock-unavailable"}
-            else VERSION
+            else TIP_VERSION if reply.route == "tip" else (
+                reply.sources[0]["version"] if reply.route == "informal-reference" else VERSION
+            )
         )
         timings.update(reply_route=f"{version}:{reply.route}", fact_sources=list(reply.sources))

@@ -24,3 +24,10 @@ This is a real local degraded-mode fallback for private tools, not a claim that 
 Final source-pinned integrated browser run D repeated all five stages, 11 exact source hashes unchanged, local launcher ready 0.656s, authenticated mode visible 1.375s, usable room 1.422s from synthetic launcher spawn. Strict child, port, URL and browser closure. Report .vance/offline-essentials-browser-20261202-d/report.json SHA256 0495330a75b8e85cd962ffa761c9bc59efde952f292a591fb099e80a4fc63195. No model, ASR, provider or spending.
 
 The normal/Offline startup failure status now names the installed Local Essentials fallback rather than only suggesting another model restart. Experimental trial wording remains separate; no automatic mode switch. Five actual preparation browser gates passed; .vance/preparation-essentials-fallback-20261202/report.json SHA256 8f7e5ba184326067f75b249b6c82fab2abdf8ca5c616274e4b62f39c87852cc2.
+
+The independent [local reminder monitor](local-reminder-monitor.md) now also
+provides an explicit **Open Local Essentials** choice alongside its regular
+Offline Studio option. It supplies the same current exact owner admission
+fence under the existing Studio/worker locks; it never auto-launches or exposes
+reminder details. Actual synthetic native Tk and private Chromium due-notice
+proof is documented in the monitor record.

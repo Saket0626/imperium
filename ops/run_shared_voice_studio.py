@@ -628,6 +628,10 @@ def owner_review_settings(args, state, *, inherited=None):
             if not key:
                 raise StudioError(f"owner-review-protected-{label}-key-unavailable")
             selected[provider] = {"encryption_key_env": key_env}
+            if provider == "google":
+                client = config[provider].get("client_secrets_file")
+                if isinstance(client, str) and Path(client).is_absolute() and Path(client).is_file():
+                    selected[provider]["client_secrets_file"] = client
             if provider != "google":
                 selected[provider].update(enabled=True, operations=config[provider]["operations"])
                 # The minimized child profile must retain fields which the
@@ -659,6 +663,9 @@ def owner_review_settings(args, state, *, inherited=None):
                         selected[provider][field] = config[provider][field]
                 elif provider == "sentry":
                     for field in ("expected_subject", "expected_organization_id", "client_id", "region", "account_context"):
+                        selected[provider][field] = config[provider][field]
+                elif provider == "microsoft_shifts":
+                    for field in ("expected_subject", "tenant_id", "expected_team_id", "client_id", "account_context", "entitlement"):
                         selected[provider][field] = config[provider][field]
                 elif provider == "microsoft_planner":
                     for field in ("expected_subject", "tenant_id", "expected_group_id", "client_id", "account_context"):
@@ -755,7 +762,7 @@ def owner_review_settings(args, state, *, inherited=None):
                 "encryption_key_env": key_env,
             }
             keys[key_env] = key
-        for provider in ("todoist", "figma", "zoom", "hubspot", "jira", "calendly", "miro", "monday", "box", "confluence", "google_analytics", "google_search_console", "youtube", "microsoft_planner", "sentry", "microsoft_lists", "wrike", "zotero", "smartsheet", "vimeo", "mastodon"):
+        for provider in ("todoist", "figma", "zoom", "hubspot", "jira", "calendly", "miro", "monday", "box", "confluence", "google_analytics", "google_search_console", "youtube", "microsoft_planner", "sentry", "microsoft_lists", "wrike", "zotero", "smartsheet", "vimeo", "mastodon", "microsoft_shifts"):
             if provider not in selected:
                 continue
             from imperium.pilot.google_tasks_create_setup import _key_material

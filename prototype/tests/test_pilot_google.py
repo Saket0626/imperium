@@ -1308,6 +1308,25 @@ class GoogleTests(unittest.TestCase):
             self.assertTrue(factory.call_args.kwargs["autogenerate_code_verifier"])
         return result
 
+    def test_oauth_denial_and_timeout_are_sanitized_without_publication(self):
+        from google_auth_oauthlib.flow import WSGITimeoutError
+        from oauthlib.oauth2 import AccessDeniedError
+
+        before = self.tokens.status("owner")
+        identity = {"sub": "verified-subject", "email": "owner@example.test", "email_verified": True}
+        for failure, code in (
+            (AccessDeniedError(description="fixture-sensitive-provider-description"), "google-authorization-denied"),
+            (WSGITimeoutError("fixture-sensitive-callback"), "google-authorization-timeout"),
+        ):
+            def fail():
+                raise failure
+
+            with self.subTest(code=code), self.assertRaises(ProviderError) as outcome:
+                self.oauth_fixture(identity, during_login=fail)
+            self.assertEqual(outcome.exception.code, code)
+            self.assertNotIn("fixture-sensitive", str(outcome.exception))
+            self.assertEqual(self.tokens.status("owner"), before)
+
     def test_oauth_identity_and_actual_scopes_are_checked(self):
         identity = {"sub": "verified-subject", "email": "owner@example.test", "email_verified": True}
         result = self.oauth_fixture(identity, scope="openid https://www.googleapis.com/auth/userinfo.email")

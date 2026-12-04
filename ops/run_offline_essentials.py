@@ -25,10 +25,27 @@ def parser():
     p.add_argument("--account",required=True,dest="owner_account")
     p.add_argument("--minutes",type=int,choices=range(1,31),default=30)
     p.add_argument("--open-browser",action="store_true")
+    p.add_argument("--monitor-binding",help="exact current local reminder-monitor admission fence")
     p.add_argument("--url-file",type=Path)
     p.add_argument("--stop-file",type=Path)
     p.add_argument("--report-file",type=Path)
     return p
+
+
+def check_monitor_binding(args,state):
+    expected=getattr(args,"monitor_binding",None)
+    if expected is None:
+        return
+    from hmac import compare_digest
+    from imperium.pilot.studio_reminder_monitor import ReminderMonitor
+    try:
+        if not re.fullmatch(r"[a-f0-9]{64}",expected):
+            raise ValueError()
+        fresh=ReminderMonitor(state/"pilot.sqlite3",args.owner_account)
+        if not compare_digest(fresh.launch_binding(),expected):
+            raise ValueError()
+    except (ValueError,TypeError,OSError):
+        raise studio.StudioError("reminder-monitor-admission-changed") from None
 
 
 def run(args,stop,report):
@@ -49,6 +66,7 @@ def run(args,stop,report):
         guards.callback(worker.close)
         if state!=studio.read_owner_state(args.owner_config,args.owner_account):
             raise studio.StudioError("owner-state-changed")
+        check_monitor_binding(args,state)
         run_dir=studio.STUDIO/"runs"/uuid4().hex
         run_dir.mkdir(parents=True,exist_ok=False)
         url=studio.private_file(args.url_file or run_dir/"session.url")
@@ -72,6 +90,10 @@ def run(args,stop,report):
         lifetime=WindowsLifetime()
         child=None
         try:
+            if getattr(args,"monitor_binding",None) is not None:
+                if state!=studio.read_owner_state(args.owner_config,args.owner_account):
+                    raise studio.StudioError("owner-state-changed")
+                check_monitor_binding(args,state)
             child=studio.start_process(command,env)
             link=studio.wait_until(lambda:studio.private_url(url,port),[child],stop,20,
                                    "local-essentials-browser-not-ready")
