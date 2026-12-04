@@ -13,8 +13,11 @@ regression and slow outlier, no prompt promotion. Synthetic Silero cadence
 30 cases with 3 false overlap adaptations, no promotion; real local Store
 64-owner/256-turn four-run queue experiment no wrong/duplicate claim,
 index throughput not better, no promotion. 166 related tests plus targeted
-current selection, real Chrome proof; immutable package regression
-recorded separately. Keep all external live gates and $0 cap.
+current selection, real Chrome proof (223/212 ms click-to-review, zero
+model calls). Exact corrected archive 26acb30a: 451/451 passed in
+181.919s, 570 runtime file byte matches, exact wheel and launcher proof.
+Earlier Windows generated-data line-ending failure preserved and fixed;
+no full-suite acceptance claim. Keep all external live gates and $0 cap.
 
 
 ## Current source quality audit — 2026-12-04 (not a pushed release)

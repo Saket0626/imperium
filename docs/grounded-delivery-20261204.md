@@ -107,3 +107,36 @@ acceptance are separate gates. No live carrier request; original uncertain
 SMS and Bandwidth 403 remain intact. Native iMessage/RCS, real handset,
 real Google consent, real Hume access and human listening/comfort still
 require their independent real-world acceptance. $0.
+
+## Browser timing and immutable archive reconciliation
+
+Actual source-pinned Chromium, authenticated local host, synthetic Google
+OAuth and HTTP: denied/cancelled consent followed by one saved grant;
+three exact fixture GETs, zero model calls during the inbox interaction,
+zero sends and zero actual provider requests. Click to readable approval
+card: unread search 222.9 ms, selected message 212.4 ms (one measured run;
+not external OAuth/network latency). Same-identity reconnect was also
+verified separately. Browser timing evidence:
+`.vance/google-inbox-timed-proof-20261204-023709/report.json`, SHA-256
+`6566ddc42152d9c82fed4c5e0097a89a8dcae3b433731dc5d36a36f13effe3e9`.
+
+Original exact commit `5423211196f71ccf81f94377fd0f44a7eeed6345`:
+570 runtime files matched wheel bytes, exact wheel import passed; 451
+fixtures in 168.462s, one failure, no errors or skips. Windows Git archive
+export converted generated LF artifacts to CRLF, breaking the exact data
+reproducibility assertion. Retain original failing report
+`.vance/grounded-release-archive-20261204-023551/report.json`, SHA-256
+`a39de309a81ea9247b13e2a10877c53b1497673a21510939b2b5cf0e3edb1a6c`.
+Corrected in `26acb30ae2a8d5bd17d741fe6360dc0d5c7761f0` with explicit LF
+attributes for generated JSONL, manifest and generated few-shot Markdown.
+Archived few-shot and training bytes independently matched local generated
+artifacts; no change to the assertion or production runtime.
+
+Corrected exact archive: **451/451 passing, no failures, errors or skips**
+in 181.919s across 29 modules. Offline wheel built in 2.313s,
+570 packaged runtime files matched source bytes; fixture execution
+imported the exact wheel and Windows launcher interpreter proof passed.
+Wheel SHA-256 `48a23498a31b0d2a32fe6251e41c8e781aef59dbd9ecdd8280fc8f8801b4bd29`.
+Report `.vance/grounded-release-archive-fixed-20261204/report.json`,
+SHA-256 `165522e75ec1fde8ee847b35b015ed2499519418bae5499236050c216ad15325`. This is a scoped
+immutable release gate, not a repeat of the earlier 4,345-case full suite. $0 actual spend.

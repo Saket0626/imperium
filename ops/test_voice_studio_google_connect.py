@@ -93,8 +93,10 @@ def run(chrome, output, *, reconnect=False):
             f.http.messages["source1"] = source_message()
             js("document.getElementById('speak').checked=false;document.getElementById('speak').dispatchEvent(new Event('change'));window.readReviews=[];ws.addEventListener('message',e=>{try{const v=JSON.parse(e.data);if(v.type==='local-review'&&v.review)readReviews.push(v.review)}catch{}})")
             model_count=len(f.model.contexts)
+            started=time.perf_counter()
             click("#thread .google-connect-card button")
             until(lambda: js("readReviews.some(r=>r.operation==='gmail.search')"), seconds=15)
+            search_review_ms=(time.perf_counter()-started)*1000
             inbox=js("readReviews.find(r=>r.operation==='gmail.search')")
             assert inbox["arguments"]=={"query":"in:inbox is:unread","max_results":5}
             assert f.store.task(inbox["action_id"])["state"]=="proposed" and not f.http.calls
@@ -109,8 +111,10 @@ def run(chrome, output, *, reconnect=False):
             js("document.querySelector('.action-result').scrollIntoView({block:'center'})")
             shot("05-unread-result")
             # The owner selects the exact verified header, not a guessed ID.
+            started=time.perf_counter()
             click('button[aria-label="Review reading Schedule"]')
             until(lambda: js("readReviews.some(r=>r.operation==='gmail.read')"), seconds=15)
+            message_review_ms=(time.perf_counter()-started)*1000
             assert len(f.model.contexts)==model_count
             selected = js("readReviews.find(r=>r.operation==='gmail.read')")
             assert selected["arguments"]=={"message_id":"source1"}
@@ -124,6 +128,14 @@ def run(chrome, output, *, reconnect=False):
             assert len(f.http.calls)==3 and all(call[0]=="GET" for call in f.http.calls) and f.http.send_count==0
             js("document.querySelector('.action-result').scrollIntoView({block:'center'})")
             shot("06-first-verified-read")
+            (output/"report.json").write_text(json.dumps({
+                "complete":True,"evidence":"actual Chromium and authenticated host, synthetic OAuth and GoogleHTTP",
+                "same_identity_reconnect":reconnect,"consent_attempts":len(calls),
+                "new_saved_grants":f.tokens.revision("owner")-initial,
+                "fixture_http_gets":len(f.http.calls),"model_calls_for_inbox":len(f.model.contexts)-model_count,
+                "search_click_to_review_ms":round(search_review_ms,1),"message_click_to_review_ms":round(message_review_ms,1),
+                "provider_sends":f.http.send_count,"actual_provider_calls":0,"spend":0
+            },indent=2),encoding="utf8")
             print("PASS: browser consent, denial/cancel/retry, fresh session, bounded unread search, selected exact verified read, zero model calls or sends.")
     finally:
         f.doCleanups()
