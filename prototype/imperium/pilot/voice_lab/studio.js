@@ -2330,7 +2330,7 @@
   function memoryLive(){return memoryEnabled&&memoryContextReady&&ready&&!muted&&!ended&&!$('send').disabled&&latestScope>=0&&typeof memoryRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
 
   const directoryStateLabels={connected:'Saved authorization',disconnected:'Not connected','not-configured':'Setup needed',unavailable:'Verification unavailable'};
-  const knownSetupDependency=Object.freeze({'mastodon-read':'provider-policy-and-admission','vimeo-read':'provider-policy-and-admission','smartsheet-read':'provider-policy-and-admission','zotero-read':'provider-policy-and-admission','wrike-read':'provider-policy-and-admission','microsoft-lists-read':'provider-policy-and-admission','sentry-read':'provider-policy-and-admission','microsoft-shifts-read':'provider-policy-and-admission','microsoft-planner-read':'provider-policy-and-admission','youtube-read':'provider-policy-and-admission','google-search-console-read':'provider-policy-and-admission','google-analytics-read':'provider-policy-and-admission','confluence-read':'provider-policy-and-admission','box-read':'provider-policy-and-admission','monday-read':'provider-policy-and-admission','miro-read':'provider-policy-and-admission','calendly-read':'provider-policy-and-admission','jira-read':'provider-policy-and-admission','hubspot-read':'provider-policy-and-admission','zoom-read':'provider-policy-and-admission','figma-read':'provider-policy-and-admission','todoist-read':'provider-policy-and-admission','airtable-read':'provider-policy-and-admission','google-classroom-read':'provider-policy-and-admission','microsoft-onenote-read':'provider-policy-and-admission','trello-read':'provider-policy-and-admission','gitlab-read':'provider-policy-and-admission','google-forms-read':'provider-policy-and-admission','google-chat-read':'provider-policy-and-admission','discord-read':'signed-interaction-relay','slack-read':'private-https-redirect'});
+  const knownSetupDependency=Object.freeze({'outlook-contacts-read':'provider-policy-and-admission','microsoft-teams-read':'provider-policy-and-admission','mastodon-read':'provider-policy-and-admission','vimeo-read':'provider-policy-and-admission','smartsheet-read':'provider-policy-and-admission','zotero-read':'provider-policy-and-admission','wrike-read':'provider-policy-and-admission','microsoft-lists-read':'provider-policy-and-admission','sentry-read':'provider-policy-and-admission','microsoft-shifts-read':'provider-policy-and-admission','microsoft-planner-read':'provider-policy-and-admission','youtube-read':'provider-policy-and-admission','google-search-console-read':'provider-policy-and-admission','google-analytics-read':'provider-policy-and-admission','confluence-read':'provider-policy-and-admission','box-read':'provider-policy-and-admission','monday-read':'provider-policy-and-admission','miro-read':'provider-policy-and-admission','calendly-read':'provider-policy-and-admission','jira-read':'provider-policy-and-admission','hubspot-read':'provider-policy-and-admission','zoom-read':'provider-policy-and-admission','figma-read':'provider-policy-and-admission','todoist-read':'provider-policy-and-admission','airtable-read':'provider-policy-and-admission','google-classroom-read':'provider-policy-and-admission','microsoft-onenote-read':'provider-policy-and-admission','trello-read':'provider-policy-and-admission','gitlab-read':'provider-policy-and-admission','google-forms-read':'provider-policy-and-admission','google-chat-read':'provider-policy-and-admission','discord-read':'signed-interaction-relay','slack-read':'private-https-redirect'});
   const setupDependencyLabels=Object.freeze({'provider-policy-and-admission':'Provider policy, app admission and consent required.','signed-interaction-relay':'Approved signed interaction relay required.','private-https-redirect':'Private HTTPS redirect host required.'});
   function directorySetupDependency(namespace,declared){
     // Exact host metadata, never an arbitrary reason or a live status. The
@@ -2872,6 +2872,35 @@
     $('studio-connection-empty').hidden=visible!==0;
     text('studio-connection-results',visible===directoryEntries.length?`${visible} connection surface${visible===1?'':'s'}`:`${visible} of ${directoryEntries.length} connection surfaces`);
     for(const control of $('studio-connection-filters').querySelectorAll('button'))control.setAttribute('aria-pressed',String(control.dataset.connectionFilter===directoryFilter));
+  }
+  // Composer navigation only: current host-projected connection metadata is
+  // already visible in this owner room. Never open OAuth, send credentials,
+  // dispatch work or manufacture a conversational receipt from this shortcut.
+  function prepareConnectionComposer(original){
+    if(typeof original!=='string'||original.length>120||/[\r\n]/.test(original))return false;
+    if(!ready||ended||muted||document.hidden||$('studio-room').hidden||directoryVisibility!=='normal'||
+       !directoryEntries.length||connectionSelection||typeof mediaIdle!=='function'||!mediaIdle())return false;
+    const input=$('text');if(input.value!==original)return false;
+    const command=original.trim().toLowerCase().replace(/ +/g,' ').replace(/[.!?]+$/,'');
+    const all=/^(?:please )?(?:show|open|list) (?:me )?(?:my |the )?connections(?: please)?$/.test(command);
+    const match=/^(?:please )?(?:(?:can|could|would) you )?(?:connect|link|set up) (?:to )?(?:my )?(.+?)(?: (?:to|with) vance)?(?: please)?$/.exec(command);
+    const name=match?.[1];
+    const entries=all?[]:directoryEntries.filter(entry=>entry.namespace!=='google'&&
+      [entry.label,...entry.apps.map(app=>app.label)].some(label=>label.toLowerCase()===name));
+    if(!all&&entries.length!==1)return false;
+    const target=entries[0];
+    clearReadTargets();closeConnectionGuide();directoryFilter='all';
+    $('studio-connection-search').value=target?.label||'';applyDirectoryFilter();
+    $('studio-read-connections').open=true;
+    const row=target&&Array.from($('studio-read-connection-list').querySelectorAll('.connection-directory-row')).find(item=>item.dataset.connectionId===target.namespace);
+    const message=target?
+      `${target.label} · ${target.authorization==='connected'?'Saved authorization; live access not checked.':setupBlocked(target)?'Live setup unavailable. Review the requirements above.':'Review setup above. Nothing was connected.'}`:
+      'Connection directory opened. Saved authorization is not a live check.';
+    if(target&&target.authorization!=='connected'&&setupGuides[target.setup_guide])openConnectionGuide(target);
+    else (row||$('studio-read-connections')).scrollIntoView({block:'start'});
+    text('studio-read-connection-status',message);
+    input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));
+    return {message};
   }
   function renderConnectionDirectory(){
     const list=$('studio-read-connection-list');list.replaceChildren();
@@ -3925,6 +3954,7 @@
     setLocalChecklist(request,binding){localChecklistPanel=window.VanceLocalChecklist?.create({document,root:$('studio-local-checklist'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,openReminder:openChecklistReminder,canOpenReminder:checklistReminderEligible,openCalendar:openChecklistCalendar,canOpenCalendar:checklistCalendarEligible})||null;localChecklistPanel?.sync();},
     clearLocalChecklist(){localChecklistPanel?.clear();checklistComposerNotice();},
     prepareLocalChecklistComposer,
+    prepareConnectionComposer,
     syncLocalChecklistComposer,
     setDialogueErasure(send,binding,match,onDeleted){dialogueErasurePanel=window.VanceRecentDialogue?.createErasure({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,match,onDeleted:review=>{recentDialoguePanel?.clear();conversationActivityPanel?.clear();return onDeleted(review);}})||null;dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     setNwsPublicForecast(send,binding){

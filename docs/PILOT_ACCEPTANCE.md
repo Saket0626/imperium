@@ -1,5 +1,16 @@
 # Pilot acceptance evidence
 
+## Current product delta — correction-preserving reasoning and chat-first connections
+
+See [actual evidence](context-recovery-connection-composer-20261204.md). Matched loopback gateway
+context-recovery requests 0/3 original vs 3/3 corrected selector; preserve
+whole latest exchange, answer-side relevance and withhold stale optional facts
+when a related latest exchange cannot fit. 190 related source cases passed.
+Typed setup/navigation of the already-projected 49 surfaces: actual Chromium
+owner session, no model or provider calls. Fixed Outlook Contacts/Microsoft
+Teams setup classification drift and added exact host/JS parity test. Google
+consent/inbox regression still passes. $0. All real-world acceptance gates open.
+
 ## Current product work — first-value connected inbox and grounded delivery
 
 See [grounded delivery checkpoint](grounded-delivery-20261204.md).

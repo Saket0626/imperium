@@ -126,6 +126,26 @@ def run(chrome, output):
                     "document.getElementById('studio-read-connections').open=true;document.getElementById('studio-read-connections').scrollIntoView({block:'start'})"
                 )
                 screenshot("connections-desktop")
+                # Use the actual composer; no provider/model/approval is
+                # involved in these private, local navigation controls.
+                before_contexts = len(f.reasoning.calls)
+                turn("Can you connect to Microsoft To Do?", js, click)
+                until(lambda: js("!document.getElementById('studio-connection-guide').hidden"))
+                assert visible(js) == ["microsoft-todo-read"]
+                assert js("document.getElementById('studio-connection-guide-title').textContent.includes('Microsoft To Do') && document.getElementById('text').value==='' && document.getElementById('studio-read-connection-status').textContent.includes('Nothing was connected')")
+                assert js("document.getElementById('thread').textContent.includes('You: Can you connect to Microsoft To Do?') && document.getElementById('thread').textContent.includes('Setup: Microsoft To Do')")
+                screenshot("chat-open-microsoft-todo")
+                turn("Connect to Notion", js, click)
+                until(lambda: visible(js) == ["notion-read"])
+                assert js("document.getElementById('studio-connection-guide').hidden && document.getElementById('studio-read-connection-status').textContent.includes('Saved authorization; live access not checked')")
+                turn("connect to Slack", js, click)
+                until(lambda: visible(js) == ["slack-read"])
+                assert js("document.getElementById('studio-read-connection-status').textContent.includes('Live setup unavailable')")
+                turn("Show my connections", js, click)
+                until(lambda: set(visible(js)) == set(expected))
+                assert len(f.reasoning.calls) == before_contexts
+                # Exact navigation cannot capture mixed work or unknown apps.
+                assert js("(()=>{const c=document.getElementById('text');for(const t of ['Connect to Notion and send a note','Connect to Unknown App','Connect to Google','Connect to Microsoft To Do\\nSend a note']){c.value=t;if(window.VanceStudio.prepareConnectionComposer(t))return false;}c.value='';return true;})()")
                 click('[data-connection-filter="saved"]')
                 assert saved_names == {
                     "google",
@@ -136,7 +156,7 @@ def run(chrome, output):
                 }
                 assert set(visible(js)) == saved_names, visible(js)
                 click('[data-connection-filter="setup"]')
-                assert set(visible(js)) == setup_names and "slack-read" not in setup_names
+                assert set(visible(js)) == setup_names and "slack-read" not in setup_names, (visible(js), sorted(setup_names), js("document.getElementById('studio-connection-search').value"))
                 assert js(
                     f"document.getElementById('studio-slack').textContent==={json.dumps(slack_label)}&&!document.querySelector('[data-setup-guide=slack]')&&document.querySelector('[data-connection-id=slack-read] .connection-dependency').textContent.includes('Private HTTPS redirect host required')"
                 )
@@ -202,6 +222,7 @@ def run(chrome, output):
                 assert js(
                     "!document.getElementById('studio-notion')&&!document.getElementById('studio-microsoft')&&document.getElementById('studio-connection-guide').hidden"
                 )
+                assert js("(()=>{const c=document.getElementById('text');c.value='Show my connections';const r=window.VanceStudio.prepareConnectionComposer(c.value);c.value='';return r===false&&!document.getElementById('studio-notion');})()")
                 turn("Company off", js, click)
                 until(
                     lambda: js(
@@ -233,6 +254,7 @@ def run(chrome, output):
                     assert js(
                         "document.getElementById('studio-read-connections').hidden&&!document.getElementById('studio-notion')&&!document.getElementById('studio-microsoft')"
                     )
+                    assert js("(()=>{const c=document.getElementById('text');c.value='Connect to Notion';const r=window.VanceStudio.prepareConnectionComposer(c.value);c.value='';return r===false&&!document.getElementById('studio-notion');})()")
                     leave(js, click)
             finally:
                 offline.close()
@@ -244,6 +266,9 @@ def run(chrome, output):
             "directory_connection_surfaces": len(expected),
             "five_saved_grants_not_live_reachability": True,
             "search_filter_and_empty": True,
+            "composer_navigation_saved_setup_blocked_and_all": True,
+            "composer_navigation_zero_model_calls": True,
+            "composer_navigation_refused_private_and_offline": True,
             "inert_guided_setup_both_providers": True,
             "exact_removal_cancel_no_mutation": True,
             "private_offline_end_scope_purge": True,

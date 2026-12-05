@@ -257,30 +257,58 @@ def _memory_message(memories):
     }
 
 
+# These are retrieval hints, not a classifier or an authority check. Ignore
+# high-frequency English connective words while keeping names and other scripts.
+_CONTEXT_STOP_WORDS = frozenset(
+    "the and for that this what which who how why when where can could should would "
+    "will was were are have has had you your yours our ours they their them then "
+    "with about not but from into tell please just know some more there here did "
+    "does doing been being say said one it is an as at to of in on or if me my we".split()
+)
+_RECOVERY_BYTES = 2048
+
+
 def _context_terms(text):
-    return set(re.findall(r"[^\W_]{3,}", text.casefold()))
+    return set(re.findall(r"[^\W_]{3,}", text.casefold())) - _CONTEXT_STOP_WORDS
 
 
 def _recovery_context(retained, memories, text):
-    """Select whole scoped records inside a small UTF-8 budget for optional context."""
-    remaining = 2048
+    """Keep complete exchanges and reserve room for the most recent correction.
+
+    Only already-scoped records participate. A selected assistant response is
+    conversation data, not verified fact or execution permission. Incomplete
+    exchanges are omitted rather than retaining an earlier claim alone.
+    """
+    remaining = _RECOVERY_BYTES
     terms = _context_terms(text)
     owners = [index for index, row in enumerate(retained) if row["role"] == "user"]
     slices = list(zip(owners, owners[1:] + [len(retained)]))
     chosen = []
+    recent_related_omitted = False
     if slices:
-        signals = [len(terms & _context_terms(retained[start]["content"])) for start, _ in slices]
-        best = max(range(len(slices)), key=lambda index: (signals[index], index))
+        sizes = [
+            sum(len(row["content"].encode("utf-8")) + 16 for row in retained[start:end])
+            for start, end in slices
+        ]
+        signals = [
+            len(terms & set().union(*(_context_terms(row["content"]) for row in retained[start:end])))
+            for start, end in slices
+        ]
         recent = len(slices) - 1
-        for index in dict.fromkeys((best, recent)):
-            start, end = slices[index]
-            for row in retained[start:end]:
-                size = len(row["content"].encode("utf-8")) + 16
-                if size > remaining:
-                    break
-                chosen.append((start, row))
-                remaining -= size
-    history = [row for _, row in sorted(chosen, key=lambda entry: entry[0])]
+        if sizes[recent] <= remaining:
+            chosen.append(recent)
+            remaining -= sizes[recent]
+        recent_related_omitted = recent not in chosen and bool(signals[recent])
+        # Prefer the newest equally relevant match and do not let a large old
+        # exchange displace the recent one. An omitted related recent exchange
+        # could contain a correction; don't resurrect an older answer instead.
+        if not recent_related_omitted:
+            eligible = [i for i in range(recent) if signals[i] and sizes[i] <= remaining]
+            if eligible:
+                best = max(eligible, key=lambda i: (signals[i], i))
+                chosen.append(best)
+                remaining -= sizes[best]
+    history = [row for index in sorted(chosen) for row in retained[slices[index][0] : slices[index][1]]]
 
     if type(memories) is not list:
         return history, memories
@@ -297,7 +325,7 @@ def _recovery_context(retained, memories, text):
             preserved.append(index)
             continue
         score = len(terms & _context_terms(memory["name"]))
-        if score:
+        if score and not recent_related_omitted:
             candidates.append((-score, index))
     for _, index in sorted(candidates):
         size = len(json.dumps(memories[index], allow_nan=False)) + 2

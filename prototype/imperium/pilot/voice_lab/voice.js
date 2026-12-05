@@ -2794,6 +2794,14 @@ ws.onclose=event=>{if(googleRestart){const fresh=googleRestart;googleRestart=nul
 function submitComposer(){
   const composer=el('text'),text=composer.value.trim();
   if(!text||el('send').disabled||composer.disabled||!connected||closed||ws.readyState!==WebSocket.OPEN||browserMute||browserMuteRequest!==null||priorityPending!==null||!crewContactCurrent())return false;
+  const connectionNavigation=transcriptReview===null&&!googleConnecting&&window.VanceStudio?.prepareConnectionComposer?.(composer.value);
+  if(connectionNavigation?.message){
+    window.VanceStudio?.retireStarters?.();entry('You',text);
+    const card=entry('Setup',connectionNavigation.message);card.setAttribute('role','status');
+    // This is ephemeral UI navigation, not a model reply or provider receipt.
+    const panel=el('studio-read-connections');if(panel&&!panel.hidden)panel.scrollIntoView({block:'start'});
+    return true;
+  }
   if(window.VanceStudio?.preparePublicResearch?.(composer.value)===true)return true;
   if(window.VanceStudio?.prepareLocalChecklistComposer?.(composer.value)===true)return true;
   submitText(text,transcriptReview);composer.value='';composer.dispatchEvent(new Event('input',{bubbles:true}));return true;

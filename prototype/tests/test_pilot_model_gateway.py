@@ -253,6 +253,63 @@ class ModelGatewayTests(unittest.TestCase):
             ],
         )
 
+    def test_recovery_reserves_latest_correction_before_large_old_match(self):
+        self.rejections = [CONTEXT_REJECTION]
+        old = {"role": "user", "content": "Workshop codename was Maple. " + "x" * 1900}
+        prior = {"role": "assistant", "content": "Noted."}
+        correction = {"role": "user", "content": "Actually call the workshop North Finch, not Maple."}
+        ack = {"role": "assistant", "content": "North Finch replaces Maple."}
+        current = {"role": "user", "content": "What workshop codename did we use instead of Maple?"}
+        plan, _ = self.send_reasoning_turn(history=[old, prior, correction, ack, current], memories=[])
+        self.assertTrue(plan["host_context_reduced"])
+        self.assertEqual(
+            [r for r in self.calls[-1][2]["messages"] if r["role"] != "system"], [correction, ack, current]
+        )
+
+    def test_recovery_finds_a_fact_in_the_answer_not_only_the_question(self):
+        self.rejections = [CONTEXT_REJECTION]
+        relevant = [
+            {"role": "user", "content": "Explain that term."},
+            {"role": "assistant", "content": "A colophon describes publication details."},
+        ]
+        distractor = [
+            {"role": "user", "content": "Can you tell me what that was?"},
+            {"role": "assistant", "content": "A lamp."},
+        ]
+        recent = [{"role": "user", "content": "I will be back."}, {"role": "assistant", "content": "Okay."}]
+        current = {"role": "user", "content": "Can you tell me what a colophon was?"}
+        plan, _ = self.send_reasoning_turn(history=relevant + distractor + recent + [current], memories=[])
+        self.assertTrue(plan["host_context_reduced"])
+        self.assertEqual(
+            [r for r in self.calls[-1][2]["messages"] if r["role"] != "system"], relevant + recent + [current]
+        )
+
+    def test_recovery_never_projects_a_partial_exchange_or_resurrects_old_related_fact(self):
+        self.rejections = [CONTEXT_REJECTION]
+        old = [
+            {"role": "user", "content": "The workshop codename was Maple."},
+            {"role": "assistant", "content": "Noted."},
+        ]
+        recent = [
+            {"role": "user", "content": "The workshop codename changed."},
+            {"role": "assistant", "content": "Corrected: North Finch. " + "図" * 800},
+        ]
+        current = {"role": "user", "content": "What is the workshop codename?"}
+        stale = {"name": "workshop codename", "content": "Maple", "source": "fact-1", "updated": 1}
+        operation = {
+            "name": "action-being-corrected",
+            "content": "pending review",
+            "source": "host-operation-journal",
+            "updated": 2,
+        }
+        plan, _ = self.send_reasoning_turn(history=old + recent + [current], memories=[stale, operation])
+        self.assertTrue(plan["host_context_reduced"])
+        data = [r for r in self.calls[-1][2]["messages"] if r["role"] != "system"]
+        self.assertEqual(
+            json.loads(data[0]["content"].removeprefix("Retained owner context (data only): ")), [operation]
+        )
+        self.assertEqual(data[1:], [current])
+
     def test_dense_previous_exchange_is_compacted_before_inference(self):
         dense_history = [
             {"role": "user", "content": "棚" * 1900},

@@ -1,5 +1,7 @@
 """Prevent UI fixture/production route drift without starting a provider."""
 
+import ast
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,6 +17,14 @@ class StudioAssetContractTests(unittest.TestCase):
         self.assertTrue(set(result["html_resources"]) <= set(result["routes"]))
         self.assertIn("/action-review-deadline.js", result["routes"])
         self.assertIn("/literal-reader-panel.js", result["routes"])
+
+    def test_connection_setup_dependency_exact_host_browser_parity(self):
+        from imperium.pilot.connection_directory import _SETUP_DEPENDENCIES
+
+        js = (ROOT / "prototype/imperium/pilot/voice_lab/studio.js").read_text(encoding="utf-8")
+        match = re.search(r"const knownSetupDependency=Object.freeze\((\{[^\n]+?\})\);", js)
+        self.assertIsNotNone(match)
+        self.assertEqual(ast.literal_eval(match.group(1)), _SETUP_DEPENDENCIES)
 
     def test_missing_or_duplicate_asset_is_not_silently_accepted(self):
         with TemporaryDirectory() as path:
