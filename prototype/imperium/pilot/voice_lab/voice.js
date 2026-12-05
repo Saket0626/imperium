@@ -2341,7 +2341,7 @@ function googleConnectMessage(value){
     if(!connected||!pending||value.request!==submittedRequest?.id)return;
     const text=submittedRequest.text||'Connect my Google account';
     clearPendingReply();pending=false;submittedRequest=null;entry('You',text);
-    const card=entry('VANCE',value.offer?'Connect Google to VANCE':'Google sign-in is not configured for this workspace.');
+    const card=entry('VANCE',value.offer?(value.purpose==='gmail-unread'?'Connect Gmail to check your unread mail':'Connect Google to VANCE'):'Google sign-in is not configured for this workspace.');
     if(value.offer){
       card.classList.add('google-connect-card');
       const copy=document.createElement('p');copy.textContent='Use your Google account to connect Gmail and Calendar. You’ll sign in securely with Google, then come straight back here.';card.append(copy);

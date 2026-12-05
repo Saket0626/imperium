@@ -63,8 +63,11 @@ def run(chrome, output, *, reconnect=False):
                 click(starter)
                 assert js("document.getElementById('text').value")== "Connect my Google account"
                 assert not calls and f.tokens.revision("owner")==initial
+                js("document.getElementById('text').value='Can you check my unread Gmail messages?';document.getElementById('text').dispatchEvent(new Event('input',{bubbles:true}))")
                 click("#send")
             until(lambda: js("!!document.querySelector('.google-connect-button')"), seconds=12)
+            if not reconnect:
+                assert js("document.querySelector('.google-connect-card').textContent.includes('Connect Gmail to check your unread mail')")
             assert not calls and f.tokens.revision("owner")==initial
             shot("01-connect-google")
             click(".google-connect-button")
@@ -94,7 +97,10 @@ def run(chrome, output, *, reconnect=False):
             js("document.getElementById('speak').checked=false;document.getElementById('speak').dispatchEvent(new Event('change'));window.readReviews=[];ws.addEventListener('message',e=>{try{const v=JSON.parse(e.data);if(v.type==='local-review'&&v.review)readReviews.push(v.review)}catch{}})")
             model_count=len(f.model.contexts)
             started=time.perf_counter()
-            click("#thread .google-connect-card button")
+            if reconnect:
+                click("#thread .google-connect-card button")
+            else:
+                js("document.getElementById('text').value='Show me my unread mail';document.getElementById('text').dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('form').requestSubmit()")
             until(lambda: js("readReviews.some(r=>r.operation==='gmail.search')"), seconds=15)
             search_review_ms=(time.perf_counter()-started)*1000
             inbox=js("readReviews.find(r=>r.operation==='gmail.search')")
@@ -130,7 +136,7 @@ def run(chrome, output, *, reconnect=False):
             shot("06-first-verified-read")
             (output/"report.json").write_text(json.dumps({
                 "complete":True,"evidence":"actual Chromium and authenticated host, synthetic OAuth and GoogleHTTP",
-                "same_identity_reconnect":reconnect,"consent_attempts":len(calls),
+                "same_identity_reconnect":reconnect,"natural_inbox_intent_before_and_after_consent":not reconnect,"consent_attempts":len(calls),
                 "new_saved_grants":f.tokens.revision("owner")-initial,
                 "fixture_http_gets":len(f.http.calls),"model_calls_for_inbox":len(f.model.contexts)-model_count,
                 "search_click_to_review_ms":round(search_review_ms,1),"message_click_to_review_ms":round(message_review_ms,1),

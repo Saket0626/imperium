@@ -1,5 +1,17 @@
 # Pilot acceptance evidence
 
+## Current product delta — natural first inbox action and incremental phone audio
+
+See [actual evidence](first-inbox-intent-phone-stream-20261204.md). Natural standalone unread-mail intent
+leads to the existing secure consent offer when Gmail read is missing, then
+exact reviewed header search and selected body read; real Chromium first-time
+and same-identity reconnect fixtures passed, no model/external provider calls.
+Added local phone-format streaming conversion with all 65,536 codec values
+verified, actual pinned Pocket 12/12 byte-equal to same full-render baseline;
+median first non-silent packet 219ms vs full source 1181ms, paired head start
+949ms, cancellation client exit 14.941ms, actual child/port closed. Candidate
+not enabled on the carrier, no human/hearing or live acceptance claim. $0.
+
 ## Current product delta — correction-preserving reasoning and chat-first connections
 
 See [actual evidence](context-recovery-connection-composer-20261204.md). Matched loopback gateway

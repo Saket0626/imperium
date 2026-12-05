@@ -2,9 +2,10 @@
 
 import json
 import unittest
+from unittest.mock import patch
 from imperium.pilot import local_review
 from imperium.pilot.google import GMAIL_READ
-from imperium.pilot.studio_gmail_inbox import COMMAND, READ_PREFIX, recognizes
+from imperium.pilot.studio_gmail_inbox import COMMAND, READ_PREFIX, recognizes, needs_connection
 from imperium.pilot.studio_state import snapshot
 import test_pilot_local_review as fixture
 from test_pilot_studio_gmail_reply import source_message
@@ -92,6 +93,56 @@ class GmailInboxReviewTests(unittest.TestCase):
         self.assertEqual(local_review.approve(f.session, action, review["digest"]), "unavailable")
         self.assertFalse(local_review.run_approved(f.pilot, "owner", action))
         self.assertEqual(f.http.calls, [])
+
+    def test_natural_unread_request_proposes_exact_review_without_model(self):
+        f = self.f
+        result = f.turn("Can you show me my unread Gmail messages?")
+        self.assertIsNotNone(result["action_id"], result)
+        self.assertEqual(result["timing"]["model_ms"], 0)
+        review = local_review.prepare(f.session, result["action_id"])
+        self.assertEqual(review["arguments"], {"query": "in:inbox is:unread", "max_results": 5})
+        self.assertEqual(f.http.calls, [])
+        self.assertEqual(local_review.approve(f.session, result["action_id"], review["digest"]), "approved")
+        self.assertTrue(local_review.run_approved(f.pilot, "owner", result["action_id"]))
+        self.assertEqual(
+            local_review.status(f.session, result["action_id"])["gmail_inbox_choices"]["choices"][0]["id"],
+            "source1",
+        )
+        self.assertEqual(f.model.contexts, [])
+        self.assertEqual(f.http.send_count, 0)
+
+    def test_setup_offer_distinguishes_missing_scope_from_unverifiable_grant(self):
+        f = self.f
+        cases = [
+            ({"connected": False, "reason": "google-not-connected"}, True),
+            ({"connected": True, "scopes": []}, True),
+            ({"connected": True, "scopes": [GMAIL_READ]}, False),
+            ({"connected": False, "reason": "google-revoked"}, False),
+            ({"connected": False, "reason": "invalid-google-token"}, False),
+        ]
+        for status, expected in cases:
+            with self.subTest(status=status), patch.object(f.tokens, "status", return_value=status):
+                self.assertEqual(needs_connection(f.session), expected)
+        self.assertEqual(f.http.calls, [])
+
+    def test_natural_request_only_clear_bounded_unread_check(self):
+        for value in (
+            "check unread email",
+            "Show me my unread mail.",
+            "Could you list up to five unread Gmail messages?",
+            "Please check unread inbox messages",
+        ):
+            self.assertTrue(recognizes(value), value)
+        for value in (
+            "read my unread emails",
+            "check unread emails from Joe",
+            "show unread emails and reply",
+            "don't check unread email",
+            "what's important in my inbox",
+            "check unread email\nthen send it",
+            "check unread email from yesterday",
+        ):
+            self.assertFalse(recognizes(value), value)
 
     def test_not_a_general_language_or_mixed_work_shortcut(self):
         self.assertTrue(recognizes(COMMAND))

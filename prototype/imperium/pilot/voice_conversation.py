@@ -321,7 +321,9 @@ def respond(
     if not current():
         raise ProviderError("voice-turn-interrupted")
     from .studio_gmail_inbox import (
-        recognizes as inbox_review_request, respond as respond_inbox_review,
+        recognizes as inbox_review_request,
+        natural_request as natural_inbox_request,
+        respond as respond_inbox_review,
         selected_request as inbox_selected_request, respond_selected as respond_inbox_selected,
     )
 
@@ -330,7 +332,9 @@ def respond(
             local_session if local_review and not carrier_provider else None,
             account, text, event_id, current, timings=timings,
         )
-    if inbox_review_request(text):
+    if inbox_review_request(text) and (
+        not natural_inbox_request(text) or (local_review and not carrier_provider and local_session is not None)
+    ):
         return respond_inbox_review(
             local_session if local_review and not carrier_provider else None,
             account, text, event_id, current, timings=timings,

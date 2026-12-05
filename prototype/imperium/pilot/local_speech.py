@@ -273,6 +273,34 @@ class PocketSpeech:
             if transport is not None:
                 transport.close()
 
+    def phone_chunks(self, text: str, *, current):
+        """Experimental local phone-format stream; no carrier or playback authority.
+
+        Each yielded block is at most 40ms of 8 kHz mu-law. The final block
+        may be shorter. A caller still needs generation/transport fences
+        and explicit playback evidence; this method does not establish them.
+        """
+        from .audio import Pcm24kToMulaw
+
+        converter = Pcm24kToMulaw()
+        pending = bytearray()
+        with closing(self.stream(text, current=current)) as frames:
+            for pcm in frames:
+                if not current():
+                    raise LocalSpeechError("stale-local-speech")
+                pending.extend(converter.feed(pcm, source_start=converter.source_samples))
+                while len(pending) >= 320:
+                    if not current():
+                        raise LocalSpeechError("stale-local-speech")
+                    packet = bytes(pending[:320])
+                    del pending[:320]
+                    yield packet
+            converter.finish()
+            if not current():
+                raise LocalSpeechError("stale-local-speech")
+            if pending:
+                yield bytes(pending)
+
     def render(self, text: str, *, current) -> bytes:
         return self._closed_wav(b"".join(self.stream(text, current=current)))
 

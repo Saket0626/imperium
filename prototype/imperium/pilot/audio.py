@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import math
+from itertools import islice
 import re
 import struct
 
@@ -103,6 +104,62 @@ class Mulaw16k:
             return b""
         self.output_samples += 2
         return struct.pack("<hh", self._last, self._last)
+
+
+class Pcm24kToMulaw:
+    """Continuous mono PCM16LE 24 kHz -> 8 kHz G.711 mu-law.
+
+    Matches the existing phone lab's unfiltered 3:1 rate conversion and
+    G.711 quantization exactly, regardless of chunk boundaries. It is a
+    transport conversion, not a claim of improved intelligibility. Source
+    offsets are absolute input samples so gaps and duplicates fail closed.
+    """
+
+    def __init__(self):
+        self.source_samples = 0
+        self.output_samples = 0
+        self.closed = False
+
+    @staticmethod
+    def _encode(sample):
+        # G.711 uses a signed 14-bit value with a 33-unit bias. The
+        # arithmetic shift preserves the negative quantizer boundaries.
+        sample >>= 2
+        mask = 0x7F if sample < 0 else 0xFF
+        magnitude = min(abs(sample), 8159) + 33
+        segment = max(0, magnitude.bit_length() - 6)
+        if segment > 7:
+            return 0x7F ^ mask
+        return ((segment << 4) | ((magnitude >> (segment + 1)) & 15)) ^ mask
+
+    def feed(self, pcm, *, source_start):
+        if (
+            self.closed
+            or type(source_start) is not int
+            or source_start != self.source_samples
+            or type(pcm) is not bytes
+            or not 2 <= len(pcm) <= 320000
+            or len(pcm) % 2
+            or self.source_samples + len(pcm) // 2 > 24_000 * 20
+        ):
+            raise ValueError("invalid-phone-output-frame")
+        # Decimation offsets remain anchored at input sample zero across
+        # every chunk. No padding, interpolation, or dropped phase at splits.
+        start = (-self.source_samples) % 3
+        result = bytes(
+            self._encode(sample[0])
+            for sample in islice(struct.iter_unpack("<h", pcm[start * 2 :]), 0, None, 3)
+        )
+        self.source_samples += len(pcm) // 2
+        self.output_samples += len(result)
+        return result
+
+    def finish(self):
+        if self.closed or not self.source_samples:
+            raise ValueError("invalid-phone-output-end")
+        self.closed = True
+        if self.output_samples != (self.source_samples + 2) // 3:
+            raise ValueError("phone-output-alignment")
 
 
 class PhoneMulawFrames:

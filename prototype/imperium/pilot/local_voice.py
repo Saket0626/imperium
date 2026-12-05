@@ -8360,17 +8360,37 @@ class BrowserVoiceLab:
                     finishing_capture = capture_finish_intake = None
                     listening = False
                     from .studio_google_connect import requested as google_requested
+                    from .studio_gmail_inbox import (
+                        recognizes as inbox_requested,
+                        needs_connection as inbox_needs_connection,
+                    )
 
-                    if studio and "review" not in value and capture is None and google_requested(value["text"]):
-                        google_setup_available = (
-                            callable(getattr(self.pilot, "google_chat_consent", None))
-                            and google_current()
-                            and (google_collecting is None or google_collecting.is_set())
+                    if studio and "review" not in value and capture is None:
+                        # A typed, explicit inbox check can lead to the same
+                        # secure consent offer, never automatically to OAuth or
+                        # to a provider read. Unverifiable grants stay unknown.
+                        inbox_setup = (
+                            inbox_requested(value["text"]) and google_current() and inbox_needs_connection(session)
                         )
-                        if google_setup_available:
-                            google_offer = (secrets.token_hex(16), self.clock() + 120, session.context_generation(), session.generation)
-                        send({"type": "google-connect-offer", "request": request_id, "offer": google_offer[0] if google_offer else None})
-                        continue
+                        if google_requested(value["text"]) or inbox_setup:
+                            google_setup_available = (
+                                callable(getattr(self.pilot, "google_chat_consent", None))
+                                and google_current()
+                                and (google_collecting is None or google_collecting.is_set())
+                            )
+                            if google_setup_available:
+                                google_offer = (
+                                    secrets.token_hex(16), self.clock() + 120,
+                                    session.context_generation(), session.generation,
+                                )
+                            frame = {
+                                "type": "google-connect-offer", "request": request_id,
+                                "offer": google_offer[0] if google_offer else None,
+                            }
+                            if inbox_setup:
+                                frame["purpose"] = "gmail-unread"
+                            send(frame)
+                            continue
                     turn(value["text"], capture, request_id, expected_context=expected_context)
                 elif kind == "interrupt" and set(value) in (
                     interrupt_fields,

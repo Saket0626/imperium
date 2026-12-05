@@ -24,8 +24,42 @@ _MESSAGE = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 FRESH_SECONDS = 900
 
 
+# Only explicit, standalone header-check intent. Requests for content,
+# importance, sender/date filters, or mixed work remain generative.
+_NATURAL = re.compile(
+    r"(?:please +)?(?:(?:can|could|would) you +)?"
+    r"(?:check|show|list) +(?:me +)?(?:my +|the +)?(?:up to five +)?unread +"
+    r"(?:gmail(?: messages?| emails?)?|emails?|mail|inbox messages?)(?: +please)?[.!?]*",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def natural_request(text):
+    return (
+        isinstance(text, str)
+        and len(text) <= 120
+        and "\n" not in text
+        and "\r" not in text
+        and _NATURAL.fullmatch(text.strip()) is not None
+    )
+
+
 def recognizes(text):
-    return isinstance(text, str) and text.strip() == COMMAND
+    return isinstance(text, str) and (text.strip() == COMMAND or natural_request(text))
+
+
+def needs_connection(session):
+    """Missing read scope or genuinely absent grant; not a failed verification."""
+    tokens = session.pilot.local_token_store
+    if tokens is None:
+        return False
+    try:
+        status = tokens.status(session.account_id, timeout=0.05)
+        if status.get("connected") is True:
+            return GMAIL_READ not in status.get("scopes", ())
+        return status.get("reason") == "google-not-connected"
+    except (ProviderError, OSError, sqlite3.Error, ValueError):
+        return False
 
 
 def selected_request(text):
