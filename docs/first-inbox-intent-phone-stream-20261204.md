@@ -136,3 +136,12 @@ reply lane, preserving echo reference, interruption/cadence and freshness
 at every send, and keeping work receipts/readback on existing proven complete
 render path until separately accepted. Continue independent model and workflow
 improvement; cannot infer live carrier or Hume access.
+
+Exact successor archive `24b0ce95e65790bcf69066a874037687e3b7909c`:
+**375/375** tests in 570.796s (seven modules, including the full 196-case
+Bandwidth voice module), no errors/failures/skips. 571 runtime paths match
+wheel bytes and exact wheel import verified. Offline wheel SHA-256
+`98616651d8eb494de02e91127a054ce13b1ce0d322b204520a158799e555bc22`;
+report `.vance/phone-incremental-transport-archive-20261204/report.json`, SHA-256 `360f8fd3e263d552b8e103bf583b92c0752ca5b9c2847b137915439a9414e52a`.
+The 316 and 375 scoped runs overlap and are not a full-suite acceptance.
+Owner Scheduled Task remains Disabled; no external provider request or spend.

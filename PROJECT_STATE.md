@@ -14,7 +14,9 @@ not enabled on the carrier, no human/hearing or live acceptance claim.
 Exact 5fad0a20 archive 316/316, 570 byte matches. Follow-on bounded
 packet queue and actual local authenticated media WebSocket: full output
 byte match, 255ms first packet, explicit fixture cancellation clear 5.18ms
-and exact replacement, stale generation refused. Not production host/ASR. $0.
+and exact replacement, stale generation refused. Exact successor archive
+24b0ce95: 375/375 in 570.796s incl full Bandwidth voice, 571 runtime bytes
+matched. Not production host/ASR or full-suite acceptance. $0.
 
 ## Current product delta — correction-preserving reasoning and chat-first connections
 
