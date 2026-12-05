@@ -10,7 +10,11 @@ Added local phone-format streaming conversion with all 65,536 codec values
 verified, actual pinned Pocket 12/12 byte-equal to same full-render baseline;
 median first non-silent packet 219ms vs full source 1181ms, paired head start
 949ms, cancellation client exit 14.941ms, actual child/port closed. Candidate
-not enabled on the carrier, no human/hearing or live acceptance claim. $0.
+not enabled on the carrier, no human/hearing or live acceptance claim.
+Exact 5fad0a20 archive 316/316, 570 byte matches. Follow-on bounded
+packet queue and actual local authenticated media WebSocket: full output
+byte match, 255ms first packet, explicit fixture cancellation clear 5.18ms
+and exact replacement, stale generation refused. Not production host/ASR. $0.
 
 ## Current product delta — correction-preserving reasoning and chat-first connections
 

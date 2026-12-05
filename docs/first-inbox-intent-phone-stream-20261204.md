@@ -88,3 +88,51 @@ any carrier-facing option. Actual intelligibility, hearing and Hume remain
 independent. Distinct user consent and carrier entitlement still required;
 original uncertain SMS and later 403 unchanged. Product and full regression
 acceptance remain open. $0.
+
+## Exact product archive and incremental transport successor
+
+Exact product commit `5fad0a200d70529f03aab8e245b0a44d0784ac26`:
+316/316 selected packaged tests across 16 modules in 109.786s, no failures,
+errors or skips. 570 runtime byte matches, exact wheel import verified;
+offline wheel hash `3d358c14c9ac3c90ec235c1e1f289079b6e8a29d0a4104b3e08ef9e17c887011`.
+Report `.vance/first-inbox-phone-stream-archive-20261204/report.json`, SHA-256
+`42b45d4783a1cdd5692c29a8d12295a3cf7d9b206dc3cbddfff7f9b3e082a8af`.
+
+Follow-on candidate `PhoneOutputQueue`: one bounded native producer, two
+40ms queued blocks, nonblocking serial consumer and one caller-held pacing
+packet. Every packet carries generation and exact absolute output sample;
+short final tail held until orderly source completion. No late packets after
+retirement or known renderer failure, no successful-drain claim for empty,
+malformed, incomplete or failed stream. Retirement is bounded and explicitly
+reports if the source worker failed to exit so replacement must not start.
+This is a renderer-drain contract, not playback or authority. The serial
+socket owner must recheck both live authorization and generation/failure
+before each dispatch and separately verify actual playback. Existing full
+phone conversation host is unchanged.
+
+Actual disposable authenticated local WebSocket, exact production
+`BandwidthMediaOffer` one-use authentication and `BandwidthMediaStream`
+media serialization/pacing/clear, real pinned local Pocket voice. One full
+turn and one explicit fixture cancellation followed by a replacement:
+- Full: first received media packet 254.681ms, 43,840 exact samples received
+  matching the one native render byte-for-byte; no clear. A bounded paced
+  consumer intentionally backpressures the renderer (source completion
+  5537.511ms in this case); not equivalent to unpaced synthesis timing.
+- Cancellation: first packet 279.511ms, exactly 320 old samples received,
+  one actual clear at 5.180ms after the fixture cancellation signal; prior
+  generation rejected, source reaped; replacement first submission 177.900ms,
+  10,560 exact replacement samples received, no old tail. No second use of
+  authenticated offer, actual isolated renderer/socket shutdown verified.
+- This is **not** a production phone-host conversation, ASR-detected
+  interruption, physical handset, end-to-end speech latency or human hearing.
+  No provider, real audio or spending. Final report
+  `.vance/phone-incremental-transport-final-20261204/report.json`, SHA-256
+  `3bdfbe16e9f12eb831b8ba7886cc9eba2781d5a6e10aa72c8b29e1f1fe5b8eec`.
+  Retain earlier successful transport run separately, SHA-256
+  `8fdb8c61e2e5f2d4d5cdddfbbca893152c441df85cceec09fd75a8f166f92d48`.
+
+Next: controlled production-host integration only for eligible ordinary
+reply lane, preserving echo reference, interruption/cadence and freshness
+at every send, and keeping work receipts/readback on existing proven complete
+render path until separately accepted. Continue independent model and workflow
+improvement; cannot infer live carrier or Hume access.
