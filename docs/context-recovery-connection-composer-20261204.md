@@ -73,3 +73,28 @@ transport/provider evidence; Hume requires independent entitlement, retention,
 consent and $0 access; actual human voice and comfort require user/listener
 evidence. The existing original uncertain SMS must not be retried. Full
 system regression acceptance is still open until an exact run passes.
+
+## Immutable release and measured navigation
+
+Exact product commit `845610eaba657052f8e2ad56c2b6cb84d3420daf`:
+**308/308** tests passed across 13 selected modules in 112.929s,
+no failures, errors or skips. Offline wheel built in 4.062s, 570 runtime
+files matched source bytes, actual fixtures imported the exact wheel.
+Wheel SHA-256 `bdeefcfb9038323c14ac45fa11c10d839e6d604169b22ed377e9c1e72f96dc9f`;
+report `.vance/continuity-connection-archive-20261204/report.json`, SHA-256
+`4e19e9e48358f915c95e39f62a847a777c896b836ac1ce20e0f1f2abcaaad3bc`.
+This is not the full 4,345-case regression rerun.
+
+Final authenticated browser timing: 15.3ms from submitting the exact
+Microsoft To Do setup request to visible guide, 15.7ms from submitting
+Notion to its visible saved-authorization entry (one run each, local UI,
+not provider connection/consent or network speed). Full private/offline
+scope tests repeated, zero provider/model calls. Timed report
+`.vance/connection-composer-timed-proof-20261204/report.json`, SHA-256
+`aa3b144da6b4d2ff6ec68dd1e60ee29bb858c071d847b66bb1e82a27dae4ea4c`.
+No actual provider writes, no spending; owner background scheduled task
+remained Disabled.
+
+Distinct cross-channel source regression (Telegram/Studio continuity, context
+handoff, RCS runtime and Bandwidth integration): **204/204** tests in 99.986s.
+This is local fixture transport, not carrier or handset verification.

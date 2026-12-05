@@ -129,14 +129,18 @@ def run(chrome, output):
                 # Use the actual composer; no provider/model/approval is
                 # involved in these private, local navigation controls.
                 before_contexts = len(f.reasoning.calls)
+                started = time.perf_counter()
                 turn("Can you connect to Microsoft To Do?", js, click)
                 until(lambda: js("!document.getElementById('studio-connection-guide').hidden"))
+                setup_ms = (time.perf_counter() - started) * 1000
                 assert visible(js) == ["microsoft-todo-read"]
                 assert js("document.getElementById('studio-connection-guide-title').textContent.includes('Microsoft To Do') && document.getElementById('text').value==='' && document.getElementById('studio-read-connection-status').textContent.includes('Nothing was connected')")
                 assert js("document.getElementById('thread').textContent.includes('You: Can you connect to Microsoft To Do?') && document.getElementById('thread').textContent.includes('Setup: Microsoft To Do')")
                 screenshot("chat-open-microsoft-todo")
+                started = time.perf_counter()
                 turn("Connect to Notion", js, click)
                 until(lambda: visible(js) == ["notion-read"])
+                saved_ms = (time.perf_counter() - started) * 1000
                 assert js("document.getElementById('studio-connection-guide').hidden && document.getElementById('studio-read-connection-status').textContent.includes('Saved authorization; live access not checked')")
                 turn("connect to Slack", js, click)
                 until(lambda: visible(js) == ["slack-read"])
@@ -268,6 +272,8 @@ def run(chrome, output):
             "search_filter_and_empty": True,
             "composer_navigation_saved_setup_blocked_and_all": True,
             "composer_navigation_zero_model_calls": True,
+            "setup_submit_to_visible_ms": round(setup_ms, 1),
+            "saved_submit_to_visible_ms": round(saved_ms, 1),
             "composer_navigation_refused_private_and_offline": True,
             "inert_guided_setup_both_providers": True,
             "exact_removal_cancel_no_mutation": True,

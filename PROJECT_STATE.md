@@ -9,7 +9,9 @@ when a related latest exchange cannot fit. 190 related source cases passed.
 Typed setup/navigation of the already-projected 49 surfaces: actual Chromium
 owner session, no model or provider calls. Fixed Outlook Contacts/Microsoft
 Teams setup classification drift and added exact host/JS parity test. Google
-consent/inbox regression still passes. $0. All real-world acceptance gates open.
+consent/inbox regression still passes. Timed local navigation 15.3/15.7ms.
+Exact archive 845610ea: 308/308 in 112.929s; 570 runtime byte matches.
+$0. Full-system and independent live acceptance gates remain open.
 
 ## Current product work — first-value connected inbox and grounded delivery
 
