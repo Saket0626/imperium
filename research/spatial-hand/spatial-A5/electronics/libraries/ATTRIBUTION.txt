@@ -1,0 +1,27 @@
+LOCAL LIBRARY SNAPSHOT / SOURCES
+
+Standard symbols, footprints and package STEP models were copied from the
+installed KiCad 10.0 library set. Their upstream sources are:
+https://gitlab.com/kicad/libraries/kicad-symbols
+https://gitlab.com/kicad/libraries/kicad-footprints
+https://gitlab.com/kicad/libraries/kicad-packages3D
+
+The accompanying KiCad license files preserve the CC-BY-SA 4.0 library terms
+and the electronic-design exception. Library subsets and modified library
+items retain these terms; that does not by itself impose that license on the
+user's electronic design. See https://www.kicad.org/libraries/license/ .
+
+Project-specific symbols arrange the manufacturer pins by function, while
+retaining the physical numbers. Local footprints include PCB contact patterns
+and the radio module footprint checked against Raytac's mechanical drawing.
+The actual schematic-to-board pad correspondence is separately audited.
+
+The official Raytac model is a manufacturer mechanical reference. Simplified
+package envelopes, where used, are explicitly identified in the model notes;
+they are not detailed manufacturer solids or verified assembled housings.
+
+Antmicro's Jetson Nano baseboard was downloaded unchanged into the sibling
+references folder with its original Apache-2.0 license and pinned commit. It
+was studied for engineering and documentation practices. Jetson circuitry was
+not substituted into this hand-tracker design. The study record is in
+engineering/REFERENCE_STUDY.txt.

@@ -1,5 +1,7 @@
 # VANCE
 
+The [spatial hand hardware and tracking experiments](research/spatial-hand/README.md) include the wearable CAD and electronics, paired grab and rotation results, failure cases, and the next physical test.
+
 ## Start using the local assistant
 
 The concise [owner quick-start and live readiness guide](docs/owner-current-quickstart.md)

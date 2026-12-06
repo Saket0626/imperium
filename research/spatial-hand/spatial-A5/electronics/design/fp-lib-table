@@ -1,0 +1,1 @@
+(fp_lib_table (version 7) (lib (name "Pod_R2") (type "KiCad") (uri "${KIPRJMOD}/../libraries/Pod_R2.pretty") (options "") (descr "Source-derived local footprints")))

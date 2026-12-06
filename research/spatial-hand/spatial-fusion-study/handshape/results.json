@@ -1,0 +1,78 @@
+{
+  "implementation": "Final distal bone is treated as perpendicular to a local hinge axis. Controlled 25-degree alternative, not motion observed in the recording.",
+  "source_commit": "a7433bf9c64fe211dfd8ca44f7bd3d159a246ebd",
+  "hands_sha256": "e6ed6bb7fe3d7f00e5c3b5c80eb666a0585a862c3d53e2cfcc83da962c6955c8",
+  "labels_sha256": "cb8bcc22963dbc242d75d2f200a2aeb66a66a35768bde2bf4c5c746eab1dadc0",
+  "raw_pose_count": 53,
+  "label_counts": {
+    "Grab": 26,
+    "Expand": 27
+  },
+  "unit": "fraction of index-to-little MCP distance in that pose",
+  "observed_error_predicting_tip_by_extending_perfectly_known_proximal_axis": {
+    "index": {
+      "median": 0.05071,
+      "p05": 0.00257,
+      "p95": 1.07793
+    },
+    "middle": {
+      "median": 0.05997,
+      "p05": 0.00086,
+      "p95": 1.07688
+    },
+    "ring": {
+      "median": 0.03567,
+      "p05": 0.00206,
+      "p95": 1.2628
+    },
+    "little": {
+      "median": 0.07336,
+      "p05": 0.00336,
+      "p95": 1.119
+    }
+  },
+  "tip_separation_with_unseen_25_degree_DIP_change": {
+    "index": {
+      "median": 0.12362,
+      "p05": 0.08264,
+      "p95": 0.17686
+    },
+    "middle": {
+      "median": 0.12309,
+      "p05": 0.07402,
+      "p95": 0.17163
+    },
+    "ring": {
+      "median": 0.13476,
+      "p05": 0.09381,
+      "p95": 0.18447
+    },
+    "little": {
+      "median": 0.0896,
+      "p05": 0.04898,
+      "p95": 0.14529
+    }
+  },
+  "minimax_error_floor_for_these_two_configs_half_separation": {
+    "index": {
+      "median": 0.06181,
+      "p05": 0.04132,
+      "p95": 0.08843
+    },
+    "middle": {
+      "median": 0.06155,
+      "p05": 0.03701,
+      "p95": 0.08581
+    },
+    "ring": {
+      "median": 0.06738,
+      "p05": 0.0469,
+      "p95": 0.09224
+    },
+    "little": {
+      "median": 0.0448,
+      "p05": 0.02449,
+      "p95": 0.07264
+    }
+  }
+}

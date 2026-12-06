@@ -1,0 +1,57 @@
+{
+    "$schema": "https://schemas.kicad.org/erc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-12-06T15:02:36",
+    "ignored_checks": [
+        {
+            "description": "Global label only appears once in the schematic",
+            "key": "single_global_label"
+        },
+        {
+            "description": "Four connection points are joined together",
+            "key": "four_way_junction"
+        },
+        {
+            "description": "SPICE model issue",
+            "key": "simulation_model_issue"
+        },
+        {
+            "description": "Assigned footprint doesn't match footprint filters",
+            "key": "footprint_filter"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.0.6",
+    "sheets": [
+        {
+            "path": "/",
+            "uuid_path": "/ec7a5d43-5eec-5fd1-b583-9ddd4b025d07",
+            "violations": []
+        },
+        {
+            "path": "/Protected-cell bench input and supervised rail/",
+            "uuid_path": "/ec7a5d43-5eec-5fd1-b583-9ddd4b025d07/c59494a9-04c6-5d2a-9aa2-93d9616837c5",
+            "violations": []
+        },
+        {
+            "path": "/Compact wireless controller and debug/",
+            "uuid_path": "/ec7a5d43-5eec-5fd1-b583-9ddd4b025d07/a77d7976-28ce-5d07-a0c1-a4ea38fb68b6",
+            "violations": []
+        },
+        {
+            "path": "/Finger motion sensing/",
+            "uuid_path": "/ec7a5d43-5eec-5fd1-b583-9ddd4b025d07/89eeddbe-d1ea-5e59-8bb9-e6aabc8d7da7",
+            "violations": []
+        },
+        {
+            "path": "/Head-camera timing witness/",
+            "uuid_path": "/ec7a5d43-5eec-5fd1-b583-9ddd4b025d07/3e85f442-5815-528a-bd43-5b70034f61f2",
+            "violations": []
+        }
+    ],
+    "source": "digit_a3.kicad_sch"
+}

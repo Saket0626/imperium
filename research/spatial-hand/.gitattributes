@@ -1,0 +1,10 @@
+*.mjs text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.ndjson text eol=lf
+*.jsonl text eol=lf
+*.stl binary
+*.3mf binary
+*.png binary
+*.pdf binary

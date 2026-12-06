@@ -1,0 +1,9 @@
+{
+  "units": "model millimeters",
+  "input_angles": 241,
+  "planet_checks": 723,
+  "max_tooth_overlap_mm2": 0.0,
+  "minimum_sampled_mesh_gap_mm": 0.045430263016940156,
+  "carrier_after_one_sun_turn_deg": 90,
+  "scope": "2D modeled flanks. Omits tooth loads, bearings, manufacturing and material behavior."
+}

@@ -1,0 +1,14 @@
+{
+  "source": "simulated five-role HTTP bridge to real workcell and Chromium",
+  "checks": [
+    "thumb independently drove +20 degrees",
+    "index independently drove +20 degrees",
+    "middle independently drove +20 degrees",
+    "ring independently drove +20 degrees",
+    "little independently drove +20 degrees",
+    "Other finger motion leaves selected shaft unchanged",
+    "Dropped sequence epoch freezes shaft until deliberate re-engagement",
+    "Bridge restart cannot apply stale offsets",
+    "Unverified hardware cannot drive model"
+  ]
+}

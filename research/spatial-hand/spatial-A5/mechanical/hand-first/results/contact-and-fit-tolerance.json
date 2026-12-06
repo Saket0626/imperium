@@ -1,0 +1,186 @@
+{
+  "optical": {
+    "whole_skin_signed_minimum_mm": {
+      "thumb": {
+        "open": {
+          "carrier_all": 0.685
+        },
+        "pinch": {
+          "carrier_all": 0.701
+        },
+        "curl": {
+          "carrier_all": 0.685
+        },
+        "grasp32": {
+          "carrier_all": 0.685
+        }
+      },
+      "index": {
+        "open": {
+          "carrier_all": 0.994
+        },
+        "pinch": {
+          "carrier_all": 0.993
+        },
+        "curl": {
+          "carrier_all": 0.993
+        },
+        "grasp32": {
+          "carrier_all": 0.993
+        }
+      },
+      "middle": {
+        "open": {
+          "carrier_all": 0.984
+        },
+        "pinch": {
+          "carrier_all": 0.984
+        },
+        "curl": {
+          "carrier_all": 0.984
+        },
+        "grasp32": {
+          "carrier_all": 0.984
+        }
+      },
+      "ring": {
+        "open": {
+          "carrier_all": 0.924
+        },
+        "pinch": {
+          "carrier_all": 0.923
+        },
+        "curl": {
+          "carrier_all": 0.834
+        },
+        "grasp32": {
+          "carrier_all": 0.924
+        }
+      },
+      "little": {
+        "open": {
+          "carrier_all": 0.812
+        },
+        "pinch": {
+          "carrier_all": 0.811
+        },
+        "curl": {
+          "carrier_all": 0.726
+        },
+        "grasp32": {
+          "carrier_all": 0.812
+        }
+      }
+    },
+    "continuous_skin_sample_max_edge_mm": 1.15,
+    "mounting_jitter_cases": 320,
+    "jitter_fore_aft_mm": 1.5,
+    "jitter_roll_deg": 4,
+    "minimum_jitter_separating_axis_mm": 0.778,
+    "jitter_pair": "ring/little",
+    "jitter_pose": "thumb only 1/10",
+    "unseparated_jitter_hulls": []
+  },
+  "active": {
+    "whole_skin_signed_minimum_mm": {
+      "thumb": {
+        "open": {
+          "active_shell_and_hardware": 3.917,
+          "active_lid_and_saddle": 0.697
+        },
+        "pinch": {
+          "active_shell_and_hardware": 3.611,
+          "active_lid_and_saddle": 0.697
+        },
+        "curl": {
+          "active_shell_and_hardware": 3.917,
+          "active_lid_and_saddle": 0.697
+        },
+        "grasp32": {
+          "active_shell_and_hardware": 3.917,
+          "active_lid_and_saddle": 0.697
+        }
+      },
+      "index": {
+        "open": {
+          "active_shell_and_hardware": 4.173,
+          "active_lid_and_saddle": 0.994
+        },
+        "pinch": {
+          "active_shell_and_hardware": 4.167,
+          "active_lid_and_saddle": 0.992
+        },
+        "curl": {
+          "active_shell_and_hardware": 4.18,
+          "active_lid_and_saddle": 0.993
+        },
+        "grasp32": {
+          "active_shell_and_hardware": 4.178,
+          "active_lid_and_saddle": 0.993
+        }
+      },
+      "middle": {
+        "open": {
+          "active_shell_and_hardware": 4.215,
+          "active_lid_and_saddle": 0.981
+        },
+        "pinch": {
+          "active_shell_and_hardware": 4.214,
+          "active_lid_and_saddle": 0.979
+        },
+        "curl": {
+          "active_shell_and_hardware": 4.215,
+          "active_lid_and_saddle": 0.981
+        },
+        "grasp32": {
+          "active_shell_and_hardware": 4.215,
+          "active_lid_and_saddle": 0.981
+        }
+      },
+      "ring": {
+        "open": {
+          "active_shell_and_hardware": 4.236,
+          "active_lid_and_saddle": 0.952
+        },
+        "pinch": {
+          "active_shell_and_hardware": 4.233,
+          "active_lid_and_saddle": 0.951
+        },
+        "curl": {
+          "active_shell_and_hardware": 4.236,
+          "active_lid_and_saddle": 0.952
+        },
+        "grasp32": {
+          "active_shell_and_hardware": 4.235,
+          "active_lid_and_saddle": 0.952
+        }
+      },
+      "little": {
+        "open": {
+          "active_shell_and_hardware": 3.877,
+          "active_lid_and_saddle": 0.693
+        },
+        "pinch": {
+          "active_shell_and_hardware": 4.078,
+          "active_lid_and_saddle": 0.691
+        },
+        "curl": {
+          "active_shell_and_hardware": 4.081,
+          "active_lid_and_saddle": 0.693
+        },
+        "grasp32": {
+          "active_shell_and_hardware": 4.053,
+          "active_lid_and_saddle": 0.693
+        }
+      }
+    },
+    "continuous_skin_sample_max_edge_mm": 1.15,
+    "mounting_jitter_cases": 320,
+    "jitter_fore_aft_mm": 1.5,
+    "jitter_roll_deg": 4,
+    "minimum_jitter_separating_axis_mm": 1.008,
+    "jitter_pair": "middle/ring",
+    "jitter_pose": "little only 5/10",
+    "unseparated_jitter_hulls": []
+  }
+}

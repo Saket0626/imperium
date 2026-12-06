@@ -1,0 +1,140 @@
+{
+  "synthetic": true,
+  "frames": 66,
+  "expected_observations": 325,
+  "max_center_error_px": 1.047,
+  "p95_center_error_px": 1.023,
+  "duplicate_id_rejected": true,
+  "mirrored_identity_preserved": true,
+  "edge_trials": [
+    {
+      "nominal_black_edge_px": 12,
+      "aspect": 0.55,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 12,
+      "aspect": 0.75,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 12,
+      "aspect": 1.0,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 16,
+      "aspect": 0.55,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 16,
+      "aspect": 0.75,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 16,
+      "aspect": 1.0,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 18,
+      "aspect": 0.55,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 18,
+      "aspect": 0.75,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 18,
+      "aspect": 1.0,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 20,
+      "aspect": 0.55,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 20,
+      "aspect": 0.75,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 20,
+      "aspect": 1.0,
+      "visible": 1
+    },
+    {
+      "nominal_black_edge_px": 24,
+      "aspect": 0.55,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 24,
+      "aspect": 0.75,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 24,
+      "aspect": 1.0,
+      "visible": 5
+    },
+    {
+      "nominal_black_edge_px": 30,
+      "aspect": 0.55,
+      "visible": 0
+    },
+    {
+      "nominal_black_edge_px": 30,
+      "aspect": 0.75,
+      "visible": 5
+    },
+    {
+      "nominal_black_edge_px": 30,
+      "aspect": 1.0,
+      "visible": 5
+    }
+  ],
+  "blur_and_contrast_trials": [
+    {
+      "condition": "good lighting",
+      "visible": 180,
+      "expected": 180,
+      "wrong_identity_or_center_over_4px": 0
+    },
+    {
+      "condition": "foreshortened",
+      "visible": 180,
+      "expected": 180,
+      "wrong_identity_or_center_over_4px": 0
+    },
+    {
+      "condition": "motion blur 5 px",
+      "visible": 156,
+      "expected": 180,
+      "wrong_identity_or_center_over_4px": 0
+    },
+    {
+      "condition": "motion blur 9 px",
+      "visible": 0,
+      "expected": 180,
+      "wrong_identity_or_center_over_4px": 0
+    },
+    {
+      "condition": "low contrast with noise",
+      "visible": 180,
+      "expected": 180,
+      "wrong_identity_or_center_over_4px": 0
+    }
+  ],
+  "recorded_mjpeg_replay": true,
+  "timed_simulated_camera_to_loopback_http": true,
+  "printed_pdf_vector_row_ids": {
+    "12": 5,
+    "9": 5,
+    "18": 5
+  }
+}

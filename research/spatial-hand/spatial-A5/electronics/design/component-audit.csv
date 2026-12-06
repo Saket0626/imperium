@@ -1,0 +1,22 @@
+reference,value,MPN_or_board_feature,footprint,side,x_mm,y_mm,rotation_deg,function,inspection_or_bench_question
+C1,1u,C2012X7R1H105K125AB,Pod_R2:C_0805_2012Metric,B.Cu,10.8,17.85,180.0,Pre-switch LDO output capacitance,Scope pre-rail stability on start and RF bursts. Verify effective biased capacitance.
+C2,1u,C1608X7R1H105K080AB,Pod_R2:C_0603_1608Metric,B.Cu,11.1,14.8,180.0,Cell/input bypass,Scope VIN at the regulator with long harness and weak source.
+C3,10u,GRM21BR71A106KA73L,Pod_R2:C_0805_2012Metric,F.Cu,2.0,9.1,90.0,Switched rail reservoir,Measure inrush and radio dip including actual DC bias and switch slew.
+C4,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,F.Cu,11.8,6.8,90.0,Radio high-frequency bypass,Check placement and TX transient with a short ground spring.
+C5,22n,C1608X7R1H223K080AA,Pod_R2:C_0603_1608Metric,B.Cu,11.6,11.3,90.0,VIN-to-CT slew capacitor,Confirm VIN-to-CT per TPS22917 and actual turn-on time with C3.
+C6,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,F.Cu,2.15,12.7,90.0,IMU rail bypass,Verify both sensor supply rails under RF bursts.
+C7,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,F.Cu,6.3,14.1,0.0,IMU rail bypass,Check placement at the I/O supply and I2C startup.
+D1,LTST-C191KRKT,LTST-C191KRKT,Pod_R2:LED_0603_1608Metric,B.Cu,7.5,20.0,180.0,Camera-visible timing witness,"Confirm pad 1 cathode, shell window, detection contrast and calibration ROI visibility."
+J1,ASR00072 protected cell,SM02B-SRSS-TB(LF)(SN),Pod_R2:JST_SH_SM02B-SRSS-TB_1x02-1MP_P1.00mm_Horizontal,F.Cu,10.5,20.0,-90.0,Polarized power input to board,"Meter pin 1 ground, pin 2 positive at both ends. Compare connector to physical pack harness."
+J4,SWD / VTREF ONLY,PCB_SWD_CONTACTS_5P,Pod_R2:SWD_5P,B.Cu,10.0,4.25,180.0,Unpowered SWD programming pads,Sense reference only on pin 1. Verify pad order against mating fixture.
+R1,100k,RC0603FR-07100KL,Pod_R2:R_0603_1608Metric,B.Cu,4.85,17.6,90.0,Enable pull-down,Verify rail remains off during switch travel and disconnected input.
+R11,1k,RC0603FR-071KL,Pod_R2:R_0603_1608Metric,B.Cu,5.0,22.0,180.0,Red LED current limit,"At supply, temperature and resistor corners verify GPIO current and camera visibility."
+R3,100k,RC0603FR-07100KL,Pod_R2:R_0603_1608Metric,B.Cu,10.9,8.15,90.0,Reset pull-up,Review rise time and probe release with J4 connected.
+R6,2k2,RC0603FR-072K2L,Pod_R2:R_0603_1608Metric,B.Cu,6.8,10.4,90.0,I2C clock pull-up,Check rise time and low level on SCL.
+R7,2k2,RC0603FR-072K2L,Pod_R2:R_0603_1608Metric,B.Cu,4.6,10.4,90.0,I2C data pull-up,Check rise time and low level on SDA.
+SW1,RUN / OFF,PCM12SMTR,Pod_R2:SW_SPDT_PCM12,F.Cu,2.5,19.6,-90.0,Physical run/off selection,"Check enclosure reach, assembly travel and repeated cycling."
+U1,TPS7A2028PDBVR,TPS7A2028PDBVR,Pod_R2:SOT-23-5,F.Cu,10.9,14.5,0.0,Cell to 2.8 V LDO,"Check startup, headroom and temperature under load; switching upstream logic depends on UV monitor."
+U2,TPS3839G33DBZR,TPS3839G33DBZR,Pod_R2:SOT-23,B.Cu,7.4,15.0,180.0,Undervoltage supervisor,Ramp input down/up; measure release threshold/delay and rebound cycling.
+U3,MDBT42V-512KV2,MDBT42V-512KV2,Pod_R2:Raytac_MDBT42V,F.Cu,7.0,4.35,0.0,"MCU, BLE, witness output","Check clock compile settings, radio distribution on hand with five peers and current at each power state."
+U4,LSM6DSOXTR,LSM6DSOXTR,Pod_R2:LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y,F.Cu,6.2,11.5,0.0,Six-axis motion sensor,"Check signed axes, biases, cross-axis motion, clipping and timestamp error against known motion."
+U6,TPS22917DBVR,TPS22917DBVR,Pod_R2:SOT-23-6,F.Cu,10.9,10.85,0.0,Soft-start load switch,"Check inrush, discharge time and no feedthrough at SWD."

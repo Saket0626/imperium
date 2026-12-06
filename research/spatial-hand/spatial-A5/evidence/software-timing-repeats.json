@@ -1,0 +1,53 @@
+[
+  {
+    "scope": "injected observation on this host to browser completion of scene submission, excluding camera, sensor, compositor, scan-out, display, BLE, and wearer",
+    "phase": "warm after 20 frames",
+    "viewport": [
+      1280,
+      800
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A7A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "offered": 140,
+    "observed": 140,
+    "nominalHz": 30,
+    "actualSubmitHz": 29.99,
+    "p50Ms": 6,
+    "p95Ms": 7.6,
+    "maxMs": 9.3,
+    "lastPose": "0.5711,0.4960,0.0000,1.0000,0.0000,0.0000"
+  },
+  {
+    "scope": "injected observation on this host to browser completion of scene submission, excluding camera, sensor, compositor, scan-out, display, BLE, and wearer",
+    "phase": "warm after 20 frames",
+    "viewport": [
+      1280,
+      800
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A7A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "offered": 140,
+    "observed": 140,
+    "nominalHz": 30,
+    "actualSubmitHz": 29.95,
+    "p50Ms": 6.4,
+    "p95Ms": 8.2,
+    "maxMs": 9.5,
+    "lastPose": "0.5711,0.4960,0.0000,1.0000,0.0000,0.0000"
+  },
+  {
+    "scope": "injected observation on this host to browser completion of scene submission, excluding camera, sensor, compositor, scan-out, display, BLE, and wearer",
+    "phase": "warm after 20 frames",
+    "viewport": [
+      1280,
+      800
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A7A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "offered": 140,
+    "observed": 140,
+    "nominalHz": 30,
+    "actualSubmitHz": 29.96,
+    "p50Ms": 5.8,
+    "p95Ms": 7.9,
+    "maxMs": 15.6,
+    "lastPose": "0.5711,0.4960,0.0000,1.0000,0.0000,0.0000"
+  }
+]

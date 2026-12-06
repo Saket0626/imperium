@@ -1,0 +1,26 @@
+LOCAL LIBRARY AND MODEL PROVENANCE
+
+The R1 library contains KiCad 10 symbols and footprints selected for the exact
+parts in this design, plus the explicitly custom PCB-contact footprints and
+power symbols. The original library description, datasheet and package links
+are retained where supplied. Local snapshots are used so the projects remain
+editable after moving the directory; library tables and 3D paths are relative.
+
+Upstream projects and license information:
+https://gitlab.com/kicad/libraries/kicad-symbols
+https://gitlab.com/kicad/libraries/kicad-footprints
+https://gitlab.com/kicad/libraries/kicad-packages3D
+https://www.kicad.org/libraries/license/
+
+Local footprint edits: crowded standard silkscreen outlines removed for the
+fabricator's legend limits; actual assembly outlines/courtyards retained;
+model references made portable. The design keeps the verified pad numbering
+and package land geometry. Small explicit power/contact library symbols are
+mapped to the source-reviewed circuits, not substituted for netlist checks.
+
+models/MODEL_PROVENANCE.json records the nominal KiCad package models, three
+explicit body/actuator envelope solids, and the separate official Raytac STEP.
+See assembly/MODEL_AND_FIT_NOTES.txt before using any 3D shape for enclosure
+clearance. Source-level package dimensions and maximum-height evidence are in
+engineering/. The envelope solids are original simple dimensioned reference
+geometry, not copies claimed to be manufacturer CAD.

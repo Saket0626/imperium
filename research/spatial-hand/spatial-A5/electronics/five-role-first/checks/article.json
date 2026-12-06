@@ -1,0 +1,44 @@
+{
+  "board": {
+    "pcbSha256": "320069cf76d5a00948446d098b966c75e29cd5b3216570129ce4d4e767b7b3b8",
+    "copperLayers": 4,
+    "pinNetsCrossChecked": 93,
+    "fitted": 20,
+    "flatSWD": 1,
+    "camMembers": 13,
+    "zeroEnabledRuleViolations": true,
+    "allCopperMatchesSchematic": true
+  },
+  "flash": {
+    "softDevice": "S132 6.1.1",
+    "stackSha256": "4ecc78a3783ed75586ebf4614d8a5af66eacfb4f09b8c2f212f2fa0ced72234a",
+    "applicationBase": "0x26000",
+    "roles": {
+      "thumb": {
+        "sha256": "6938bffa31a54f1e86fddbc69da37215dffee93c5f271a737f165dc0054db19b",
+        "sizeBytes": 72064,
+        "lastAddress": "0x3797f"
+      },
+      "index": {
+        "sha256": "600c1551710878917f2e9f90dfa91ce224773ce516ed93b348c679e2744e5437",
+        "sizeBytes": 72064,
+        "lastAddress": "0x3797f"
+      },
+      "middle": {
+        "sha256": "8cf7c5bc6b5043f61cbedb6e8dda233586e59a8750a7554a040a935e05040c02",
+        "sizeBytes": 72072,
+        "lastAddress": "0x37987"
+      },
+      "ring": {
+        "sha256": "dc1d4daae48a840d322301a3218bb8d7c650460482f684b9797f1303a1a60966",
+        "sizeBytes": 72064,
+        "lastAddress": "0x3797f"
+      },
+      "little": {
+        "sha256": "b981ced9db51b8e27a56768a35292eab9e06910d1ccddc696fa70020f9a11c5a",
+        "sizeBytes": 72072,
+        "lastAddress": "0x37987"
+      }
+    }
+  }
+}

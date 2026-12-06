@@ -1,0 +1,22 @@
+{
+  "01-five-finger-tag-saddles.3mf": {
+    "closed_objects_reopened": 5,
+    "layers": 43,
+    "filament_cm3": 6.16,
+    "estimated_normal_time": "1h 11m 11s",
+    "support": false,
+    "slicer_version": "PrusaSlicer 2.9.2",
+    "profile": "generic 0.4 mm nozzle / 0.16 mm layers / 0.20 first / 20% fill / 3 perimeters",
+    "warnings": []
+  },
+  "02-five-active-enclosures.3mf": {
+    "closed_objects_reopened": 15,
+    "layers": 211,
+    "filament_cm3": 26.87,
+    "estimated_normal_time": "4h 51m 15s",
+    "support": true,
+    "slicer_version": "PrusaSlicer 2.9.2",
+    "profile": "generic 0.4 mm nozzle / 0.16 mm layers / 0.20 first / 20% fill / 3 perimeters",
+    "warnings": []
+  }
+}

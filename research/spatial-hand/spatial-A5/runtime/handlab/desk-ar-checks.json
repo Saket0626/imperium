@@ -1,0 +1,20 @@
+{
+  "evidence": "synthetic paper rendered through independent pinhole cameras",
+  "views": 18,
+  "holdout_points": 450,
+  "p95_holdout_px": 0.448,
+  "max_holdout_px": 0.512,
+  "observed_events": [
+    "grab",
+    "release"
+  ],
+  "final": {
+    "x": 0.6224216282610477,
+    "y": 0.43550178987430554,
+    "angleDeg": -0.4228673983764111,
+    "scale": 1
+  },
+  "lost_datum_hides_overlay": true,
+  "composed_mirror_exact": true,
+  "command_line_mjpeg_replay": true
+}
