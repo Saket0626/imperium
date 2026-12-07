@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Reversible one-hand inspection zoom
+
+The F-22 showcase recognizes both directions of a five-fingertip zoom. An initial open or gathered pose arms after 150 ms. A reversal requires a coordinated change across at least three fingertip gaps that persists for 65 ms. Holding the hand stationary retains the current scale. A conventional pinch, two-finger point, second hand or tracking loss ends the gesture. The controlled-landmark browser check enlarged the view and returned it to 100%, then focused a blade and operated a display screw. The owner's webcam timing still needs a hands-on check. [Inspection controls and the route into the fan](research/engineering-simulation/README.md)
+
 ## F-22 exterior and interactive fan showcase
 
 The local workbench now opens the supplied F-22 Blender artwork with 40,696 source triangles, four 4K texture maps and 18 selectable exterior regions. Either engine exterior opens an illustrative fan in the same scene. Its 31 selectable components include 18 blades, three leads and four removable display screws. Their geometry and arrangement are original display elements. The source archives and derived exterior assets live on the owner's machine. The repository includes the reproducible Blender conversion and interactive viewer.

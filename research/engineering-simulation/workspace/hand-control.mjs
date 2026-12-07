@@ -438,7 +438,7 @@ export class HandInput {
       inspection?.point
         ? "Two fingers · hold steady over a part to focus"
         : inspection?.scale
-          ? "Fingertip zoom · open your hand to enlarge"
+          ? "Fingertip zoom · open to enlarge, gather to shrink"
           : paused
             ? "Zoom paused · bring both hands back into view. Open and pinch again if needed."
             : held.length === 2

@@ -10,27 +10,68 @@ import { pairTransform } from "./workspace/screen-transform.mjs";
 import { palmMotion } from "./workspace/palm-motion.mjs";
 import { parseOBJ } from "./workspace/mesh.mjs";
 
-test("five-finger zoom needs a deliberate gather and returns control after a partial opening", () => {
-  const gesture = new InspectionGesture();
-  const closed = { compact: true, spread: 0.28 },
-    partial = { compact: false, spread: 0.9 },
-    open = { compact: false, spread: 1.5 };
-  const update = (time, pose) => gesture.update("Left", pose, time);
-  assert.equal(update(0, open), null);
-  update(30, closed);
-  assert.equal(update(60, open), null);
-  update(100, closed);
-  update(200, closed);
-  update(260, closed);
-  assert(update(300, partial).scale > 1);
-  assert.equal(update(330, partial).scale, 1);
-  assert.equal(update(375, closed), null);
-  assert.equal(update(420, open), null);
-  update(450, closed);
-  update(570, closed);
-  update(610, closed);
-  assert.equal(update(650, null), null);
-  assert.equal(update(700, open), null);
+test("five-finger zoom reverses after deliberate closure and holds its scale through jitter", () => {
+  for (const dt of [25, 50, 95]) {
+    const gesture = new InspectionGesture();
+    let time = 0,
+      zoom = 1;
+    const pose = (gap, options = {}) => ({
+      spread: gap,
+      compact: gap < 0.55,
+      open: gap >= 1.34,
+      gaps: Array(4).fill(gap),
+      ...options,
+    });
+    function feed(sample, duration = dt, side = "Left") {
+      for (let elapsed = 0; elapsed < duration; elapsed += dt) {
+        time += dt;
+        zoom *= gesture.update(side, sample, time)?.scale ?? 1;
+      }
+    }
+    feed(pose(0.28), 250);
+    feed(pose(0.9));
+    assert(zoom > 1 && zoom < 2.4);
+    feed(pose(1.45));
+    assert(Math.abs(zoom - 2.4) < 1e-8);
+    feed(pose(1.26)); // one brief contraction, then open again
+    feed(pose(1.45), 250);
+    assert(Math.abs(zoom - 2.4) < 1e-8);
+    feed(pose(0.94), 200);
+    const midway = zoom;
+    assert(midway > 1 && midway < 2.4);
+    feed(pose(0.94), 400);
+    assert.equal(zoom, midway);
+    feed(pose(0.28));
+    assert(Math.abs(zoom - 1) < 1e-8);
+    feed(pose(1.45), 200);
+    assert(Math.abs(zoom - 2.4) < 1e-8);
+    feed(null);
+    feed(pose(0.28), dt, "Right");
+    assert(Math.abs(zoom - 2.4) < 1e-8);
+  }
+});
+
+test("open-hand zoom can start independently while ordinary pinches and pointing keep their controls", () => {
+  const g = new InspectionGesture();
+  const pose = (spread, open, gaps) => ({ spread, open, gaps, compact: false });
+  const open = pose(1.5, true, [1.5, 1.5, 1.5, 1.5]);
+  const indexOnly = pose(1.12, false, [0.4, 1.5, 1.5, 1.5]);
+  for (const t of [0, 100, 170]) assert.equal(g.update("Right", open, t), null);
+  for (const t of [200, 270])
+    assert.equal(g.update("Right", indexOnly, t), null);
+  assert.equal(g.update("Right", { ...indexOnly, pinch: true }, 300), null);
+  for (const t of [330, 410, 500]) g.update("Right", open, t);
+  const closed = { spread: 0.3, gaps: [0.3, 0.3, 0.3, 0.3], compact: true };
+  assert.equal(g.update("Right", closed, 535).scale, 1);
+  assert(Math.abs(g.update("Right", closed, 610).scale - 1 / 2.4) < 1e-8);
+  const point = { x: 0.5, y: 0.5 };
+  assert.deepEqual(g.update("Right", { ...open, point }, 660), { point });
+  assert.equal(g.update("Right", open, 740), null);
+  g.update("Right", closed, 780);
+  g.update("Right", closed, 880);
+  assert.equal(g.update("Left", open, 930), null);
+  g.update("Left", open, 1030);
+  assert.equal(g.update("Left", closed, 1400).scale, 1);
 });
 
 test("OBJ names and triangles survive Blender-style slash and negative indices", () => {

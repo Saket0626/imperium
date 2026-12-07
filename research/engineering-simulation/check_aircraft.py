@@ -110,7 +110,11 @@ def check(chrome, output):
                 )
                 js("window.pose='compact';new Promise(r=>setTimeout(r,450))")
                 js("window.pose='open'")
-                until(lambda: js("parseInt(document.querySelector('#zoom').textContent)>180"))
+                until(lambda: js("document.querySelector('#zoom').textContent==='240%'"))
+                js("window.pose='compact'")
+                until(lambda: js("parseInt(document.querySelector('#zoom').textContent)===100"))
+                js("new Promise(r=>setTimeout(r,300))")
+                assert js("document.querySelector('#zoom').textContent==='100%'")
                 choose("Port engine exterior")
                 js("window.pose='point'")
                 until(lambda: js("document.querySelector('#part').selectedOptions[0].text==='Fan hub'"))
@@ -126,7 +130,7 @@ def check(chrome, output):
                 assert js("testStream.getTracks().every(t=>t.readyState==='ended')")
                 js("clearInterval(testTimer)")
                 print(
-                    "Exterior, wing, cockpit, blade, lead, held screw removal, restore, fingertip zoom and two-finger focus passed."
+                    "Exterior, wing, cockpit, blade, lead, held screw removal, restore, 100%-240%-100% fingertip zoom and two-finger focus passed."
                 )
         finally:
             http.shutdown()
