@@ -114,6 +114,7 @@ export class HandInput {
   clearHands() {
     this.reference = this.preview = null;
     this.pairFingers = null;
+    this.emptyPairSince = null;
     this.tracks.clear();
     this.control = "";
     this.aim(null, false, false, 0);
@@ -205,6 +206,19 @@ export class HandInput {
     if (data.time - this.lastTime > MAX_SCREEN_SAMPLE_GAP_MS) this.clearHands();
     this.lastTime = data.time;
     const { landmarks = [], handedness = [] } = data.result ?? {};
+    if (
+      this.pairFingers &&
+      age <= MAX_SCREEN_FRAME_AGE_MS &&
+      !landmarks.length
+    ) {
+      this.emptyPairSince ??= data.time;
+      if (data.time - this.emptyPairSince >= MAX_SCREEN_SAMPLE_GAP_MS) {
+        // Both grips have left. The next hand must open and acquire anew.
+        this.pairFingers = null;
+      }
+    } else {
+      this.emptyPairSince = null;
+    }
     const observed = new Map();
     if (age <= MAX_SCREEN_FRAME_AGE_MS && landmarks.length <= 2) {
       let firstPalm;
@@ -305,7 +319,9 @@ export class HandInput {
       this.pairFingers = Object.fromEntries(
         held.map((h) => [h.side, h.track.held]),
       );
-    } else if (this.pairFingers) {
+    } else if (this.pairFingers && observed.size === 2) {
+      // An opening of the only visible hand can be followed by a fresh
+      // pinch while its partner is still clipped. That is not a handoff.
       for (const [side, frame] of observed) {
         const gap =
           this.pairFingers[side] === "middle"

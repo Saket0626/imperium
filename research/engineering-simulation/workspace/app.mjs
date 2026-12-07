@@ -96,8 +96,8 @@ hand.fastNavigation = () =>
   !pointer && !xrSession && el("mode").value !== "Pick part";
 const handView = new HandView();
 hand.confirmedView = () => {
-  if (!hand.control || hand.control.includes("+") || pointer || xrSession)
-    return "";
+  if (!hand.control || pointer || xrSession) return "";
+  if (hand.control.includes("+")) return hand.control;
   const mode = hand.control.endsWith("middle") ? "Move" : el("mode").value;
   return mode === "Orbit" || mode === "Move" ? hand.control + mode : "";
 };
@@ -513,16 +513,20 @@ async function init() {
       dirty = true;
       if (i === frames.length - 1) started = null;
     }
+    const viewKey = hand.confirmedView();
     const preview =
-      !xrSession && !pointer && hand.preview?.expires >= performance.now()
+      !viewKey &&
+      !xrSession &&
+      !pointer &&
+      hand.preview?.expires >= performance.now()
         ? hand.preview
         : null;
-    const viewKey = hand.confirmedView();
     const viewChanged = handView.update(
       viewKey,
       root.position,
       root.quaternion,
       _time,
+      zoom,
     );
     if (dirty || xrSession || preview !== lastPreview || viewChanged) {
       if (preview !== lastPreview) {
@@ -565,15 +569,18 @@ async function init() {
         }
       } else if (viewKey) {
         const confirmedPosition = root.position.clone(),
-          confirmedRotation = root.quaternion.clone();
+          confirmedRotation = root.quaternion.clone(),
+          confirmedScale = root.scale.x;
         try {
           root.position.copy(handView.position);
           root.quaternion.copy(handView.rotation);
+          root.scale.setScalar(confirmedScale * (handView.zoom / zoom));
           renderer.render(scene, camera);
-          trialDraw?.(zoom, root, null, selected);
+          trialDraw?.(handView.zoom, root, null, selected);
         } finally {
           root.position.copy(confirmedPosition);
           root.quaternion.copy(confirmedRotation);
+          root.scale.setScalar(confirmedScale);
           root.updateMatrixWorld(true);
         }
       } else {

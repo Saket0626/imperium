@@ -37,6 +37,7 @@ gl.uniformMatrix4fv=function(location,transpose,data,...args){
       state.trial=null;
     }
     state.renderScale=scale;
+    if(state.scales) state.scales.push(scale);
     state.renderAxis=axis;
     if(state.headings) state.headings.push(Math.atan2(axis[0],axis[2]));
   }
@@ -59,6 +60,10 @@ navigator.mediaDevices.getUserMedia=async()=>{
       state.offset=state.pendingOffset;state.pendingOffset=null;
     }
     if(state.pair){
+      if(state.zoomRamp){
+        state.spread+=state.zoomRamp;
+        if(state.spread>=24 || state.spread<=0) state.zoomRamp=0;
+      }
       if(state.pendingSpread!=null){
         if(state.freeze) state.freezeBase=state.renderScale;
         state.trial={time:performance.now(),base:state.renderScale,sign:Math.sign(state.pendingSpread-state.spread)};
@@ -237,6 +242,17 @@ def run(args):
                 until(lambda: scale() < enlarged * 0.9, seconds=10)
                 measure("Warm pair")
                 reversals("pendingSpread", 0, 12, "Spread/reversal source paint to 4% WebGL scale change")
+                backsteps = []
+                for direction in (1, -1, 1, -1):
+                    js(f"photoState.scales=[];photoState.zoomRamp={direction}")
+                    until(lambda: js("photoState.zoomRamp===0"), seconds=5)
+                    js("new Promise(r=>setTimeout(r,250))")
+                    scales = js("photoState.scales")
+                    js("photoState.scales=null")
+                    assert len(scales) > 3 and (scales[-1] / scales[0] - 1) * direction > .10
+                    backsteps.append(sum((b / a - 1) * direction < -.002 for a, b in zip(scales, scales[1:])))
+                print("Continuous two-hand zoom, backward draws over 0.2%:", backsteps, flush=True)
+                assert sum(backsteps) <= len(backsteps), "Repeated backward draws during continuous zoom"
                 js("photoState.first='absent'")
                 expect("Zoom paused")
                 held_view = view()
@@ -249,15 +265,15 @@ def run(args):
                 js("photoState.second='open'")
                 expect("Hand ready")
                 print(f"Two photographed hands: spread {original}% to {enlarged}%, squeeze and independent releases passed.")
-                if not args.landmarks_only:
-                    js("photoState.first=photoState.second='pinch'")
-                    expect("Two hands engaged")
-                    js("new Promise(r=>setTimeout(r,400))")
-                    js("photoState.motionTimes=[];photoState.freezeNext=true")
-                    until(lambda: js("photoState.motionTimes.length===1"), seconds=4)
-                    js("new Promise(r=>setTimeout(r,350))")
-                    assert js("Math.abs(photoState.renderScale/photoState.freezeBase-1)<0.015"), "Preview persisted after tracking stalled"
-                    print("Transient movement expired back to the confirmed scale during a landmark stall.")
+                js("photoState.first=photoState.second='pinch'")
+                expect("Two hands engaged")
+                js("new Promise(r=>setTimeout(r,400))")
+                js("photoState.motionTimes=[];photoState.scales=[];photoState.freezeNext=true")
+                until(lambda: js("photoState.freeze && photoState.pendingSpread===null"), seconds=4)
+                js("new Promise(r=>setTimeout(r,350))")
+                assert js("photoState.scales.every(s=>Math.abs(s/photoState.freezeBase-1)<0.015)"
+                          " && Math.abs(photoState.renderScale/photoState.freezeBase-1)<0.015"), "Unconfirmed motion during landmark stall"
+                print("Two-hand zoom held through a landmark stall despite a change in the source image.")
                 click("#camera")
                 js("clearInterval(photoState.timer)")
                 print("Open, pinch, visible rotation, release and second grab passed with photo replay.")

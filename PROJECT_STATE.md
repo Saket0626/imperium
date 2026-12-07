@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Two-hand zoom after the one-hand desk retest
+
+The owner reported good one-hand control with slight delay and flagged both spread and squeeze in the latest run. The run ended manually after two complete rounds. During the first spread and squeeze, both grips stayed engaged on all 195 readings. Across both rounds, the rendered zoom changed direction 74 times among steps larger than 0.2%. Using confirmed draws alone gave five changes at a lower sampling rate. The second spread also included 15 readings with a rejected hand.
+
+Two-hand scale, position and orientation now ease toward a single confirmed palm pair. A surviving hand opening and pinching again during occlusion keeps the pair paused. Four monotone zoom sweeps through the actual browser model showed 19 backward draws before the change, then zero and two in separate runs after the change. Median image-to-4%-scale response on 16 abrupt zoom reversals was 19 ms before the change and 51 and 44 ms in the two revised runs. The revised replay passed spreading, squeezing, release, handoff and a stalled tracker. One-hand tuning is unchanged. The revised pair controls still need a physical comfort and latency check. [Workbench and replay](research/engineering-simulation/README.md)
+
 ## One-hand motion during the two-minute desk trial
 
 The owner reported erratic movement before reaching for the M key. Across six prompted turns, excluding the first 250 ms and 1.5 seconds on each side of every key mark, the drawn path reversed direction sharply in 69 of 120 eligible three-draw windows. Confirmed-only draws had zero in 34 eligible windows at their lower sampling rate. The trace includes instances where an image preview advanced the glider and the next draw returned to an older pose.

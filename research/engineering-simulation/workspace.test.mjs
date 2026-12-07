@@ -547,12 +547,38 @@ test("an unobserved release during zoom cannot turn the surviving grip into an o
   send(true, null, 0.2);
   send(true, null, 0.15);
   assert.match(state, /Zoom paused/);
+  send(false, null);
+  send(true, null);
+  send(true, null);
+  send(true, null, 0.2);
+  assert.match(state, /Zoom paused/);
   assert.equal(turns, 0);
   assert.equal(input.control, "");
   send(true, false, 0.16); // A visible open hand explicitly hands off.
   assert.equal(turns, 0);
   send(true, false, 0.19);
   assert.equal(turns, 1);
+  send(true, true);
+  send(true, true);
+  assert.match(state, /Two hands engaged/);
+  for (let frame = 0; frame < 6; frame++) send(null, null);
+  send(true, null);
+  send(true, null);
+  assert.equal(
+    input.control,
+    "",
+    "returning closed cannot resume a discarded grip",
+  );
+  send(false, null);
+  send(true, null);
+  send(true, null);
+  const beforeDrag = turns;
+  send(true, null, 0.32);
+  assert.equal(
+    turns,
+    beforeDrag + 1,
+    "a fresh one-hand grab works after both hands leave",
+  );
 });
 
 test("wide spreads enlarge more within reach and reverse without scale drift", () => {
