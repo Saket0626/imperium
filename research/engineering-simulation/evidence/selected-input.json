@@ -1,0 +1,237 @@
+{
+  "model_sha256": "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e",
+  "prompt_sha256": "c5545f2b9006d1a6739c15bd8527915874ed7d8c948d5b834859a390e69ec7ba",
+  "device": "cpu",
+  "startup_seconds": 7.203,
+  "rows": [
+    {
+      "run": 1,
+      "case": "gear",
+      "raw_matches": true,
+      "seconds": 4.625,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 60
+      },
+      "resolved": {
+        "route": "a5",
+        "sun_rpm": 60
+      },
+      "matches": true,
+      "solver_value": 15.0
+    },
+    {
+      "run": 1,
+      "case": "repair",
+      "raw_matches": true,
+      "seconds": 2.235,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": -36
+      },
+      "resolved": {
+        "route": "a5",
+        "sun_rpm": -36
+      },
+      "matches": true,
+      "solver_value": -9.0
+    },
+    {
+      "run": 1,
+      "case": "missing-speed",
+      "raw_matches": false,
+      "seconds": 1.64,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 0
+      },
+      "resolved": {
+        "route": "clarify"
+      },
+      "matches": true
+    },
+    {
+      "run": 1,
+      "case": "beam",
+      "raw_matches": true,
+      "seconds": 1.641,
+      "proposal": {
+        "route": "beam",
+        "tip_load_n": 2
+      },
+      "resolved": {
+        "route": "beam",
+        "tip_load_n": 2
+      },
+      "matches": true,
+      "solver_value": -0.0007142857142857062
+    },
+    {
+      "run": 1,
+      "case": "unrepresented-physics",
+      "raw_matches": true,
+      "seconds": 0.985,
+      "proposal": {
+        "route": "unsupported"
+      },
+      "resolved": {
+        "route": "unsupported"
+      },
+      "matches": true
+    },
+    {
+      "run": 1,
+      "case": "everyday",
+      "raw_matches": true,
+      "seconds": 0.875,
+      "proposal": {
+        "route": "everyday"
+      },
+      "resolved": {
+        "route": "everyday"
+      },
+      "matches": true
+    },
+    {
+      "run": 1,
+      "case": "business",
+      "raw_matches": true,
+      "seconds": 0.906,
+      "proposal": {
+        "route": "business"
+      },
+      "resolved": {
+        "route": "business"
+      },
+      "matches": true
+    },
+    {
+      "run": 1,
+      "case": "switch-to-company",
+      "raw_matches": true,
+      "seconds": 1.281,
+      "proposal": {
+        "route": "company"
+      },
+      "resolved": {
+        "route": "company"
+      },
+      "matches": true
+    },
+    {
+      "run": 2,
+      "case": "gear",
+      "raw_matches": true,
+      "seconds": 1.859,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 60
+      },
+      "resolved": {
+        "route": "a5",
+        "sun_rpm": 60
+      },
+      "matches": true,
+      "solver_value": 15.0
+    },
+    {
+      "run": 2,
+      "case": "repair",
+      "raw_matches": true,
+      "seconds": 2.219,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": -36
+      },
+      "resolved": {
+        "route": "a5",
+        "sun_rpm": -36
+      },
+      "matches": true,
+      "solver_value": -9.0
+    },
+    {
+      "run": 2,
+      "case": "missing-speed",
+      "raw_matches": false,
+      "seconds": 1.656,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 0
+      },
+      "resolved": {
+        "route": "clarify"
+      },
+      "matches": true
+    },
+    {
+      "run": 2,
+      "case": "beam",
+      "raw_matches": true,
+      "seconds": 1.766,
+      "proposal": {
+        "route": "beam",
+        "tip_load_n": 2
+      },
+      "resolved": {
+        "route": "beam",
+        "tip_load_n": 2
+      },
+      "matches": true,
+      "solver_value": -0.0007142857142857062
+    },
+    {
+      "run": 2,
+      "case": "unrepresented-physics",
+      "raw_matches": true,
+      "seconds": 1.234,
+      "proposal": {
+        "route": "unsupported"
+      },
+      "resolved": {
+        "route": "unsupported"
+      },
+      "matches": true
+    },
+    {
+      "run": 2,
+      "case": "everyday",
+      "raw_matches": true,
+      "seconds": 0.906,
+      "proposal": {
+        "route": "everyday"
+      },
+      "resolved": {
+        "route": "everyday"
+      },
+      "matches": true
+    },
+    {
+      "run": 2,
+      "case": "business",
+      "raw_matches": true,
+      "seconds": 0.907,
+      "proposal": {
+        "route": "business"
+      },
+      "resolved": {
+        "route": "business"
+      },
+      "matches": true
+    },
+    {
+      "run": 2,
+      "case": "switch-to-company",
+      "raw_matches": true,
+      "seconds": 1.296,
+      "proposal": {
+        "route": "company"
+      },
+      "resolved": {
+        "route": "company"
+      },
+      "matches": true
+    }
+  ],
+  "local_model_stopped": true
+}

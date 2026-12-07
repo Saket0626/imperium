@@ -1,0 +1,10 @@
+{
+  "schema": "vance-engineering-sandbox-v1",
+  "kind": "beam-linear-static",
+  "length_m": 0.5,
+  "width_m": 0.02,
+  "height_m": 0.01,
+  "young_modulus_pa": 70000000000,
+  "tip_load_n": 1,
+  "elements": 8
+}

@@ -1,5 +1,13 @@
 # Pilot acceptance evidence
 
+## Engineering research on local CPU (2026-12-07)
+
+The [engineering experiment](../research/engineering-simulation/README.md) covers a rigid gear set and an ideal
+cantilever, 61 samples compared with the A5 JS pose function and six beam mesh sizes. The existing 26 focused
+Gmail, business, companion and context tests used disposable fixtures. No pilot promotion or new live acceptance.
+Next software gate is a Studio scenario review, correction and stale-overlay test. The physical gate is a measured
+bench comparison on the selected assembly and independent pose registration.
+
 ## Experimental Nemotron handoff — audited and quarantined (2026-12-07)
 
 [Recovery evidence](nemotron-handoff-audit-20261207.md). Actual reported local model directory and

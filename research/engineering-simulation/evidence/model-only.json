@@ -1,0 +1,167 @@
+{
+  "model_sha256": "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e",
+  "prompt_sha256": "c5545f2b9006d1a6739c15bd8527915874ed7d8c948d5b834859a390e69ec7ba",
+  "device": "cpu",
+  "startup_seconds": 25.829,
+  "rows": [
+    {
+      "run": 1,
+      "case": "gear",
+      "matches": true,
+      "seconds": 4.531,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 60
+      },
+      "solver_value": 15.0
+    },
+    {
+      "run": 1,
+      "case": "repair",
+      "matches": true,
+      "seconds": 2.156,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": -36
+      },
+      "solver_value": -9.0
+    },
+    {
+      "run": 1,
+      "case": "missing-speed",
+      "matches": false,
+      "seconds": 1.641,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 0
+      }
+    },
+    {
+      "run": 1,
+      "case": "beam",
+      "matches": true,
+      "seconds": 1.687,
+      "proposal": {
+        "route": "beam",
+        "tip_load_n": 2
+      },
+      "solver_value": -0.0007142857142857062
+    },
+    {
+      "run": 1,
+      "case": "unrepresented-physics",
+      "matches": true,
+      "seconds": 1.031,
+      "proposal": {
+        "route": "unsupported"
+      }
+    },
+    {
+      "run": 1,
+      "case": "everyday",
+      "matches": true,
+      "seconds": 1.297,
+      "proposal": {
+        "route": "everyday"
+      }
+    },
+    {
+      "run": 1,
+      "case": "business",
+      "matches": true,
+      "seconds": 0.891,
+      "proposal": {
+        "route": "business"
+      }
+    },
+    {
+      "run": 1,
+      "case": "switch-to-company",
+      "matches": true,
+      "seconds": 1.234,
+      "proposal": {
+        "route": "company"
+      }
+    },
+    {
+      "run": 2,
+      "case": "gear",
+      "matches": true,
+      "seconds": 1.828,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 60
+      },
+      "solver_value": 15.0
+    },
+    {
+      "run": 2,
+      "case": "repair",
+      "matches": true,
+      "seconds": 2.219,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": -36
+      },
+      "solver_value": -9.0
+    },
+    {
+      "run": 2,
+      "case": "missing-speed",
+      "matches": false,
+      "seconds": 1.672,
+      "proposal": {
+        "route": "a5",
+        "sun_rpm": 0
+      }
+    },
+    {
+      "run": 2,
+      "case": "beam",
+      "matches": true,
+      "seconds": 1.656,
+      "proposal": {
+        "route": "beam",
+        "tip_load_n": 2
+      },
+      "solver_value": -0.0007142857142857062
+    },
+    {
+      "run": 2,
+      "case": "unrepresented-physics",
+      "matches": true,
+      "seconds": 0.969,
+      "proposal": {
+        "route": "unsupported"
+      }
+    },
+    {
+      "run": 2,
+      "case": "everyday",
+      "matches": true,
+      "seconds": 0.828,
+      "proposal": {
+        "route": "everyday"
+      }
+    },
+    {
+      "run": 2,
+      "case": "business",
+      "matches": true,
+      "seconds": 0.891,
+      "proposal": {
+        "route": "business"
+      }
+    },
+    {
+      "run": 2,
+      "case": "switch-to-company",
+      "matches": true,
+      "seconds": 1.265,
+      "proposal": {
+        "route": "company"
+      }
+    }
+  ],
+  "local_model_stopped": true
+}

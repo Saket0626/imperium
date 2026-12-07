@@ -1,5 +1,13 @@
 # VANCE project state
 
+## Engineering research and assistant architecture (2026-12-07)
+
+[System design](docs/vance-intelligence.md) and [runnable engineering examples](research/engineering-simulation/README.md).
+Two local solvers produce scenario-bound receipts and scene coordinates. A5 pose parity and beam analytic checks pass.
+The local model twice guessed an absent input speed. The new research adapter requires an independent selected
+input for that turn. Existing Gmail, lead follow-up, conversation-lane and companion test groups passed (26 tests).
+Engineering is CLI-only. Studio input review, physical accuracy, overlay alignment and headset latency remain open.
+
 ## Experimental Nemotron handoff — audited and quarantined (2026-12-07)
 
 [Recovery evidence](docs/nemotron-handoff-audit-20261207.md). Actual reported local model directory and

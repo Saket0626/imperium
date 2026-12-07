@@ -1,0 +1,8 @@
+{
+  "schema": "vance-engineering-sandbox-v1",
+  "kind": "planetary-kinematics",
+  "geometry": {"sun_teeth": 18, "planet_teeth": 18, "ring_teeth": 54, "planet_count": 3, "module_mm": 1.6},
+  "drive": {"sun_rpm": 60, "ring_rpm": 0},
+  "duration_s": 1,
+  "frames": 61
+}
