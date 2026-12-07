@@ -38,6 +38,7 @@ gl.uniformMatrix4fv=function(location,transpose,data,...args){
     }
     state.renderScale=scale;
     state.renderAxis=axis;
+    if(state.headings) state.headings.push(Math.atan2(axis[0],axis[2]));
   }
   return result;
 };
@@ -49,6 +50,10 @@ navigator.mediaDevices.getUserMedia=async()=>{
   const ctx=canvas.getContext('2d'), state=window.photoState;
   const paint=()=>{
     ctx.fillStyle='#999';ctx.fillRect(0,0,360,270);ctx.save();
+    if(state.ramp){
+      state.offset+=state.ramp;
+      if(state.offset>=64 || state.offset<=32) state.ramp=0;
+    }
     if(state.pendingOffset!=null){
       state.trial={time:performance.now(),axis:state.renderAxis};
       state.offset=state.pendingOffset;state.pendingOffset=null;
@@ -198,6 +203,20 @@ def run(args):
                     print(f"{description}, n=16: median {(times[7]+times[8])/2:.1f}, p95 {times[-1]:.1f} ms", flush=True)
 
                 reversals("pendingOffset", 32, 44, "Single reversal source paint to WebGL orientation change")
+                # A continuous pan of the pinched photograph must draw a continuous turn.
+                # Count visible backsteps on a monotone stimulus in both directions.
+                backsteps = []
+                for direction in (1, -1, 1, -1):
+                    js(f"photoState.headings=[];photoState.ramp={direction}")
+                    until(lambda: js("photoState.ramp===0"), seconds=5)
+                    js("new Promise(r=>setTimeout(r,200))")
+                    angles = js("photoState.headings")
+                    js("photoState.headings=null")
+                    assert len(angles) > 3 and abs(angles[-1] - angles[0]) > .08, "Continuous turn did not move"
+                    sign = 1 if angles[-1] > angles[0] else -1
+                    backsteps.append(sum((b - a) * sign < -0.0044 for a, b in zip(angles, angles[1:])))
+                print("Continuous single-hand sweeps, backward draws above 0.25 degrees:", backsteps, flush=True)
+                assert sum(backsteps) <= len(backsteps), "Repeated backward draws during continuous turns"
                 js("Object.assign(photoState,{pair:true,first:'open',second:'open',spread:0})")
                 expect("Hand ready")
                 until(lambda: js("document.querySelectorAll('.hand-cursor:not([hidden])').length===2"), seconds=20)

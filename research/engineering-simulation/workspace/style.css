@@ -218,6 +218,8 @@ input[type="range"] {
   font-size: clamp(1rem, 2vw, 1.3rem);
 }
 #trial-clock { font-variant-numeric: tabular-nums; }
+#trial-review { margin-top: 10px; }
+#trial-choices { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; }
 body:xr-overlay {
   background: transparent;
 }

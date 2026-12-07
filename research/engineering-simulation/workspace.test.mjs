@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import * as T from "./workspace/vendor/three/three.module.min.js";
 import { HandInput } from "./workspace/hand-control.mjs";
+import { HandView } from "./workspace/hand-view.mjs";
 import { SpatialGrab } from "./workspace/xr-grab.mjs";
 import { pairTransform } from "./workspace/screen-transform.mjs";
 import { palmMotion } from "./workspace/palm-motion.mjs";
@@ -408,6 +409,34 @@ test("image previews follow observed texture and reject stale, flat or inconsist
   for (let y = 15; y < 42; y++)
     moved.pixels.fill(0, y * width + 27, y * width + 67);
   assert.equal(palmMotion(base, moved, points), null);
+});
+
+test("a held single-hand view turns and slides monotonically, reverses, then releases immediately", () => {
+  const view = new HandView(),
+    target = new T.Vector3(),
+    turn = new T.Quaternion(),
+    axis = new T.Vector3(0, 1, 0);
+  view.update("RightindexOrbit", target, turn, 0);
+  let shown = 0;
+  for (let t = 16; t <= 192; t += 16) {
+    const sample = 1 + Math.floor((t - 16) / 64);
+    target.x = sample * 0.1;
+    turn.setFromAxisAngle(axis, target.x);
+    view.update("RightindexOrbit", target, turn, t);
+    assert(view.position.x >= shown && view.position.x <= target.x);
+    assert(
+      Math.abs(view.rotation.angleTo(new T.Quaternion()) - view.position.x) <
+        0.001,
+    );
+    shown = view.position.x;
+  }
+  target.x = 0.1;
+  turn.setFromAxisAngle(axis, 0.1);
+  view.update("RightindexOrbit", target, turn, 208);
+  assert(view.position.x < shown && view.position.x > 0.1);
+  view.update("", target, turn, 224);
+  assert(view.position.equals(target) && view.rotation.equals(turn));
+  assert.equal(view.update("", target, turn, 240), false);
 });
 
 test("one empty frame freezes a grip, resumes nearby without another pick, and repeated loss releases", () => {

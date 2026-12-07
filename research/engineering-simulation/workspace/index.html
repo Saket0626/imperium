@@ -23,9 +23,13 @@
           >
           <div>
             <button id="trial-start">Start 40-second trial</button>
-            <button id="trial-mark" disabled>Mark problem (M)</button>
             <button id="trial-finish" disabled>Finish early</button>
           </div>
+          <fieldset id="trial-review" hidden>
+            <legend>Which movements felt erratic?</legend>
+            <div id="trial-choices"></div>
+            <button id="trial-save-feedback">Save feedback</button>
+          </fieldset>
         </section>
         <div id="stage" aria-label="Interactive assembly">
           <div class="caption">

@@ -2,6 +2,7 @@ import * as T from "./vendor/three/three.module.min.js";
 import { gearbox, importedParts, moduleParts } from "./assemblies.mjs";
 import { parseOBJ, maxBytes } from "./mesh.mjs";
 import { HandInput } from "./hand-control.mjs";
+import { HandView } from "./hand-view.mjs";
 import { pairTransform } from "./screen-transform.mjs";
 import { SpatialGrab } from "./xr-grab.mjs";
 
@@ -93,6 +94,13 @@ const hand = new HandInput(
 );
 hand.fastNavigation = () =>
   !pointer && !xrSession && el("mode").value !== "Pick part";
+const handView = new HandView();
+hand.confirmedView = () => {
+  if (!hand.control || hand.control.includes("+") || pointer || xrSession)
+    return "";
+  const mode = hand.control.endsWith("middle") ? "Move" : el("mode").value;
+  return mode === "Orbit" || mode === "Move" ? hand.control + mode : "";
+};
 function handMotion(dx, dy, finger) {
   const mode = finger === "middle" ? "Move" : el("mode").value;
   // About 213 degrees across the full camera width for a one-hand orbit.
@@ -509,7 +517,14 @@ async function init() {
       !xrSession && !pointer && hand.preview?.expires >= performance.now()
         ? hand.preview
         : null;
-    if (dirty || xrSession || preview !== lastPreview) {
+    const viewKey = hand.confirmedView();
+    const viewChanged = handView.update(
+      viewKey,
+      root.position,
+      root.quaternion,
+      _time,
+    );
+    if (dirty || xrSession || preview !== lastPreview || viewChanged) {
       if (preview !== lastPreview) {
         for (const [side, id] of [
           ["Left", "aim"],
@@ -547,6 +562,19 @@ async function init() {
           zoom = savedZoom;
           root.updateMatrixWorld(true);
           renderingPreview = false;
+        }
+      } else if (viewKey) {
+        const confirmedPosition = root.position.clone(),
+          confirmedRotation = root.quaternion.clone();
+        try {
+          root.position.copy(handView.position);
+          root.quaternion.copy(handView.rotation);
+          renderer.render(scene, camera);
+          trialDraw?.(zoom, root, null, selected);
+        } finally {
+          root.position.copy(confirmedPosition);
+          root.quaternion.copy(confirmedRotation);
+          root.updateMatrixWorld(true);
         }
       } else {
         renderer.render(scene, camera);

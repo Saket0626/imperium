@@ -5,7 +5,7 @@ const steps = [
   "Keep pinching. Turn the glider left, then right.",
   "Add your other hand. Pinch with both, spread, then squeeze.",
   "Release one hand. Move the other, then release it.",
-  "Try the gesture that bothers you most. Press M when it feels wrong.",
+  "Try the gesture that bothers you most.",
 ];
 const cycleSteps = [
   "Show both open hands to the camera.",
@@ -25,7 +25,7 @@ export function mountTrial(token, hand, stopCamera) {
   const panel = $("trial"),
     start = $("trial-start"),
     finish = $("trial-finish"),
-    mark = $("trial-mark"),
+    review = $("trial-review"),
     label = $("trial-prompt");
   panel.hidden = false;
   const cyclic = new URLSearchParams(location.search).get("cycle") === "1";
@@ -38,7 +38,7 @@ export function mountTrial(token, hand, stopCamera) {
     panel.classList.add("cycle");
     start.textContent = "Start 2-minute trial";
     label.textContent =
-      "Eight commands, three rounds. Press M if something feels wrong. Only numeric readings and glider movements are saved locally.";
+      "Eight commands, three rounds. Keep your hands on the gestures. You can flag rough movements after the camera stops.";
   }
   let running = false,
     sending = false,
@@ -49,7 +49,7 @@ export function mountTrial(token, hand, stopCamera) {
     seq,
     rows = [],
     timer,
-    marks,
+    feedbackSent,
     frameCount,
     deadlineTimer;
   const elapsed = () => round(performance.now() - origin);
@@ -68,11 +68,14 @@ export function mountTrial(token, hand, stopCamera) {
       rows.splice(0, batch.length);
       seq++;
       if (!running && !rows.length) {
-        label.textContent = frameCount
-          ? "Saved locally. Your session is ready for review."
-          : "No tracker readings were captured. Check camera access and start another trial.";
+        label.textContent = feedbackSent
+          ? "Feedback saved with your trial."
+          : frameCount
+            ? "Saved locally. Your session is ready for review."
+            : "No tracker readings were captured. Check camera access and start another trial.";
         clearInterval(timer);
         start.disabled = false;
+        review.hidden = feedbackSent || phase < 0;
       }
     } catch {
       label.textContent =
@@ -87,29 +90,57 @@ export function mountTrial(token, hand, stopCamera) {
     clearTimeout(deadlineTimer);
     progress.textContent = "";
     running = false;
-    mark.disabled = finish.disabled = true;
+    finish.disabled = true;
     label.textContent = "Saving your trial…";
     hand.onTrialFrame = null;
     stopCamera();
     flush();
   }
-  function flag() {
-    if (!running) return;
-    rows.push([3, elapsed()]);
-    mark.textContent = "Marked (" + ++marks + ")";
-  }
-  document.addEventListener("keydown", (event) => {
-    if (
-      running &&
-      event.code === "KeyM" &&
-      !event.repeat &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey
-    )
-      flag();
+  const choices = cyclic
+    ? [
+        "Open hands",
+        "Pinch and hold",
+        "Turn left",
+        "Turn right",
+        "Add the second hand",
+        "Spread to zoom",
+        "Squeeze to shrink",
+        "Release one hand",
+      ]
+    : [
+        "Open and hold",
+        "Turn and reverse",
+        "Two-hand zoom",
+        "Handoff and release",
+        "Free movement",
+      ];
+  const checks = choices.map((text) => {
+    const choice = document.createElement("label"),
+      check = document.createElement("input");
+    check.type = "checkbox";
+    choice.append(check, document.createTextNode(text));
+    $("trial-choices").append(choice);
+    return check;
   });
-  mark.onclick = flag;
+  $("trial-save-feedback").onclick = () => {
+    if (running || sending || rows.length || feedbackSent) return;
+    const selected = checks.flatMap((check, index) =>
+      check.checked && !check.disabled ? [index] : [],
+    );
+    if (!selected.length) {
+      label.textContent = "Choose a movement to flag, or start another trial.";
+      return;
+    }
+    // Negative marker values identify command families rated after stopping;
+    // legacy nonnegative values remain live keyboard timestamps.
+    rows.push(...selected.map((index) => [3, -1 - index]));
+    feedbackSent = true;
+    review.hidden = true;
+    start.disabled = true;
+    label.textContent = "Saving feedback…";
+    timer = setInterval(flush, 250);
+    flush();
+  };
   finish.onclick = () => stop(1);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stop(2);
@@ -121,13 +152,17 @@ export function mountTrial(token, hand, stopCamera) {
     origin = performance.now();
     first = null;
     phase = -1;
-    marks = 0;
+    feedbackSent = false;
     frameCount = 0;
     running = true;
-    rows = [[0, 0, cyclic ? -4 : -3]];
+    rows = [[0, 0, cyclic ? -6 : -5]];
     start.disabled = true;
-    finish.disabled = mark.disabled = false;
-    mark.textContent = "Mark problem (M)";
+    finish.disabled = false;
+    review.hidden = true;
+    for (const check of checks) {
+      check.checked = false;
+      check.disabled = true;
+    }
     label.textContent = "Waiting for the camera and the first tracker reading…";
     hand.onTrialFrame = (data, now, observed) => {
       if (!running) return;
@@ -196,6 +231,7 @@ export function mountTrial(token, hand, stopCamera) {
       phase = next;
       rows.push([0, elapsed(), phase]);
       label.textContent = prompts[phase % prompts.length];
+      checks[phase % prompts.length].disabled = false;
     }
     if (cyclic) {
       const left = Math.ceil((duration - activeMs) / 1000);

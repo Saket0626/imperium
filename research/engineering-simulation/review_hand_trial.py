@@ -83,7 +83,7 @@ def review(path):
     draws = [r for r in rows if r[0] == 2]
     phases = [r for r in rows if r[0] == 0 and r[2] >= 0]
     end = next((r for r in rows if r[0] == 4), None)
-    cyclic = bool(rows and rows[0] == [0, 0, -4])
+    cyclic = bool(rows and rows[0] in ([0, 0, -4], [0, 0, -6]))
 
     def phase_name(index):
         if cyclic:
@@ -120,6 +120,11 @@ def review(path):
         )
     for marker in [r for r in rows if r[0] == 3]:
         at = marker[1]
+        if at < 0:
+            names = CYCLE if cyclic else PHASES
+            if type(at) is int and -len(names) <= at <= -1:
+                print("Flagged after the trial:", names[-1 - at])
+            continue
         idx = bisect_right([p[1] for p in phases], at) - 1
         print(
             f"Marked {at / 1000:.2f}s ({phase_name(phases[idx][2]) if idx >= 0 else 'startup'}), preceding two seconds:",

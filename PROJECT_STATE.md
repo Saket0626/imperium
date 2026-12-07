@@ -1,5 +1,11 @@
 # VANCE project state
 
+## One-hand motion during the two-minute desk trial
+
+The owner reported erratic movement before reaching for the M key. Across six prompted turns, excluding the first 250 ms and 1.5 seconds on each side of every key mark, the drawn path reversed direction sharply in 69 of 120 eligible three-draw windows. Confirmed-only draws had zero in 34 eligible windows at their lower sampling rate. The trace includes instances where an image preview advanced the glider and the next draw returned to an older pose.
+
+One-hand Orbit and Move now follow confirmed positions and interpolate each display frame. On the same four monotone photographic sweeps, rendered steps backward over 0.25° fell from 20 to zero. Median response to 16 abrupt reversals went from about 18 to 49 ms (revised p95 77 ms). Two-hand zoom still uses the fast preview. Future trials collect optional movement feedback after the camera stops. Physical comfort and perceived lag still need an owner retest. [Local trial and replay instructions](research/engineering-simulation/README.md)
+
 ## Two-minute repeated gesture trial
 
 The owner completed all 24 on-screen commands in three identical rounds, with five seconds per command. The timer stopped the session 120.007 seconds after the first prompt. The completed trace contains 1,919 tracker readings, 890 glider draws and 12 user marks. Both turn directions and the outward spread were marked in every round. Median frame ages by round were 72, 71 and 76 ms. Magnification increased on all three spread commands. The first squeeze finished near its starting scale while the other two ended at smaller scales. Two earlier runs were ended with the finish button and are excluded from these results. Exact marker intent and physical motion-to-photon latency cannot be recovered from numeric telemetry alone. [Run and review a trial](research/engineering-simulation/README.md)

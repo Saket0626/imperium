@@ -125,7 +125,8 @@ export class HandInput {
   }
   previewFrame(live) {
     this.preview = null;
-    if (!live || !this.reference || !this.control) return;
+    if (!live || !this.reference || !this.control || this.confirmedView?.())
+      return;
     const before = [],
       after = [],
       cursors = {};
@@ -456,7 +457,12 @@ export class HandInput {
         presentedAt = performance.now();
         this.callback = this.video.requestVideoFrameCallback(onVideo);
         latestPixels = null;
-        if (sample && this.control && latest >= this.floor) {
+        if (
+          sample &&
+          this.control &&
+          !this.confirmedView?.() &&
+          latest >= this.floor
+        ) {
           try {
             latestPixels = sample(this.video, latest);
           } catch {

@@ -28,7 +28,7 @@ def check(chrome, output, cycle=False):
                 assert not list(Path(temp).iterdir())
                 click("#trial-start")
                 until(lambda: js("window.workerResults>=3"), seconds=30)
-                click("#trial-mark")
+                assert js("document.querySelector('#trial-review').hidden")
                 click("#fit")
                 until(lambda: js("new Promise(r=>requestAnimationFrame(()=>r(true)))"))
                 if not cycle:
@@ -40,15 +40,19 @@ def check(chrome, output, cycle=False):
                     seconds=135 if cycle else 15,
                 )
                 assert js("testStream.getTracks().every(t=>t.readyState==='ended')")
+                click("#trial-choices input")
+                click("#trial-save-feedback")
+                until(lambda: js("document.querySelector('#trial-prompt').textContent.startsWith('Feedback saved')"))
                 js("clearInterval(testTimer)")
                 (path,) = Path(temp).glob("*.jsonl")
                 rows = [json.loads(line) for line in path.read_text().splitlines()]
                 assert {r[0] for r in rows} == set(range(5))
-                assert rows[-1][0] == 4 and rows[-1][2] == (0 if cycle else 1)
+                assert rows[-2][0] == 4 and rows[-2][2] == (0 if cycle else 1)
+                assert rows[-1] == [3, -1]
                 if cycle:
                     phases = [r for r in rows if r[0] == 0 and r[2] >= 0]
                     assert [r[2] for r in phases] == list(range(24))
-                    assert 119900 <= rows[-1][1] - phases[0][1] <= 121000
+                    assert 119900 <= rows[-2][1] - phases[0][1] <= 121000
                 assert sum(r[0] == 3 for r in rows) == 1
                 review(path)
         finally:
