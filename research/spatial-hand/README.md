@@ -1,5 +1,7 @@
 # VANCE spatial hand hardware and interaction
 
+[First thumb–index print](spatial-fusion-study/PRINT_THE_FIRST_PAIR.md) includes the exact two-piece 3MF, the paper targets and setup instructions for the desk trial.
+
 The [thumb and index pre-order bench](spatial-fusion-study/THUMB_INDEX_BEFORE_ORDER.md) includes the latest accuracy and latency results, foil-contact firmware for the existing Uno, and the camera, scoring and hand-trial instructions.
 
 Start with the [pre-print sensor decision and experiments](spatial-fusion-study/README.md). It covers what happened on real recorded rotation, the best supported sensor count for thumb/index tasks, what failed during simulated grasp and release, and how to reproduce or challenge it. The [physical trial](spatial-fusion-study/PHYSICAL_TRIAL.md) is the next step before committing to five active housings.

@@ -1,0 +1,102 @@
+{
+  "page_inches": [
+    8.5,
+    11
+  ],
+  "dictionary": "DICT_4X4_50",
+  "raster_engine": "Poppler pdftoppm",
+  "dpi_checks": [
+    {
+      "dpi": 100,
+      "ids": {
+        "thumb": 2,
+        "index": 11,
+        "reference": 37
+      },
+      "black_edges_mm": {
+        "thumb": [
+          11.938,
+          11.938
+        ],
+        "index": [
+          11.938,
+          11.938
+        ],
+        "reference": [
+          29.718,
+          29.718
+        ]
+      },
+      "preserved_margins": true,
+      "check_bar_mm": 50.038
+    },
+    {
+      "dpi": 150,
+      "ids": {
+        "thumb": 2,
+        "index": 11,
+        "reference": 37
+      },
+      "black_edges_mm": {
+        "thumb": [
+          12.023,
+          11.853
+        ],
+        "index": [
+          12.023,
+          11.853
+        ],
+        "reference": [
+          29.972,
+          29.972
+        ]
+      },
+      "preserved_margins": true,
+      "check_bar_mm": 49.953
+    },
+    {
+      "dpi": 300,
+      "ids": {
+        "thumb": 2,
+        "index": 11,
+        "reference": 37
+      },
+      "black_edges_mm": {
+        "thumb": [
+          11.938,
+          11.938
+        ],
+        "index": [
+          12.023,
+          11.938
+        ],
+        "reference": [
+          29.972,
+          29.887
+        ]
+      },
+      "preserved_margins": true,
+      "check_bar_mm": 50.038
+    }
+  ],
+  "cut_card_checks": [
+    {
+      "finger_black_px_approx": 22,
+      "seen_ids": [
+        2,
+        11,
+        37
+      ],
+      "off_center_and_on_target_framing_verified": true
+    },
+    {
+      "finger_black_px_approx": 30,
+      "seen_ids": [
+        2,
+        11,
+        37
+      ],
+      "off_center_and_on_target_framing_verified": true
+    }
+  ]
+}

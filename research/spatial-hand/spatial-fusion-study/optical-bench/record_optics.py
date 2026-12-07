@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import time
+import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,8 +27,8 @@ def heading(x, y):
 def wrap(x):
     return (x+180) % 360 - 180
 
-def get_features(image, decode):
-    found, ids, _ = decode.detectMarkers(image)
+def get_features(image, decode, detections=None):
+    found, ids, _ = detections if detections is not None else decode.detectMarkers(image)
     matched = {}
     reasons = {}
     codes = [] if ids is None else ids.ravel().tolist()
@@ -64,7 +65,11 @@ def get_features(image, decode):
 def p95(samples):
     return round(float(np.percentile(samples,95)),4) if samples else None
 
-def record(source, mode, out_path, max_frames=0, seconds=0):
+def record(source, mode, out_path, max_frames=0, seconds=0, plane=False):
+    if plane:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plane-reference"))
+        from plane_angles import from_detections, PlaneSummary
+        plane_summary = PlaneSummary()
     origin = time.monotonic_ns()
     counts, costs, residuals = Counter(), [], []
     reference_zero = None
@@ -83,7 +88,8 @@ def record(source, mode, out_path, max_frames=0, seconds=0):
             emit({"kind":"header","schema":1,"mode":mode,"clock":"time.monotonic_ns",
                   "wall_start_utc":datetime.now(timezone.utc).isoformat(),"opencv":cv.__version__,
                   "backend":opened.getBackendName(),"codes":CODES,"fps_reported":fps_reported if fps_reported>0 and math.isfinite(fps_reported) else None,
-                  "raw_video_saved":False,"exposure_time_available":False})
+                  "raw_video_saved":False,"exposure_time_available":False,
+                  **({"desk_plane_reference":True} if plane else {})})
             stop="eof"
             try:
                 while True:
@@ -104,7 +110,12 @@ def record(source, mode, out_path, max_frames=0, seconds=0):
                     if media is not None:
                         last_media = media
                     detect_start = time.monotonic_ns()
-                    features = get_features(image, decode)
+                    observations = decode.detectMarkers(image)
+                    features = get_features(image, decode, observations)
+                    if plane:
+                        desk = from_detections(observations[0], observations[1])
+                        features["plane_reference"] = desk
+                        plane_summary.observe(desk)
                     ready = time.monotonic_ns()
                     counts["frames"] += 1
                     for role in features["hand"]:
@@ -136,6 +147,8 @@ def record(source, mode, out_path, max_frames=0, seconds=0):
                      "delivered_camera_fps":None if fps is None else round(fps,3),
                      "detection_ms_p95":p95(costs),"visible_paired_angle_residual_deg_p95":p95(residuals),
                      "paired_samples":len(residuals),"zero_offset_deg":reference_zero}
+            if plane:
+                summary["plane_reference"] = plane_summary.report()
             emit(summary)
             return summary
     finally:
@@ -149,13 +162,14 @@ def main():
     parser.add_argument("--out",type=Path,required=True,help="New JSONL observations file")
     parser.add_argument("--seconds",type=float,default=0)
     parser.add_argument("--max-frames",type=int,default=0)
+    parser.add_argument("--plane",action="store_true",help="Also score angles against the four-symbol A5 desk sheet.")
     args=parser.parse_args()
     if args.max_frames<0 or not math.isfinite(args.seconds) or args.seconds<0:
         parser.error("Choose nonnegative limits")
     if args.out.exists():
         parser.error("Output exists; choose a new trial name")
     mode="video" if args.video else "camera"
-    result=record(str(args.video) if args.video else args.camera,mode,args.out,args.max_frames,args.seconds)
+    result=record(str(args.video) if args.video else args.camera,mode,args.out,args.max_frames,args.seconds,plane=args.plane)
     print(json.dumps(result,indent=2))
     return 0 if result["frames"] and result["reason"]!="camera_read_failed" else 1
 

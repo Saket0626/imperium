@@ -1,5 +1,7 @@
 # Hand tracking before the five-module print
 
+**Ready for the first hands-on trial:** [What to print and how to assemble it](PRINT_THE_FIRST_PAIR.md). The latest short-stroke comparison and independent knob-measurement checks are linked there.
+
 **Current follow-up:** the [thumb/index precision and no-order test](THUMB_INDEX_BEFORE_ORDER.md) measures the revised controller, the remaining error and the complete pinch–turn–release task. The earlier study below establishes the sensor-count comparison.
 
 **Decision, 6 December 2026.** For grabbing and turning virtual engineering parts, start with camera tracking, a gyroscope on the thumb and another on the index. Test a thin, removable fingertip contact pair as a separate input. Keep passive optical marks on the other fingers and the option to add active modules. The evidence supports this as the smaller next experiment. The five-finger CAD remains available as a reference. On-hand accuracy, fit, electronics performance and motion-to-light latency are still open.

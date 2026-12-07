@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
 import {makeTrial} from '../grab/scenarios.mjs';
 import {ContactClutch} from '../grab/grasp-policy.mjs';
 import {PrecisionClutch} from '../pad-precision/precision-clutch.mjs';
@@ -24,13 +25,14 @@ function smooth(t,a,b) {
   const f=Math.max(0,Math.min(1,(t-a)/(b-a)));
   return f*f*(3-2*f);
 }
-function trial(id,seed,gain,profile) {
+export function trial(id,seed,gain,profile,taskMagnitudeDeg=null) {
   const special=['common-slip','rolling-fingers','sustained-brush'].includes(id);
   const scene=makeTrial(special?'ordinary':opticalStress.includes(id)?'hidden-close-long':id,seed);
   const rng=random(seed+89);
   const opticalRng=random(seed+71023);
   const randomSign=rng()>.5?1:-1, direction=seed%2?1:-1;
-  const target=direction*(5+2*rng());
+  const originalMagnitude=5+2*rng();
+  const target=direction*(taskMagnitudeDeg??originalMagnitude);
   const wait=profile==='early'?10:68;
   const start=scene.touchAt+wait, stop=scene.breakAt-18;
   // Same intended 5–7° object adjustment in both modes. Fine mode needs four times the movement.
@@ -80,7 +82,7 @@ function trial(id,seed,gain,profile) {
   return {stream,target,truth:intention,negative:scene.negative||id==='sustained-brush',
     end:scene.end,touch:scene.touchAt,separation:scene.breakAt,stationary:id==='common-slip'};
 }
-function run(scene,mode,gain) {
+export function run(scene,mode,gain) {
   const clutch=mode==='old'?new ContactClutch(110,40):new PrecisionClutch(32);
   const fusion=mode==='old'?new TurnFusion({roles:['thumb','index']}):new PrecisionTurn();
   const history=new EdgeHistory();
@@ -148,7 +150,7 @@ function run(scene,mode,gain) {
       released!==null&&released>=scene.separation&&losses===0,
     endError:finalError,peak,errors,demand,live,grabJump,releaseJump,peakStroke:Math.abs(scene.target)/gain};
 }
-function statistics(rows){
+export function statistics(rows){
   const rotating=rows.filter(r=>!r.negative&&!r.stationary);
   const still=rows.filter(r=>r.stationary), negatives=rows.filter(r=>r.negative);
   const tolerance=2*Math.asin(1/100)/D2R;
@@ -160,6 +162,7 @@ function statistics(rows){
     negativeTrials:negatives.length,unwanted:negatives.filter(r=>r.grabbed).length,
     stationaryTrials:still.length,stationaryPeakP95Deg:q(still.map(r=>r.peak),.95)};
 }
+function main(){
 const rows=[];const results={};
 for(const mode of ['old','revised','edges','marker'])for(const gain of [1,.25]){
   const block=[];
@@ -187,3 +190,5 @@ const dir=fileURLToPath(new URL('.',import.meta.url));
 fs.writeFileSync(dir+'results.json',JSON.stringify({synthetic:true,seeds,perPolicy:ids.length*seeds.length*2,additionalStressPerPolicy:opticalStress.length*seeds.length*2,results},null,2)+'\n');
 fs.writeFileSync(dir+'trials.jsonl',rows.map(r=>JSON.stringify(r)).join('\n')+'\n');
 console.table(Object.fromEntries(Object.entries(results).map(([k,v])=>[k,v.all])));
+}
+if(process.argv[1] && fileURLToPath(import.meta.url)===resolve(process.argv[1])) main();

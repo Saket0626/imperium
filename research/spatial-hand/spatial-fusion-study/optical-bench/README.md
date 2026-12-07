@@ -1,5 +1,7 @@
 # Camera and reference-knob recorder
 
+For an angled webcam, use the optional [desk-plane scoring mode and stationary reference sheet](../plane-reference/README.md). The recorder retains raw finger and knob observations alongside the new angle when `--plane` is enabled.
+
 **Goal.** Find out how closely thumb/index motion follows a knob you intend to turn, and exactly when visible markers disappear. Use a stationary webcam facing the flat knob head, the two paper finger markers and a separate optical marker on the rotating knob. This recorder takes no part in controlling the virtual part. It records centers, angles, presence and timing so the tracking proposal can be judged independently.
 
 1. Print the [existing A5 finger sheet](../../spatial-A5/runtime/handlab/five-finger-targets-letter.pdf) and the [knob reference SVG](knob-reference.svg) at actual size. Check that the SVG's black square and scale line are each 30 mm. Use the **thumb (2)** and **index (11)** patterns. Fix the reference (37) flat to a bottle cap, paper disc or dial that turns about a stationary axis. A larger paper disc helps keep the reference visible outside the grasp. The two finger modules can be paper markers on snug temporary bands. Place both on the back of the segments with a clear view and free pads. The reference must turn with the physical disc independently of the fingers.

@@ -1,0 +1,295 @@
+{
+  "synthetic": true,
+  "camera_pixels": [
+    640,
+    480
+  ],
+  "poses": 1380,
+  "angles_deg": [
+    -67.0,
+    -60.90909090909091,
+    -54.81818181818182,
+    -48.72727272727273,
+    -42.63636363636364,
+    -36.54545454545455,
+    -30.454545454545453,
+    -24.363636363636367,
+    -18.272727272727273,
+    -12.18181818181818,
+    -6.0909090909090935,
+    0.0,
+    6.0909090909090935,
+    12.181818181818187,
+    18.272727272727266,
+    24.36363636363636,
+    30.454545454545453,
+    36.54545454545455,
+    42.63636363636364,
+    48.72727272727272,
+    54.81818181818181,
+    60.90909090909091,
+    67.0
+  ],
+  "seeds": [
+    721,
+    1733,
+    3001,
+    4919,
+    6503
+  ],
+  "groups": {
+    "near_perpendicular": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 0.853,
+        "worst_deg": 1.03
+      },
+      "rectified": {
+        "n": 115,
+        "p95_deg": 0.503,
+        "worst_deg": 0.744
+      },
+      "paired_n": 115,
+      "paired_raw_p95_deg": 0.853,
+      "paired_rectified_p95_deg": 0.503,
+      "reference_rejections": {}
+    },
+    "desk_oblique": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 7.173,
+        "worst_deg": 8.017
+      },
+      "rectified": {
+        "n": 115,
+        "p95_deg": 0.752,
+        "worst_deg": 0.965
+      },
+      "paired_n": 115,
+      "paired_raw_p95_deg": 7.173,
+      "paired_rectified_p95_deg": 0.752,
+      "reference_rejections": {}
+    },
+    "desk_steep": {
+      "offered": 115,
+      "raw": {
+        "n": 0,
+        "p95_deg": null,
+        "worst_deg": null
+      },
+      "rectified": {
+        "n": 111,
+        "p95_deg": 0.574,
+        "worst_deg": 0.686
+      },
+      "paired_n": 0,
+      "paired_raw_p95_deg": null,
+      "paired_rectified_p95_deg": null,
+      "reference_rejections": {
+        "inconsistent_or_edge_on": 4
+      }
+    },
+    "mild_radial": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 7.764,
+        "worst_deg": 8.569
+      },
+      "rectified": {
+        "n": 115,
+        "p95_deg": 0.681,
+        "worst_deg": 0.792
+      },
+      "paired_n": 115,
+      "paired_raw_p95_deg": 7.764,
+      "paired_rectified_p95_deg": 0.681,
+      "reference_rejections": {}
+    },
+    "severe_radial": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 10.003,
+        "worst_deg": 11.5
+      },
+      "rectified": {
+        "n": 0,
+        "p95_deg": null,
+        "worst_deg": null
+      },
+      "paired_n": 0,
+      "paired_raw_p95_deg": null,
+      "paired_rectified_p95_deg": null,
+      "reference_rejections": {
+        "inconsistent_or_edge_on": 115
+      }
+    },
+    "movement_blur": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 8.796,
+        "worst_deg": 10.262
+      },
+      "rectified": {
+        "n": 98,
+        "p95_deg": 1.774,
+        "worst_deg": 2.314
+      },
+      "paired_n": 98,
+      "paired_raw_p95_deg": 8.777,
+      "paired_rectified_p95_deg": 1.774,
+      "reference_rejections": {
+        "inconsistent_or_edge_on": 17
+      }
+    },
+    "one_anchor_hidden": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 7.173,
+        "worst_deg": 8.017
+      },
+      "rectified": {
+        "n": 115,
+        "p95_deg": 0.767,
+        "worst_deg": 0.965
+      },
+      "paired_n": 115,
+      "paired_raw_p95_deg": 7.173,
+      "paired_rectified_p95_deg": 0.767,
+      "reference_rejections": {}
+    },
+    "two_anchors_hidden": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 7.173,
+        "worst_deg": 8.017
+      },
+      "rectified": {
+        "n": 65,
+        "p95_deg": 0.801,
+        "worst_deg": 0.965
+      },
+      "paired_n": 65,
+      "paired_raw_p95_deg": 7.362,
+      "paired_rectified_p95_deg": 0.801,
+      "reference_rejections": {
+        "insufficient_anchors": 50
+      }
+    },
+    "knob_hidden": {
+      "offered": 115,
+      "raw": {
+        "n": 65,
+        "p95_deg": 7.362,
+        "worst_deg": 8.017
+      },
+      "rectified": {
+        "n": 65,
+        "p95_deg": 0.801,
+        "worst_deg": 0.965
+      },
+      "paired_n": 65,
+      "paired_raw_p95_deg": 7.362,
+      "paired_rectified_p95_deg": 0.801,
+      "reference_rejections": {
+        "knob_lost_or_duplicated": 50
+      }
+    },
+    "raised_parallel_15mm": {
+      "offered": 115,
+      "raw": {
+        "n": 101,
+        "p95_deg": 7.001,
+        "worst_deg": 9.397
+      },
+      "rectified": {
+        "n": 101,
+        "p95_deg": 0.672,
+        "worst_deg": 1.192
+      },
+      "paired_n": 101,
+      "paired_raw_p95_deg": 7.001,
+      "paired_rectified_p95_deg": 0.672,
+      "reference_rejections": {
+        "knob_lost_or_duplicated": 14
+      }
+    },
+    "knob_tilted_25deg": {
+      "offered": 115,
+      "raw": {
+        "n": 88,
+        "p95_deg": 16.675,
+        "worst_deg": 19.309
+      },
+      "rectified": {
+        "n": 0,
+        "p95_deg": null,
+        "worst_deg": null
+      },
+      "paired_n": 0,
+      "paired_raw_p95_deg": null,
+      "paired_rectified_p95_deg": null,
+      "reference_rejections": {
+        "knob_size_or_shape_disagrees": 115
+      }
+    },
+    "bent_sheet": {
+      "offered": 115,
+      "raw": {
+        "n": 115,
+        "p95_deg": 7.173,
+        "worst_deg": 8.017
+      },
+      "rectified": {
+        "n": 0,
+        "p95_deg": null,
+        "worst_deg": null
+      },
+      "paired_n": 0,
+      "paired_raw_p95_deg": null,
+      "paired_rectified_p95_deg": null,
+      "reference_rejections": {
+        "inconsistent_or_edge_on": 115
+      }
+    }
+  },
+  "all": {
+    "offered": 1380,
+    "raw": {
+      "n": 1174,
+      "p95_deg": 8.402,
+      "worst_deg": 19.309
+    },
+    "rectified": {
+      "n": 900,
+      "p95_deg": 0.983,
+      "worst_deg": 2.314
+    },
+    "paired_n": 789,
+    "paired_raw_p95_deg": 7.406,
+    "paired_rectified_p95_deg": 1.023,
+    "reference_rejections": {
+      "inconsistent_or_edge_on": 251,
+      "insufficient_anchors": 50,
+      "knob_lost_or_duplicated": 64,
+      "knob_size_or_shape_disagrees": 115
+    }
+  },
+  "cli_fixture": {
+    "frames": 23,
+    "reference_frames": 13,
+    "paired_frames": 13,
+    "after_zero_samples": 11,
+    "reference_rejections": {
+      "knob_lost_or_duplicated": 10
+    },
+    "paired_motion_disagreement_deg_p95": 0.8114
+  },
+  "actual_print_pdf_checked": true
+}

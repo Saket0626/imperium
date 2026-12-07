@@ -61,6 +61,7 @@ def main():
     p.add_argument("--check", action="store_true", help="List prerequisites and serial ports without opening either device.")
     p.add_argument("--port", help="Port belonging to your programmed Uno, such as COM5.")
     p.add_argument("--camera", type=int, default=0)
+    p.add_argument("--plane", action="store_true", help="Also measure knob and hand angles against the printed A5 desk sheet.")
     p.add_argument("--seconds", type=int, default=40)
     p.add_argument("--out", type=Path, help="New directory for logs. Defaults to VANCE-hand-trials under your user folder.")
     args = p.parse_args()
@@ -84,7 +85,7 @@ def main():
         [sys.executable, str(ROOT/"pad-bench/log_pad.py"), "--port", args.port,
          "--seconds", str(args.seconds), "--out", str(pad)],
         [sys.executable, str(ROOT/"optical-bench/record_optics.py"), "--camera", str(args.camera),
-         "--seconds", str(args.seconds), "--out", str(optics)]
+         "--seconds", str(args.seconds), "--out", str(optics)] + (["--plane"] if args.plane else [])
     ], args.seconds)
     subprocess.run([shutil.which("node"), str(ROOT/"bench-replay/replay.mjs"), "--pad", str(pad),
                     "--optics", str(optics), "--same-host-session", "--out", str(result)], check=True)

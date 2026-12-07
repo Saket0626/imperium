@@ -1,0 +1,111 @@
+{
+  "source_sha256": "0cac4fa4933d669b0509c1b87c3b21c0585a9010fb6d05b76ce89cb079141672",
+  "three_mf_sha256": "a25d719f59459af0958a1447b2d5c75f7f5ca5c8364d001b501e52a85812281d",
+  "units": "mm",
+  "parts": {
+    "thumb": {
+      "vertices": 472,
+      "triangles": 944,
+      "components": 1,
+      "closed_and_consistently_oriented": true,
+      "bounds_mm": [
+        [
+          9.0,
+          8.0,
+          0.0
+        ],
+        [
+          26.4000082,
+          27.6000204,
+          6.0145028
+        ]
+      ],
+      "size_xyz_mm": [
+        17.4,
+        19.6,
+        6.0145
+      ],
+      "flat_face_on_bed_mm2": 318.669,
+      "solid_volume_mm3": 1244.67,
+      "full_x_travel_mesh_gauge_width_thickness_mm": [
+        5.9,
+        1.15
+      ],
+      "intersected_triangles": 0,
+      "binary_stl_sha256": "021067369e14ca0bd2c62e003d17c89e032a7a5090ff38149dc629310567f2c2"
+    },
+    "index": {
+      "vertices": 516,
+      "triangles": 1032,
+      "components": 1,
+      "closed_and_consistently_oriented": true,
+      "bounds_mm": [
+        [
+          37.0,
+          8.0,
+          0.0
+        ],
+        [
+          54.4000082,
+          27.6000204,
+          6.6983476
+        ]
+      ],
+      "size_xyz_mm": [
+        17.4,
+        19.6,
+        6.6983
+      ],
+      "flat_face_on_bed_mm2": 318.669,
+      "solid_volume_mm3": 1320.063,
+      "full_x_travel_mesh_gauge_width_thickness_mm": [
+        5.9,
+        1.15
+      ],
+      "intersected_triangles": 0,
+      "binary_stl_sha256": "e495abaddd32374c1ea48259e2794d8ed995ec3429897f148c9a7b77f4692919"
+    }
+  },
+  "minimum_x_gap_between_bounds_mm": 10.6,
+  "dry_slice": {
+    "thumb-index-passive.3mf": {
+      "slicer": "PrusaSlicer 2.9.2",
+      "layer_count": 41,
+      "first_and_last_layer_z_mm": [
+        0.2,
+        6.6
+      ],
+      "extruded_cm3": 2.41,
+      "estimated_normal_time": "27m 43s",
+      "support": false,
+      "brim_mm": 0,
+      "warnings": []
+    },
+    "thumb-passive.stl": {
+      "slicer": "PrusaSlicer 2.9.2",
+      "layer_count": 37,
+      "first_and_last_layer_z_mm": [
+        0.2,
+        5.96
+      ],
+      "extruded_cm3": 1.17,
+      "estimated_normal_time": "13m 22s",
+      "support": false,
+      "brim_mm": 0,
+      "warnings": []
+    },
+    "index-passive.stl": {
+      "slicer": "PrusaSlicer 2.9.2",
+      "layer_count": 41,
+      "first_and_last_layer_z_mm": [
+        0.2,
+        6.6
+      ],
+      "extruded_cm3": 1.23,
+      "estimated_normal_time": "14m 17s",
+      "support": false,
+      "brim_mm": 0,
+      "warnings": []
+    }
+  }
+}

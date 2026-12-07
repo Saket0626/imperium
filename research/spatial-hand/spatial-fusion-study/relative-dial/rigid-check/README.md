@@ -1,0 +1,26 @@
+# Finite strokes on a real rotating sensor
+
+How well can a finger-sized gyro estimate a short turn if we start from zero on every grip? This recording replay isolates the corresponding rotation problem on a rigid body. The six subjects of the experiment are motion recordings of an IMU with a separate optical reference. No human grip or contact sensor appears in them. We prescribe the grip times externally.
+
+Across **2,328** active movement windows with 150, 200 or 250 ms between start and release, instantaneous optical-pose differences had p95 3D error **49.97°**. Predicting both optical endpoints from recent angular velocity reduced that to **28.51°**. Subtracting the two online gyro orientations produced **6.47°**. Recomputing the starting orientation using samples that had arrived by release brought that to **5.97°**, with no extra release delay. Seeing the earlier part of the stroke on release improves the baseline; unobserved motion at the final edge and sensor bandwidth still matter.
+
+| Full 3D relative orientation method | Nominal p95 | Stress p95 | Decision time |
+|---|---:|---:|---|
+| Latest camera orientation at each commanded edge | 49.97° | 50.05° | At release |
+| Camera velocity extrapolation at each edge | 28.51° | 28.19° | At release |
+| Gyro, preserving the estimate originally available at each edge | 6.47° | 14.56° | At release |
+| Gyro, refining the start with data already available at release | 5.97° | 11.09° | At release |
+| Camera orientation interpolated at both edges | 1.76° | 2.21° | Release + 60 ms |
+| Gyro integration interpolated at both edges | 5.06° | 7.70° | Release + 60 ms |
+
+The nominal release-refit gyro reached **1.06° and 0.69° p95** in the two slow rotations, **8.43° and 7.33°** in the fast rotations, **1.88°** in fast combined motion and **4.61°** in disturbed mixed motion. Across all files it met the 1 mm / 50 mm-radius rotational criterion in **67.0%** of strokes. In these physical recordings median net stroke magnitude was 25.34° and the 95th percentile was 98.89°. Separately, on the 101 windows that happened to end 5–7° from their starting orientation, camera velocity error at p95 was 24.28°, versus 5.10° for the release-refit gyro. A small net displacement may include a rapid reversal. The magnitude stratification uses reference measurements exclusively during scoring.
+
+## Test conditions
+
+- The [BROAD dataset](https://github.com/dlaidig/broad/tree/7e2f8189bb4a3ac91eae32c69b6bc87f08a6e2ad) contains an IMU and a laboratory optical tracking system. We use the exact same six held-out recordings as the [previous independent set](../../recorded-precision/README.md). The original measurements are by Daniel Laidig, Marco Caruso, Andrea Cereatti and Thomas Seel, used under CC BY 4.0. This replay subsamples and delays the data. [Primary publication](https://doi.org/10.3390/data6070072) · [License](https://creativecommons.org/licenses/by/4.0/)
+- Predetermined starts occur every 377 ms from 2.503 s, with lengths rotating through 150/200/250 ms, rounded to native source ticks. Of 3,753 scheduled intervals, 2,328 have a continuous author-marked movement interval and finite optical endpoints. All methods score those exact windows. No pose, angular change, motion label or optical reference selects the stroke times or predictor settings. The movement label and reference affect scoring only.
+- Nominal gyro cadence is 52 Hz with 10 ms delivery; base station optical cadence is 30 Hz with 25 ms delivery. The camera estimator sees subsampled optical tracking with clean ID and orientation; actual webcam images have additional blur, missed tags and exposure jitter. This rigid-body check includes all available optical anchors. Rotation is measured on the segment itself. There is no hand-to-object slip, BLE loss, pad bounce, occlusion, display latency or human target selection in this data.
+- Initial gyro bias uses the first 2 s of rest. Across the stream, integrate midpoint body rates with quaternion products. Relative orientation is inverse(start) × end and is scored as the shortest 3D angle between estimated and reference relative quaternions. This avoids treating a turn about the wrong axis as a perfect projected rotation. Only available samples may bound interpolation at the decision time; beyond the latest arrival, the gyro uses its last rate and the camera-velocity baseline extrapolates its last relative increment for up to three optical sample intervals. Stress adds 5° sensor-axis misalignment, 1°/s residual bias, 25 ms gyro delivery, and independent 0.5° optical noise per rotation-vector axis. The 60 ms delayed methods deliberately sacrifice responsiveness for endpoint precision.
+- Resetting the integration origin removes accumulated offset before the stroke. A physical rigid-body rotation or a virtual operator command, a held object and the orientation of a finger can all differ. The relative-dial user study still needs its own benchmark and a real, synchronized finger test.
+
+Run `python verify.py` and `python run.py` with NumPy and SciPy from this directory. The script reuses the pinned BROAD cache and records source hashes, pooled metrics, magnitude bands and per-recording metrics in [results.json](results.json). The checks verify analytic rotation and invariance to future data. No hardware is opened.

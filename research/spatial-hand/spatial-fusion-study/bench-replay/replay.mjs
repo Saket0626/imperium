@@ -32,7 +32,7 @@ function header(rows,mode){
     throw Error('Expected one schema-1 live '+mode+' recording; recorded-video decode and fixture clocks cannot establish simultaneous capture.');
   if(rows.slice(1).some(r=>r.kind==='header'))throw Error('Concatenated recording not supported');
 }
-function makeRecords(pad,optical,{allowSingle,cameraAgeMs}){
+export function makeRecords(pad,optical,{allowSingle,cameraAgeMs}){
   header(pad,'usb');header(optical,'camera');
   if(optical[0].clock!=='time.monotonic_ns')throw Error('Unknown camera clock');
   const out=[],timing=[],frames=[];
