@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import * as T from "./workspace/vendor/three/three.module.min.js";
 import { HandInput } from "./workspace/hand-control.mjs";
 import { SpatialGrab } from "./workspace/xr-grab.mjs";
+import { pairTransform } from "./workspace/screen-transform.mjs";
 import { parseOBJ } from "./workspace/mesh.mjs";
 
 test("OBJ names and triangles survive Blender-style slash and negative indices", () => {
@@ -144,7 +145,7 @@ test("a stationary grip stays still through finger motion and small camera noise
     const sign = i % 2 ? -1 : 1;
     send(true, 0.5 + sign * 0.002, sign * 0.015);
   }
-  assert.equal(input.grip.mode, "held");
+  assert.equal(input.tracks.get("Right").held, "index");
   assert.deepEqual(moves, []);
   send(true, 0.56, 0);
   assert.equal(moves.length, 1);
@@ -226,6 +227,133 @@ test("ambiguous hands and a camera gap require opening again before picking", ()
   send(true, "Left");
   assert.equal(picks, 3);
 });
+test("two hands can enter, zoom, briefly disappear, and hand off without a jump", () => {
+  const moves = [],
+    pairs = [],
+    picks = [];
+  const input = new HandInput(
+    null,
+    () => {},
+    (...args) => moves.push(args),
+    (_, pick, held, slot) => {
+      if (pick) picks.push(slot);
+    },
+    () => {},
+    (...args) => pairs.push(args),
+  );
+  let time = performance.now() + 1;
+  function send(...hands) {
+    time += 33;
+    const result = {
+      landmarks: hands.map((h) => h.landmarks[0]),
+      handedness: hands.map((h) => h.handedness[0]),
+    };
+    input.consume({ time, result, width: 640, height: 480 }, time + 12);
+  }
+  const left = (x, held) => landmarks(x, held, "Left"),
+    right = (x, held) => landmarks(x, held, "Right");
+  send(left(0.3, false));
+  send(left(0.3, true));
+  send(left(0.3, true));
+  send(right(0.7, false), left(0.32, true));
+  assert.equal(moves.length, 1);
+  const entering = right(0.95, false);
+  entering.landmarks[0][8].x = 1.05;
+  send(entering, left(0.33, true));
+  assert.equal(
+    moves.length,
+    2,
+    "partial hand entering the frame leaves the active grip usable",
+  );
+  send(left(0.32, true), right(0.7, true));
+  send(right(0.7, true), left(0.32, true));
+  assert.equal(pairs.length, 0, "second pinch establishes an anchor");
+  assert.deepEqual(picks, [0]);
+  send(right(0.76, true), left(0.28, true));
+  assert.equal(pairs.length, 1);
+  // A label flicker at the previously known, distant palm must not swap sides.
+  send(left(0.78, true), left(0.26, true));
+  assert.equal(pairs.length, 2);
+  send(left(0.26, true));
+  send(left(0.26, true), right(0.78, true));
+  assert.equal(pairs.length, 2, "reappearance only reanchors");
+  send(left(0.25, true), right(0.79, true));
+  assert.equal(pairs.length, 3);
+  const n = moves.length;
+  send(left(0.25, false), right(0.81, true));
+  assert.equal(moves.length, n);
+  send(right(0.83, true));
+  assert.equal(moves.length, n + 1);
+  assert.deepEqual(picks, [0], "surviving hand does not pick again");
+  send(right(0.83, false));
+  send(right(0.88, false));
+  assert.equal(moves.length, n + 1);
+});
+
+test("clear and approximate pinches, incidental near poses and middle-finger pan", () => {
+  let time = performance.now() + 1;
+  const picks = [],
+    moves = [];
+  const input = new HandInput(
+    null,
+    () => {},
+    (...args) => moves.push(args),
+    (_, pick) => {
+      if (pick) picks.push(time);
+    },
+  );
+  function send(indexGap, middleGap, x = 0.5, step = 25) {
+    time += step;
+    const result = landmarks(x, false);
+    const h = result.landmarks[0],
+      span = (0.3 * 480) / 640;
+    h[4].x = x - 0.04;
+    h[8].x = h[4].x + indexGap * span;
+    h[12].x = h[4].x + middleGap * span;
+    input.consume({ time, result, width: 640, height: 480 }, time + 10);
+  }
+  send(0.85, 0.8);
+  send(0.2, 0.7);
+  send(0.2, 0.7);
+  assert.equal(picks.length, 1, "firm pinch after 25 ms of evidence");
+  send(0.7, 0.8);
+  send(0.35, 0.8);
+  send(0.45, 0.8);
+  send(0.7, 0.8);
+  assert.equal(
+    picks.length,
+    1,
+    "passing through a loose pinch is insufficient",
+  );
+  for (let i = 0; i < 4; i++) send(0.35, 0.8);
+  assert.equal(picks.length, 2, "sustained loose pinch");
+  send(0.85, 0.8);
+  send(0.85, 0.2);
+  send(0.85, 0.2);
+  send(0.85, 0.2, 0.55);
+  assert.equal(moves.at(-1)[2], "middle");
+  assert.equal(picks.length, 2, "middle-finger pan never selects");
+});
+
+test("screen similarity preserves the grabbed midpoint through scale, pan, and twist", () => {
+  const a = [
+    { x: 0.3, y: 0.5 },
+    { x: 0.5, y: 0.5 },
+  ];
+  const b = [
+    { x: 0.6, y: 0.8 },
+    { x: 0.6, y: 0.2 },
+  ];
+  // At aspect 1.5 these spans are 0.3 then 0.6 world units.
+  const t = pairTransform(a, b, 1.5, 1, { x: 0, y: 0 }, 1);
+  assert(Math.abs(t.zoom - 2) < 1e-9);
+  assert(Math.abs(t.angle - Math.PI / 2) < 1e-9);
+  assert(Math.abs(t.x - 0.15) < 1e-9 && Math.abs(t.y - 0.3) < 1e-9);
+  assert.equal(pairTransform(a, b, 1.5, 1, { x: 0, y: 0 }, 15).zoom, 16);
+  assert.equal(pairTransform(a, [a[1], a[0]], 1, 1, { x: 0, y: 0 }, 1), null);
+  assert.equal(pairTransform(a, [a[0], a[0]], 1, 1, { x: 0, y: 0 }, 1), null);
+});
+
 test("XR grab holds relative transform, scales around midpoint and retires on tracking loss", () => {
   const root = new T.Group(),
     left = new T.Group(),

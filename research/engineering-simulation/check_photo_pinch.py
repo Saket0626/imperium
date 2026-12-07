@@ -20,6 +20,16 @@ navigator.mediaDevices.getUserMedia=async()=>{
   const ctx=canvas.getContext('2d'), state=window.photoState;
   const paint=()=>{
     ctx.fillStyle='#999';ctx.fillRect(0,0,360,270);ctx.save();
+    if(state.pair){
+      const draw=(pose,x,mirror)=>{
+        ctx.save();ctx.translate(x,42);if(mirror)ctx.scale(-1,1);
+        if(pose==='open'){ctx.scale(-1,1);ctx.drawImage(images[0],365,0,345,382,-60,0,120,174);}
+        else ctx.drawImage(images[1],268,258,178,216,-60,0,120,174);
+        ctx.restore();
+      };
+      draw(state.first,103-state.spread,false);draw(state.second,257+state.spread,true);
+      ctx.restore();return;
+    }
     if(state.pose==='open'){
       ctx.translate(360,0);ctx.scale(-1,1);
       ctx.drawImage(images[0],365,0,345,382,86+(state.openOffset??0),10,188,248);
@@ -32,6 +42,7 @@ const Native=Worker;
 window.Worker=class extends Native{
  constructor(...args){super(...args);this.addEventListener('message',({data})=>{
    if(data.kind==='result'){window.photoState.results++;
+     if(photoState.samples && photoState.samples.length<61) photoState.samples.push([performance.now(),data.time,data.elapsed]);
      window.photoState.side=data.result.handedness?.[0]?.[0]?.categoryName;
      window.photoState.elapsed=Math.round(data.elapsed);
      const h=data.result.landmarks?.[0], w=data.result.worldLandmarks?.[0];
@@ -119,6 +130,43 @@ def run(args):
                 js("photoState.pose='pinch'")
                 expect("Pinch engaged")
                 print(js("document.querySelector('#timing').textContent"))
+                def measure(pose):
+                    js("photoState.samples=[]")
+                    until(lambda: js("photoState.samples.length===61"), seconds=45)
+                    samples = js("photoState.samples")
+                    for label, values in (
+                        ("frame age", [now - captured for now, captured, _ in samples[1:]]),
+                        ("inference", [elapsed for _, _, elapsed in samples[1:]]),
+                        ("update interval", [b[0] - a[0] for a, b in zip(samples, samples[1:])]),
+                    ):
+                        ordered = sorted(values)
+                        print(f"{pose} {label}, n=60: median {(ordered[29]+ordered[30])/2:.1f}, p95 {ordered[56]:.1f} ms", flush=True)
+
+                measure("Warm single")
+                js("Object.assign(photoState,{pair:true,first:'open',second:'open',spread:0})")
+                expect("Hand ready")
+                until(lambda: js("document.querySelectorAll('.hand-cursor:not([hidden])').length===2"), seconds=20)
+                js("photoState.first='pinch'")
+                expect("Pinch engaged")
+                js("photoState.second='pinch'")
+                expect("Two hands engaged")
+                def scale():
+                    return js("parseInt(document.querySelector('#zoom').textContent)")
+
+                original = scale()
+                js("document.querySelector('#aim-other').style.visibility='hidden'")
+                before = view()
+                js("photoState.spread=24")
+                until(lambda: scale() > original * 1.15 and view() != before, seconds=10)
+                enlarged = scale()
+                js("photoState.spread=0")
+                until(lambda: scale() < enlarged * 0.9, seconds=10)
+                measure("Warm pair")
+                js("photoState.first='open'")
+                expect("Pinch engaged")
+                js("photoState.second='open'")
+                expect("Hand ready")
+                print(f"Two photographed hands: spread {original}% to {enlarged}%, squeeze and independent releases passed.")
                 click("#camera")
                 js("clearInterval(photoState.timer)")
                 print("Open, pinch, visible rotation, release and second grab passed with photo replay.")

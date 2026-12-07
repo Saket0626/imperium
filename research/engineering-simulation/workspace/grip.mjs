@@ -22,9 +22,14 @@ export function observation(result, width, height) {
   const palm=Math.max(pixelGap(5,17),pixelGap(0,9));
   const dx=(hand[9].x-hand[0].x)*width, dy=(hand[9].y-hand[0].y)*height;
   if (palm<14) return null;
+  const middle=hand[12];
+  const middleVisible=middle && [middle.x,middle.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1);
   // This screen gesture is defined by the projected tip gap. Estimated depth
   // can disagree even on a visible thumb-index circle.
   return {aperture:pixelGap(4,8)/palm,
+    middleGap:middleVisible?pixelGap(4,12)/palm:Infinity,
+    middleX:middleVisible?1-(hand[4].x+middle.x)/2:null,
+    middleY:middleVisible?(hand[4].y+middle.y)/2:null,
     x:1-(hand[4].x+hand[8].x)/2, y:(hand[4].y+hand[8].y)/2,
     palmX:1-(hand[0].x+hand[5].x+hand[9].x+hand[17].x)/4,
     palmY:(hand[0].y+hand[5].y+hand[9].y+hand[17].y)/4,

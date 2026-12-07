@@ -194,7 +194,7 @@ input[type="range"] {
   }
 }
 
-#aim {
+.hand-cursor {
   position: absolute;
   z-index: 2;
   width: 18px;
@@ -205,7 +205,7 @@ input[type="range"] {
   pointer-events: none;
   box-shadow: 0 0 0 1px #102525;
 }
-#aim.holding {
+.hand-cursor.holding {
   background: #a6fff1;
   border-color: #193c39;
 }

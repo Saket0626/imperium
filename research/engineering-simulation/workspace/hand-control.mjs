@@ -1,4 +1,4 @@
-import { Grip, cameraInput } from "./grip.mjs";
+import { observation } from "./grip.mjs";
 
 // Screen-only interaction; source cadence and prediction age are different clocks.
 const MAX_SCREEN_FRAME_AGE_MS = 320;
@@ -22,25 +22,80 @@ function trackPoint(previous, x, y, time) {
   return { x: previous.x + gain * dx, y: previous.y + gain * dy, time };
 }
 
+// Each finger must open before it can engage. Firm contact qualifies sooner
+// than a loose pinch. A wider release threshold keeps a held grip stable.
+class ScreenHand {
+  constructor() {
+    this.armed = { index: false, middle: false };
+    this.held = null;
+    this.candidate = null;
+  }
+  update(frame, time) {
+    const previous = this.palm;
+    this.palm = trackPoint(previous, frame.palmX, frame.palmY, time);
+    const gaps = { index: frame.aperture, middle: frame.middleGap };
+    if (this.held && gaps[this.held] >= 0.52) {
+      this.held = null;
+      this.candidate = null;
+      this.armed = { index: false, middle: false };
+    }
+    for (const finger of ["index", "middle"]) {
+      if (Number.isFinite(gaps[finger]) && gaps[finger] >= 0.52)
+        this.armed[finger] = true;
+    }
+    if (!this.held) {
+      // The extended index distinguishes an intentional middle-finger pan
+      // from a curled middle finger resting beside a normal index pinch.
+      let next = null;
+      if (this.armed.index && gaps.index <= 0.39) next = "index";
+      else if (this.armed.middle && gaps.middle <= 0.32 && gaps.index >= 0.65)
+        next = "middle";
+      if (this.candidate !== next) {
+        this.candidate = next;
+        this.since = time;
+      }
+      if (next && time - this.since >= (gaps[next] <= 0.28 ? 24 : 65))
+        this.held = next;
+    }
+    const middle = (this.held || this.candidate) === "middle";
+    this.cursor = trackPoint(
+      this.cursor,
+      middle ? frame.middleX : frame.x,
+      middle ? frame.middleY : frame.y,
+      time,
+    );
+    this.cursor.aperture = middle ? gaps.middle : gaps.index;
+  }
+}
+
 export class HandInput {
-  constructor(video, report, move, aim, telemetry = () => {}) {
+  constructor(
+    video,
+    report,
+    move,
+    aim,
+    telemetry = () => {},
+    transformPair = () => {},
+  ) {
     this.video = video;
     this.report = report;
     this.move = move;
     this.aim = aim;
     this.telemetry = telemetry;
     this.generation = 0;
-    this.grip = new Grip({
-      bridgeWithBoard: false,
-      frameGapMs: MAX_SCREEN_SAMPLE_GAP_MS,
-    });
+    this.transformPair = transformPair;
+    this.tracks = new Map();
+    this.lastTime = -Infinity;
+  }
+  clearHands() {
+    this.tracks.clear();
+    this.control = "";
+    this.aim(null, false, false, 0);
+    this.aim(null, false, false, 1);
   }
   release() {
     this.floor = performance.now();
-    this.grip.reset();
-    this.previous = null;
-    this.cursor = null;
-    this.aim(null);
+    this.clearHands();
   }
   stop() {
     this.generation++;
@@ -63,17 +118,24 @@ export class HandInput {
     if (data.time < this.floor) return;
     const age = now - data.time;
     if (this.ages && Number.isFinite(age) && age >= 0) {
-      this.ages.push(age);
+      this.ages.push({ age, now });
       if (this.ages.length > 120) this.ages.shift();
       if (this.ages.length === 1 || now - (this.lastReport ?? 0) > 750) {
-        const samples = [...this.ages].sort((a, b) => a - b);
+        const samples = this.ages.map((s) => s.age).sort((a, b) => a - b);
+        const duration = now - this.ages[0].now;
+        const rate =
+          duration > 0
+            ? Math.round((1000 * (samples.length - 1)) / duration) +
+              " updates/s · "
+            : "";
         const quantile = (q) =>
           Math.round(samples[Math.ceil(samples.length * q) - 1]);
         const late = samples.filter(
           (ms) => ms > MAX_SCREEN_FRAME_AGE_MS,
         ).length;
         this.telemetry(
-          "Frame age p50 " +
+          rate +
+            "Frame age p50 " +
             quantile(0.5) +
             " ms · p95 " +
             quantile(0.95) +
@@ -86,57 +148,138 @@ export class HandInput {
         this.lastReport = now;
       }
     }
-    const input = cameraInput(
-      data.result,
-      data.width,
-      data.height,
-      data.time,
-      now,
-      MAX_SCREEN_FRAME_AGE_MS,
-    );
-    if (input.kind !== "observed") {
-      this.release();
-      this.report(
-        input.kind === "late"
-          ? "Camera frame arrived late. Open your hand to resume."
-          : "Show one open hand to resume.",
-      );
-      return;
+    if (!Number.isFinite(age) || age < 0 || data.time <= this.lastTime) return;
+    if (data.time - this.lastTime > MAX_SCREEN_SAMPLE_GAP_MS) this.clearHands();
+    this.lastTime = data.time;
+    const { landmarks = [], handedness = [] } = data.result ?? {};
+    const observed = new Map();
+    if (age <= MAX_SCREEN_FRAME_AGE_MS && landmarks.length <= 2) {
+      let firstPalm;
+      for (const [index, hand] of landmarks.entries()) {
+        const label = handedness[index]?.[0];
+        let side = label?.categoryName;
+        const frame = observation(
+          { landmarks: [hand] },
+          data.width,
+          data.height,
+        );
+        // A partial hand entering at the edge must not cancel the other grip.
+        if (!frame) continue;
+        if (
+          firstPalm &&
+          Math.hypot(
+            frame.palmX - firstPalm.palmX,
+            frame.palmY - firstPalm.palmY,
+          ) < 0.045
+        ) {
+          observed.clear();
+          break;
+        }
+        firstPalm = frame;
+        if (!["Left", "Right"].includes(side)) continue;
+        const distance = (track) =>
+          track
+            ? Math.hypot(frame.palmX - track.palm.x, frame.palmY - track.palm.y)
+            : Infinity;
+        // With both hands visible, identity can flicker even when neither palm
+        // has moved. Use a close, clearly separated prior position in that case.
+        if (landmarks.length === 2 && label.score >= 0.55) {
+          const other = side === "Left" ? "Right" : "Left";
+          const near = distance(this.tracks.get(other));
+          if (near < 0.1 && near + 0.12 < distance(this.tracks.get(side)))
+            side = other;
+        }
+        if (observed.has(side)) {
+          observed.clear();
+          break;
+        }
+        const track = this.tracks.get(side);
+        const jump = distance(track);
+        if (!(label.score >= 0.75 || (label.score >= 0.55 && jump < 0.1)))
+          continue;
+        if (track && jump > 0.25) {
+          this.tracks.delete(side);
+          this.control = "";
+        }
+        observed.set(side, frame);
+      }
     }
-    if (
-      this.grip.lastSeen !== null &&
-      data.time - this.grip.lastSeen > MAX_SCREEN_SAMPLE_GAP_MS
-    ) {
-      this.grip.reset();
-      this.previous = null;
-      this.cursor = null;
+    const held = [];
+    for (const side of ["Left", "Right"]) {
+      if (!observed.has(side)) {
+        const track = this.tracks.get(side);
+        if (!observed.size || !track || data.time - track.palm.time > 140)
+          this.tracks.delete(side);
+        else track.missing = true;
+        continue;
+      }
+      let track = this.tracks.get(side);
+      if (
+        track?.missing &&
+        (data.time - track.palm.time > 140 ||
+          Math.hypot(
+            observed.get(side).palmX - track.palm.x,
+            observed.get(side).palmY - track.palm.y,
+          ) > 0.1)
+      )
+        track = null;
+      track ??= new ScreenHand();
+      if (track.missing) {
+        track.missing = false;
+        track.palm = track.cursor = null;
+        track.candidate = null;
+      }
+      this.tracks.set(side, track);
+      const wasHeld = track.held;
+      const previous = track.palm;
+      track.update(observed.get(side), data.time);
+      if (track.held) held.push({ side, track, previous, acquired: !wasHeld });
     }
-    if (this.grip.lastSeen !== null && data.time <= this.grip.lastSeen) return;
-    if (this.grip.side && input.frame.side !== this.grip.side) this.release();
-    const frame = input.frame;
-    this.grip.observe(frame, data.time);
-    const holding = this.grip.mode === "held" && this.grip.previous !== null;
-    this.cursor = trackPoint(this.cursor, frame.x, frame.y, data.time);
-    this.aim(this.cursor, holding && !this.previous, holding);
-    // Fingertips operate the clutch and point at parts. Move the scene from
-    // the palm so tightening the pinch cannot tug a stationary assembly.
-    const palm = holding
-      ? trackPoint(this.previous, frame.palmX, frame.palmY, data.time)
-      : null;
-    if (palm && this.previous) {
-      const dx = palm.x - this.previous.x,
-        dy = palm.y - this.previous.y;
-      if (dx || dy) this.move(1.65 * dx, 1.65 * dy);
+    const control = held.map((h) => h.side + h.track.held).join("+");
+    for (const [slot, side] of ["Left", "Right"].entries()) {
+      const track = observed.has(side) ? this.tracks.get(side) : null;
+      const pick =
+        held.length === 1 &&
+        held[0].acquired &&
+        held[0].side === side &&
+        track.held === "index";
+      this.aim(track?.cursor ?? null, pick, Boolean(track?.held), slot);
     }
-    this.previous = palm;
+    if (control && control === this.control) {
+      if (
+        held.length === 2 &&
+        held.some(
+          (h) =>
+            h.previous.x !== h.track.palm.x || h.previous.y !== h.track.palm.y,
+        )
+      ) {
+        this.transformPair(
+          held.map((h) => h.previous),
+          held.map((h) => h.track.palm),
+        );
+      } else if (held.length === 1) {
+        const { track, previous } = held[0];
+        const dx = track.palm.x - previous.x,
+          dy = track.palm.y - previous.y;
+        if (dx || dy) this.move(1.65 * dx, 1.65 * dy, track.held);
+      }
+    }
+    this.control = control;
+    const tracks = [...this.tracks.values()].filter((t) => !t.missing);
     this.report(
-      holding
-        ? "Pinch engaged · move your hand"
-        : this.grip.candidate === "pinched" && this.grip.openSeen
-          ? "Pinch detected · hold briefly"
-          : this.grip.openSeen
-            ? "Hand ready · touch thumb to index"
-            : "Spread thumb and index to begin",
+      held.length === 2
+        ? "Two hands engaged · spread, slide or twist"
+        : held.length
+          ? held[0].track.held === "middle"
+            ? "Pan engaged · move your hand"
+            : "Pinch engaged · move your hand"
+          : tracks.some((t) => t.candidate)
+            ? "Pinch detected"
+            : tracks.some((t) => t.armed.index)
+              ? "Hand ready · pinch to grab"
+              : age > MAX_SCREEN_FRAME_AGE_MS
+                ? "Late camera frame · open to resume"
+                : "Show an open hand to begin",
     );
   }
   async start() {
@@ -152,7 +295,11 @@ export class HandInput {
     };
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 } },
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 60 },
+        },
         audio: false,
       });
       if (!current()) {
@@ -169,31 +316,51 @@ export class HandInput {
         throw Error("This browser lacks timed video frames.");
       const worker = (this.worker = new Worker("./vision-worker.js"));
       this.report("Loading the local hand tracker…");
-      const next = () => {
-        if (!current()) return;
-        this.callback = this.video.requestVideoFrameCallback(
-          async (now, meta) => {
-            const time = meta.captureTime ?? meta.presentationTime ?? now;
-            try {
-              const image = await createImageBitmap(this.video, {
-                resizeWidth: 360,
-                resizeHeight: Math.max(
-                  1,
-                  Math.round(
-                    (360 * this.video.videoHeight) / this.video.videoWidth,
+      // Keep just the latest presentation timestamp while inference is busy.
+      // On completion sample the live video immediately if it has advanced.
+      // No bitmap waits in a queue behind another frame.
+      let busy = false,
+        latest = -Infinity,
+        submitted = -Infinity,
+        presentedAt = -Infinity;
+      const submit = async () => {
+        if (
+          !current() ||
+          busy ||
+          latest <= submitted ||
+          performance.now() - latest > MAX_SCREEN_FRAME_AGE_MS ||
+          performance.now() - presentedAt > 12
+        )
+          return;
+        busy = true;
+        const time = (submitted = latest);
+        try {
+          const width = this.video.videoWidth;
+          const options =
+            width > 640
+              ? {
+                  resizeWidth: 640,
+                  resizeHeight: Math.round(
+                    (640 * this.video.videoHeight) / width,
                   ),
-                ),
-              });
-              if (!current()) {
-                image.close();
-                return;
-              }
-              worker.postMessage({ kind: "frame", image, time }, [image]);
-            } catch {
-              fail("Camera capture stopped.");
-            }
-          },
-        );
+                }
+              : {};
+          const image = await createImageBitmap(this.video, options);
+          if (!current()) {
+            image.close();
+            return;
+          }
+          worker.postMessage({ kind: "frame", image, time }, [image]);
+        } catch {
+          fail("Camera capture stopped.");
+        }
+      };
+      const onVideo = (now, meta) => {
+        if (!current()) return;
+        latest = meta.captureTime ?? meta.presentationTime ?? now;
+        presentedAt = performance.now();
+        this.callback = this.video.requestVideoFrameCallback(onVideo);
+        submit();
       };
       worker.onmessage = ({ data }) => {
         if (!current()) return;
@@ -201,10 +368,15 @@ export class HandInput {
           fail("Tracking unavailable. " + data.reason);
           return;
         }
-        if (data.kind === "result") this.consume(data, performance.now());
-        if (data.kind === "ready")
-          this.report("Open your hand, then pinch to grab.");
-        next();
+        if (data.kind === "result") {
+          this.consume(data, performance.now());
+          busy = false;
+          submit();
+        }
+        if (data.kind === "ready") {
+          this.report("Open either hand, then pinch to grab.");
+          this.callback = this.video.requestVideoFrameCallback(onVideo);
+        }
       };
       worker.onerror = () =>
         fail("Hand tracker stopped. Mouse control is available.");

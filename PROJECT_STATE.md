@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Two-hand webcam workbench
+
+Either hand now has its own grip and cursor. A second grip activates simultaneous midpoint zoom, translation and rotation. A thumb–middle pinch pans with one hand. The screen recognizer accepts firm and approximate index pinches with different evidence durations and handles a partially visible second hand, short occlusion, label flicker and release. A new capture scheduler limits reuse to presentations from the previous 12 ms. The physical headset and board use separate controls.
+
+The Chromium photograph replay verified an increase from 100% to 131%, a subsequent decrease, independent releases and a visible change to the glider. In 60 warm samples per condition, the previous single-hand update interval was 82.9 ms (p95 112.1). The new single-hand interval was 66.9 ms (p95 84.7), and the two-hand interval was 64.9 ms (p95 79.9). Single-hand median frame age moved from 70.7 to 69.4 ms. A cold frame still missed the 320 ms cutoff. Ten Node tests, twelve Python tests, Ruff and the Chromium workspace smoke check passed. Next gate is a physical webcam test of pickup, two-hand manipulation and release at the owner's normal desk distance. [Controls and reproduction](research/engineering-simulation/README.md)
+
 ## Workbench webcam drag
 
 The owner confirmed that the earlier pinch repair worked on their webcam and reported that the controls still felt poor. The screen workbench now uses fingertips for aiming and a filtered palm position for dragging. Stationary-grip, fast-sweep and fine adjustment regressions passed, alongside the photographic Chromium replay. The replay reported a median frame age of 74 ms and one late frame in 18, with a p95 of 10,364 ms. The owner's assessment of drag feel and latency on this revision is pending. [Controls and reproduction](research/engineering-simulation/README.md)

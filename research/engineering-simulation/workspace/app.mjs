@@ -2,6 +2,7 @@ import * as T from "./vendor/three/three.module.min.js";
 import { gearbox, importedParts, moduleParts } from "./assemblies.mjs";
 import { parseOBJ, maxBytes } from "./mesh.mjs";
 import { HandInput } from "./hand-control.mjs";
+import { pairTransform } from "./screen-transform.mjs";
 import { SpatialGrab } from "./xr-grab.mjs";
 
 const el = (id) => document.getElementById(id);
@@ -59,14 +60,18 @@ function pick(raycaster) {
   if (hit) select(content.children.indexOf(hit.object));
   return Boolean(hit);
 }
-function aim(frame, grab, holding) {
-  const cursor = el("aim");
+function aim(frame, grab, holding, slot) {
+  const cursor = el(slot ? "aim-other" : "aim");
   cursor.hidden = !frame;
   cursor.classList.toggle("holding", Boolean(holding));
   if (cursor.hidden) return;
+  const diameter = holding
+    ? 16
+    : 16 + 14 * T.MathUtils.clamp((frame.aperture - 0.24) / 0.5, 0, 1);
+  cursor.style.width = cursor.style.height = diameter + "px";
   cursor.style.left = 100 * frame.x + "%";
   cursor.style.top = 100 * frame.y + "%";
-  if (grab && el("mode").value === "Pick part") {
+  if (grab && !pointer && !xrSession && el("mode").value === "Pick part") {
     ray.setFromCamera(new T.Vector2(2 * frame.x - 1, 1 - 2 * frame.y), camera);
     pick(ray);
   }
@@ -74,19 +79,41 @@ function aim(frame, grab, holding) {
 const hand = new HandInput(
   el("feed"),
   reportHand,
-  (dx, dy) => {
-    if (!pointer) motion(dx, dy);
+  (dx, dy, finger) => {
+    if (!pointer)
+      motion(dx, dy, finger === "middle" ? "Move" : el("mode").value);
   },
   aim,
   (text) => {
     el("timing").textContent = text;
   },
+  transformPair,
 );
-function motion(dx, dy) {
-  if (el("mode").value === "Pick part") return;
+function transformPair(before, after) {
+  if (pointer || xrSession) return;
+  const height =
+    2 *
+    (camera.position.z - root.position.z) *
+    Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+  const next = pairTransform(
+    before,
+    after,
+    camera.aspect,
+    height,
+    root.position,
+    zoom,
+  );
+  if (!next) return;
+  setZoom(next.zoom);
+  root.position.x = T.MathUtils.clamp(next.x, -2, 2);
+  root.position.y = T.MathUtils.clamp(next.y, -2, 2);
+  root.rotateOnWorldAxis(new T.Vector3(0, 0, 1), next.angle);
+}
+function motion(dx, dy, mode = el("mode").value) {
+  if (mode === "Pick part") return;
   dirty = true;
-  if (el("mode").value === "Scale") setZoom(zoom * Math.exp(-dy * 3));
-  else if (el("mode").value === "Move") {
+  if (mode === "Scale") setZoom(zoom * Math.exp(-dy * 3));
+  else if (mode === "Move") {
     root.position.x = T.MathUtils.clamp(root.position.x + dx * 2, -2, 2);
     root.position.y = T.MathUtils.clamp(root.position.y - dy * 2, -2, 2);
   } else {
@@ -97,6 +124,8 @@ function motion(dx, dy) {
 function setZoom(value) {
   dirty = true;
   zoom = T.MathUtils.clamp(value, 0.12, 16);
+  const label = Math.round(100 * zoom) + "%";
+  if (el("zoom").textContent !== label) el("zoom").textContent = label;
   root.scale.setScalar(
     baseScale * zoom * (renderer?.xr.isPresenting ? 0.32 : 1),
   );
@@ -253,7 +282,9 @@ el("mode").onchange = () => {
     Scale: "Drag upward to enlarge the assembly.",
     "Pick part": "Click a part, or aim and pinch with the camera on.",
   };
-  reportHand(hand.active ? "Open your hand, then pinch." : hints[el("mode").value]);
+  reportHand(
+    hand.active ? "Open your hand, then pinch." : hints[el("mode").value],
+  );
 };
 el("rpm").oninput = () => {
   clearSimulation();
