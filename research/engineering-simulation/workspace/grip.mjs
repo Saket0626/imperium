@@ -7,23 +7,24 @@ export function compose([w,x,y,z],[a,b,c,d]) {
   return q.map(v => v/n);
 }
 export const axisZ = angle => [Math.cos(angle/2),0,0,Math.sin(angle/2)];
-const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 
 // A hand is left unassigned whenever the image contains multiple candidates.
 // Palm width normalizes pinch distance. Angles use image pixels to correct for camera aspect.
 export function observation(result, width, height) {
   if (![width,height].every(v=>Number.isFinite(v)&&v>0)) return null;
-  if (result.landmarks?.length !== 1 || result.worldLandmarks?.length !== 1) return null;
-  const hand = result.landmarks[0], world = result.worldLandmarks[0];
-  if (!Array.isArray(hand) || !Array.isArray(world)) return null;
+  if (result.landmarks?.length !== 1) return null;
+  const hand = result.landmarks[0];
+  if (!Array.isArray(hand)) return null;
   const needed = [0,4,5,8,9,17];
-  if (needed.some(i => !hand[i] || !world[i] ||
-      ![hand[i].x,hand[i].y,world[i].x,world[i].y,world[i].z].every(Number.isFinite))) return null;
+  if (needed.some(i => !hand[i] || ![hand[i].x,hand[i].y].every(Number.isFinite))) return null;
   if (needed.some(i=>[hand[i].x,hand[i].y].some(v=>v<0||v>1))) return null;
-  const palm = distance(world[5],world[17]);
+  const pixelGap=(a,b)=>Math.hypot((hand[a].x-hand[b].x)*width,(hand[a].y-hand[b].y)*height);
+  const palm=Math.max(pixelGap(5,17),pixelGap(0,9));
   const dx=(hand[9].x-hand[0].x)*width, dy=(hand[9].y-hand[0].y)*height;
-  if (palm < 0.015 || Math.hypot(dx,dy)<12) return null;
-  return {aperture:distance(world[4],world[8])/palm,
+  if (palm<14) return null;
+  // This screen gesture is defined by the projected tip gap. Estimated depth
+  // can disagree even on a visible thumb-index circle.
+  return {aperture:pixelGap(4,8)/palm,
     x:1-(hand[4].x+hand[8].x)/2, y:(hand[4].y+hand[8].y)/2,
     roll:Math.atan2(-dx,-dy)};
 }
@@ -45,7 +46,9 @@ export function cameraInput(result,width,height,time,now,maxAge=CAMERA_MAX_AGE_M
 
 // All distances and times here are first-prototype tuning values.
 export class Grip {
-  constructor({bridgeWithBoard=true}={}) { this.bridgeWithBoard=bridgeWithBoard;this.reset(); }
+  constructor({bridgeWithBoard=true, frameGapMs=PRECISE_GAP_MS}={}) {
+    this.bridgeWithBoard=bridgeWithBoard;this.frameGapMs=frameGapMs;this.reset();
+  }
   reset() {
     this.side=null; this.interrupted=false;
     this.mode='open'; this.openSeen=false; this.candidate=null; this.since=null;
@@ -72,7 +75,7 @@ export class Grip {
     if (!Number.isFinite(t) || (this.lastSeen!==null && (frame?t<=this.lastSeen:t<this.lastSeen))) return;
     const age=this.lastSeen===null?Infinity:t-this.lastSeen;
     const fromBoard=this.mode==='held' && this.previous?.source==='imu' && sensor;
-    const horizon=this.bridgeWithBoard?(fromBoard?450:220):PRECISE_GAP_MS;
+    const horizon=this.bridgeWithBoard?(fromBoard?450:220):this.frameGapMs;
     if (frame && age>horizon && this.lastSeen!==null) this.observe(null,t,sensor);
     if (!frame) {
       if (this.lastSeen!==null && age>horizon) {
@@ -88,8 +91,8 @@ export class Grip {
       if(this.side && frame.side!==this.side){this.stop(); return;}
       if(!this.side && frame.aperture>=.52)this.side=frame.side;
     }
-    const reanchor=this.bridging || this.interrupted || age>85;
-    if(this.interrupted || age>85){this.candidate=null;this.since=null;}
+    const reanchor=this.bridging || this.interrupted || age>this.frameGapMs;
+    if(this.interrupted || age>this.frameGapMs){this.candidate=null;this.since=null;}
     if(!reanchor && this.previous &&
        Math.hypot(frame.x-this.previous.x,frame.y-this.previous.y)>.25) {
       // A sudden replacement or landmark jump must be opened and grabbed again.
@@ -111,7 +114,7 @@ export class Grip {
       this.mode='held'; this.previous=null;
     } else if (signal==='spread') {
       this.previous=null;
-      if (t-this.since>=65) this.mode='open';
+      if (!this.bridgeWithBoard || t-this.since>=65) this.mode='open';
       return;
     }
     const source=sensor?'imu':'camera';

@@ -12,6 +12,14 @@ Double-click **Open Spatial Workbench.cmd** in this folder on Windows, or run `p
 
 ### First hands-on test
 
+With the camera on, an outlined cursor shows where the thumb and index are aiming in every motion mode. **Hand ready** means the open hand has armed the control. Bring the tips together in the camera view. The cursor fills when the grab engages; opening the fingers releases it. This interaction follows the pinch, move and release pattern in [Gesture Synth](https://gesture-synth.com/).
+
+The earlier gesture logic recognized a sustained pinch with samples 33 ms apart and repeatedly cleared it with samples 100 or 200 ms apart. The screen controller now measures projected tip distance relative to palm size and handles uneven cadence. Replayed landmarks at 5, 8, 10, 12, 15 and 30 Hz cover acquisition and release. Multiple hands, changed handedness, stale results and long gaps require reopening. These thresholds apply to desktop interaction.
+
+For a stronger browser check, `check_photo_pinch.py` substitutes two still photographs for the webcam and feeds the resulting video through the local hand model. It checks a visible change to the rendered glider, release and a second grab. In one rejected candidate the photographed pinch had a projected gap of 0.15 palm spans and an inferred depth difference of 0.76 palm widths. Removing the depth veto allowed the pictured gesture. The photo replay does not measure human comfort or tracking under the owner's lighting.
+
+To reproduce, download the [open-hand image](https://storage.googleapis.com/mediapipe-assets/right_hands.jpg) and [pinched-hand example](https://github.com/Andromeda1101/Gesticulate/blob/main/asserts/datasets/hagrid_subset_ok_sample.jpg) locally. From the repo root, set `PYTHONPATH` to `prototype;ops` and run `.venv/Scripts/python.exe -B research/engineering-simulation/check_photo_pinch.py --open-photo PATH_TO_OPEN_JPG --pinch-photo PATH_TO_PINCH_JPG --output .vance/pinch-replay`.
+
 ![Local OBJ assembly open in the VANCE spatial workbench](evidence/desktop-import.png)
 
 Use your ordinary monitor, seated at normal working distance. Select **Desk glider**, acquire a wing in **Pick part**, turn the model in **Orbit**, and enlarge it in **Scale**. Open your hand, move it away, and verify the model stays put. Repeat with the hand briefly out of view. Report any missed grabs, jumps after release, and the frame-age p50, p95 and late-frame count shown while tracking. Those timings end at the browser callback. Physical motion-to-photon latency needs an external reference. Keep the physical headset and board trials separate.

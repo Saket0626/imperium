@@ -56,13 +56,14 @@ function pick(raycaster) {
   if (hit) select(content.children.indexOf(hit.object));
   return Boolean(hit);
 }
-function aim(frame, grab) {
+function aim(frame, grab, holding) {
   const cursor = el("aim");
-  cursor.hidden = !frame || el("mode").value !== "Pick part";
+  cursor.hidden = !frame;
+  cursor.classList.toggle("holding", Boolean(holding));
   if (cursor.hidden) return;
   cursor.style.left = 100 * frame.x + "%";
   cursor.style.top = 100 * frame.y + "%";
-  if (grab) {
+  if (grab && el("mode").value === "Pick part") {
     ray.setFromCamera(new T.Vector2(2 * frame.x - 1, 1 - 2 * frame.y), camera);
     pick(ray);
   }

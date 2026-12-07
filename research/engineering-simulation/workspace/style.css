@@ -205,6 +205,10 @@ input[type="range"] {
   pointer-events: none;
   box-shadow: 0 0 0 1px #102525;
 }
+#aim.holding {
+  background: #a6fff1;
+  border-color: #193c39;
+}
 body:xr-overlay {
   background: transparent;
 }

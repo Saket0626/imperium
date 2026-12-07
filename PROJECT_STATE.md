@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Workbench webcam pinch repair
+
+Owner observed open-hand detection without a usable pinch. The desktop controller could lose the pinch between samples at 10 Hz. Projected fingertip distance and a separate sample-gap limit now support a grab across tested 5–30 Hz fixture cadences. Local Chromium exercised open, pinch, rendered movement, release and regrab with photographic input and the bundled hand model. The owner-camera retest remains open. [Reproduction and interaction](research/engineering-simulation/README.md)
+
 ## Monitor-first spatial engineering workspace (2026-12-07)
 
 The [local workbench](research/engineering-simulation/README.md) loads an assembly without requiring a physical counterpart. It reuses the camera-only hand tracker and A2 hardware geometry, imports local triangulated OBJ parts, and animates the A5 gear solver. The headset path shares the scene. Next human test is acquire, orbit, scale, release and reacquire on the owner's monitor with an actual webcam. No board purchase or real camera recording occurred.

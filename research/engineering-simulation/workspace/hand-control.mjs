@@ -1,4 +1,8 @@
-import { Grip, cameraInput, CAMERA_MAX_AGE_MS } from "./grip.mjs";
+import { Grip, cameraInput } from "./grip.mjs";
+
+// Screen-only interaction; source cadence and prediction age are different clocks.
+const MAX_SCREEN_FRAME_AGE_MS = 320;
+const MAX_SCREEN_SAMPLE_GAP_MS = 350;
 
 export class HandInput {
   constructor(video, report, move, aim, telemetry = () => {}) {
@@ -8,7 +12,10 @@ export class HandInput {
     this.aim = aim;
     this.telemetry = telemetry;
     this.generation = 0;
-    this.grip = new Grip({ bridgeWithBoard: false });
+    this.grip = new Grip({
+      bridgeWithBoard: false,
+      frameGapMs: MAX_SCREEN_SAMPLE_GAP_MS,
+    });
   }
   release() {
     this.floor = performance.now();
@@ -43,7 +50,9 @@ export class HandInput {
         const samples = [...this.ages].sort((a, b) => a - b);
         const quantile = (q) =>
           Math.round(samples[Math.ceil(samples.length * q) - 1]);
-        const late = samples.filter((ms) => ms > CAMERA_MAX_AGE_MS).length;
+        const late = samples.filter(
+          (ms) => ms > MAX_SCREEN_FRAME_AGE_MS,
+        ).length;
         this.telemetry(
           "Frame age p50 " +
             quantile(0.5) +
@@ -64,7 +73,7 @@ export class HandInput {
       data.height,
       data.time,
       now,
-      CAMERA_MAX_AGE_MS,
+      MAX_SCREEN_FRAME_AGE_MS,
     );
     if (input.kind !== "observed") {
       this.release();
@@ -77,22 +86,30 @@ export class HandInput {
     }
     if (
       this.grip.lastSeen !== null &&
-      data.time - this.grip.lastSeen > CAMERA_MAX_AGE_MS
+      data.time - this.grip.lastSeen > MAX_SCREEN_SAMPLE_GAP_MS
     ) {
       this.grip.reset();
       this.previous = null;
     }
+    if (this.grip.lastSeen !== null && data.time <= this.grip.lastSeen) return;
+    if (this.grip.side && input.frame.side !== this.grip.side) this.release();
     this.grip.observe(input.frame, data.time);
     const holding = this.grip.mode === "held" && this.grip.previous !== null;
-    this.aim(input.frame, holding && !this.previous);
+    this.aim(input.frame, holding && !this.previous, holding);
     if (holding && this.previous)
       this.move(
-        this.grip.pose.x - this.previous.x,
-        this.grip.pose.y - this.previous.y,
+        1.65 * (input.frame.x - this.previous.x),
+        1.65 * (input.frame.y - this.previous.y),
       );
-    this.previous = holding ? { ...this.grip.pose } : null;
+    this.previous = holding ? input.frame : null;
     this.report(
-      holding ? "Pinch engaged" : "Open your hand, then pinch to grab.",
+      holding
+        ? "Pinch engaged · move your hand"
+        : this.grip.candidate === "pinched" && this.grip.openSeen
+          ? "Pinch detected · hold briefly"
+          : this.grip.openSeen
+            ? "Hand ready · touch thumb to index"
+            : "Spread thumb and index to begin",
     );
   }
   async start() {
