@@ -32,6 +32,8 @@ export function inspectionPose(hand, width, height) {
     pinch:
       (gaps[0] < 0.43 || gaps[1] < 0.32) && Math.max(gaps[2], gaps[3]) > 0.8,
     gaps,
+    fingerSpan: (dist(8, 20) + dist(8, 16) + dist(12, 20)) / (3 * palm),
+    extension: reach.reduce((a, b) => a + b, 0) / 4,
     spread: gaps.reduce((a, b) => a + b, 0) / 4,
     point: pointing
       ? { x: 1 - (hand[8].x + hand[12].x) / 2, y: (hand[8].y + hand[12].y) / 2 }
@@ -74,7 +76,7 @@ export class InspectionGesture {
         this.since = time;
       }
       if (endpoint && time - this.since >= 150) {
-        this.anchor = { level, gaps: pose.gaps };
+        this.anchor = { level, pose };
         this.movedAt = time;
       }
       return still;
@@ -94,7 +96,7 @@ export class InspectionGesture {
       ((this.endpoint === "open" && delta > 0) ||
         (this.endpoint === "closed" && delta < 0))
     ) {
-      this.anchor = { level, gaps: pose.gaps };
+      this.anchor = { level, pose };
       return still;
     }
     const changingDirection = sign !== this.direction;
@@ -106,9 +108,15 @@ export class InspectionGesture {
       // An index pinch can change the mean aperture substantially on its own.
       // Require coordinated tip motion to enter or reverse a zoom stroke.
       const movingTips = pose.gaps.filter(
-        (gap, i) => sign * (gap - this.anchor.gaps[i]) > 0.055,
+        (gap, i) => sign * (gap - this.anchor.pose.gaps[i]) > 0.055,
       ).length;
-      if (movingTips < 3) {
+      // Moving only the thumb changes all four thumb-to-tip distances.
+      // Look for the other fingers spreading or extending independently.
+      const fingerMotion = Math.max(
+        sign * (pose.fingerSpan - this.anchor.pose.fingerSpan),
+        sign * (pose.extension - this.anchor.pose.extension),
+      );
+      if (movingTips < 3 || !(fingerMotion >= 0.035)) {
         this.pendingSince = null;
         return still;
       }
@@ -118,7 +126,7 @@ export class InspectionGesture {
     }
     this.direction = sign;
     this.pendingSince = null;
-    this.anchor = { level, gaps: pose.gaps };
+    this.anchor = { level, pose };
     this.movedAt = time;
     return { scale: Math.pow(2.4, delta) };
   }

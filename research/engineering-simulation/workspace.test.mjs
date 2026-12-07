@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import * as T from "./workspace/vendor/three/three.module.min.js";
 import { HandInput } from "./workspace/hand-control.mjs";
-import { HandView } from "./workspace/hand-view.mjs";
+import { FingertipZoom, HandView } from "./workspace/hand-view.mjs";
 import { InspectionGesture } from "./workspace/inspection-gesture.mjs";
 import { SpatialGrab } from "./workspace/xr-grab.mjs";
 import { pairTransform } from "./workspace/screen-transform.mjs";
@@ -20,6 +20,8 @@ test("five-finger zoom reverses after deliberate closure and holds its scale thr
       compact: gap < 0.55,
       open: gap >= 1.34,
       gaps: Array(4).fill(gap),
+      fingerSpan: gap * 0.5,
+      extension: gap * 0.4,
       ...options,
     });
     function feed(sample, duration = dt, side = "Left") {
@@ -53,17 +55,32 @@ test("five-finger zoom reverses after deliberate closure and holds its scale thr
 
 test("open-hand zoom can start independently while ordinary pinches and pointing keep their controls", () => {
   const g = new InspectionGesture();
-  const pose = (spread, open, gaps) => ({ spread, open, gaps, compact: false });
+  const pose = (spread, open, gaps) => ({
+    spread,
+    open,
+    gaps,
+    compact: false,
+    fingerSpan: spread * 0.5,
+    extension: spread * 0.4,
+  });
   const open = pose(1.5, true, [1.5, 1.5, 1.5, 1.5]);
   const indexOnly = pose(1.12, false, [0.4, 1.5, 1.5, 1.5]);
   for (const t of [0, 100, 170]) assert.equal(g.update("Right", open, t), null);
   for (const t of [200, 270])
     assert.equal(g.update("Right", indexOnly, t), null);
-  assert.equal(g.update("Right", { ...indexOnly, pinch: true }, 300), null);
-  for (const t of [330, 410, 500]) g.update("Right", open, t);
-  const closed = { spread: 0.3, gaps: [0.3, 0.3, 0.3, 0.3], compact: true };
-  assert.equal(g.update("Right", closed, 535).scale, 1);
-  assert(Math.abs(g.update("Right", closed, 610).scale - 1 / 2.4) < 1e-8);
+  const thumbOnly = {
+    ...open,
+    open: false,
+    gaps: [0.85, 0.85, 0.85, 0.85],
+    spread: 0.85,
+  };
+  for (const t of [280, 370])
+    assert.equal(g.update("Right", thumbOnly, t), null);
+  assert.equal(g.update("Right", { ...indexOnly, pinch: true }, 390), null);
+  for (const t of [400, 490, 555]) g.update("Right", open, t);
+  const closed = { ...pose(0.3, false, [0.3, 0.3, 0.3, 0.3]), compact: true };
+  assert.equal(g.update("Right", closed, 580).scale, 1);
+  assert(Math.abs(g.update("Right", closed, 650).scale - 1 / 2.4) < 1e-8);
   const point = { x: 0.5, y: 0.5 };
   assert.deepEqual(g.update("Right", { ...open, point }, 660), { point });
   assert.equal(g.update("Right", open, 740), null);
@@ -123,6 +140,49 @@ function landmarks(x, closed, side = "Right") {
     handedness: [[{ categoryName: side, score: 0.99 }]],
   };
 }
+test("a committed index drag keeps moving when the other fingertips curl", () => {
+  let t = 1000;
+  const moves = [],
+    inspections = [];
+  const input = new HandInput(
+    null,
+    () => {},
+    (...args) => moves.push(args),
+    () => {},
+  );
+  input.inspect = (gesture) => inspections.push(gesture);
+  function send(x, closed, curled) {
+    const result = landmarks(x, closed);
+    if (!curled)
+      for (const i of [12, 16, 20]) result.landmarks[0][i].x = x + 0.22;
+    t += 42;
+    input.consume({ result, width: 640, height: 480, time: t }, t + 15);
+  }
+  send(0.4, false, false);
+  send(0.4, true, false);
+  send(0.4, true, false);
+  for (let i = 1; i <= 8; i++) {
+    send(0.4 + i * 0.013, true, true);
+    assert.equal(input.control, "Rightindex");
+  }
+  assert.equal(moves.length, 8);
+  assert(inspections.every((g) => !g));
+  send(0.51, false, false);
+  assert.equal(input.control, "");
+});
+
+test("fingertip zoom stops at the displayed scale on handoff and bounds a delayed draw", () => {
+  const view = new FingertipZoom();
+  view.add(1, 2.4, 20);
+  const first = view.step(1, 36),
+    next = view.step(first, 536);
+  assert(first > 1 && next > first && next / first < 1.085);
+  view.cancel();
+  assert.equal(view.step(next, 552), next);
+  view.add(next, 1 / 2.4, 560);
+  assert(view.step(next, 576) < next);
+});
+
 test("camera pinch moves on fresh input, releases on loss, and requires reopening", () => {
   const moves = [],
     picks = [];

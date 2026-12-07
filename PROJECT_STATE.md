@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Smooth aircraft motion during fingertip zoom and dragging
+
+The five-finger gesture previously wrote the camera-derived scale directly to the aircraft. In the browser's one-second, 10 Hz landmark ramps, opening produced four visible scale changes with a largest jump of 34.8%. Closing produced five with a largest jump of 22.6%. With interpolation on the display clock the same inputs produced 35 and 36 changes respectively. The largest change in either direction was 8.1%, and the scale returned to its starting value. Zoom stops at the displayed scale when another input takes control. A recognized index drag keeps its grip if the other fingers curl. Starting or reversing fingertip zoom also requires evidence of movement from the fingers independently of the thumb.
+
+Photo replay on the Raptor recorded zero backward draws above the test thresholds on four one-hand turns and four two-hand zoom sweeps. The 16 abrupt direction changes took a median of 76 ms for a visible turn and 119 ms for a 4% change in two-hand scale. These are browser measurements. The new report of rough motion had no associated physical gesture trace. [Inspection controls](research/engineering-simulation/README.md)
+
 ## Reversible one-hand inspection zoom
 
 The F-22 showcase recognizes both directions of a five-fingertip zoom. An initial open or gathered pose arms after 150 ms. A reversal requires a coordinated change across at least three fingertip gaps that persists for 65 ms. Holding the hand stationary retains the current scale. A conventional pinch, two-finger point, second hand or tracking loss ends the gesture. The controlled-landmark browser check enlarged the view and returned it to 100%, then focused a blade and operated a display screw. The owner's webcam timing still needs a hands-on check. [Inspection controls and the route into the fan](research/engineering-simulation/README.md)

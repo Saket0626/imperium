@@ -2,7 +2,7 @@ import * as T from "./vendor/three/three.module.min.js";
 import { gearbox, importedParts, moduleParts } from "./assemblies.mjs";
 import { parseOBJ, maxBytes } from "./mesh.mjs";
 import { HandInput } from "./hand-control.mjs";
-import { HandView } from "./hand-view.mjs";
+import { FingertipZoom, HandView } from "./hand-view.mjs";
 import { pairTransform } from "./screen-transform.mjs";
 import { SpatialGrab } from "./xr-grab.mjs";
 import { aircraftParts } from "./aircraft.mjs";
@@ -135,16 +135,19 @@ const hand = new HandInput(
 hand.fastNavigation = () =>
   !pointer && !xrSession && el("mode").value !== "Pick part";
 const handView = new HandView();
+const fingertipZoom = new FingertipZoom();
 function inspectHand(gesture, time, side) {
   const cursor = el(side === "Right" ? "aim-other" : "aim");
   for (const id of ["aim", "aim-other"]) el(id).classList.remove("pointing");
   if (pointer || xrSession || !gesture?.point) {
     dwell = null;
     pointed = false;
-    if (!pointer && !xrSession && gesture?.scale && gesture.scale !== 1)
-      setZoom(zoom * gesture.scale);
+    if (!pointer && !xrSession && gesture?.scale)
+      fingertipZoom.add(zoom, gesture.scale, performance.now());
+    else fingertipZoom.cancel();
     return;
   }
+  fingertipZoom.cancel();
   if (
     pointed &&
     Math.hypot(gesture.point.x - pointed.x, gesture.point.y - pointed.y) < 0.08
@@ -212,6 +215,10 @@ function motion(dx, dy, mode = el("mode").value) {
   }
 }
 function setZoom(value) {
+  fingertipZoom.cancel();
+  applyZoom(value);
+}
+function applyZoom(value) {
   dirty = true;
   zoom = T.MathUtils.clamp(value, 0.12, 16);
   const label = Math.round(100 * zoom) + "%";
@@ -745,6 +752,8 @@ async function init() {
     };
   }
   renderer.setAnimationLoop((_time, frame) => {
+    const nextZoom = fingertipZoom.step(zoom, _time);
+    if (nextZoom !== zoom) applyZoom(nextZoom);
     if (frame && xrSession && placeInXR) {
       const pose = frame.getViewerPose(renderer.xr.getReferenceSpace());
       if (pose) {

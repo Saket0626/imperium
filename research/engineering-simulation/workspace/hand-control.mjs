@@ -148,6 +148,7 @@ export class HandInput {
     this.lastTime = -Infinity;
   }
   clearHands() {
+    this.dragOwner = null;
     this.inspectionGesture.reset();
     this.inspect?.(null);
     this.reference = this.preview = null;
@@ -383,11 +384,16 @@ export class HandInput {
     const paused = !!this.pairFingers && held.length < 2;
     const [singleSide, singleFrame] =
       observed.size === 1 ? observed.entries().next().value : [];
+    const grip =
+      held.length === 1 && !paused ? held[0].side + held[0].track.held : null;
+    if (this.dragOwner !== grip) this.dragOwner = null;
     const inspection = this.inspectionGesture.update(
       singleSide,
-      !paused && this.inspect && singleFrame?.inspection,
+      !this.dragOwner && !paused && this.inspect && singleFrame?.inspection,
       data.time,
     );
+    if (grip && !inspection && singleFrame?.inspection?.pinch)
+      this.dragOwner = grip;
     const control =
       paused || inspection
         ? ""

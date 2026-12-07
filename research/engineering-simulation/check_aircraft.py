@@ -23,6 +23,23 @@ def check(chrome, output):
                     source=SETUP
                     + """
                   window.pose='rest';
+                  // The exterior meshes share the root scale. Record changes
+                  // to the actual model-view matrices submitted to WebGL.
+                  const gl=WebGL2RenderingContext.prototype, locations=new WeakSet();
+                  const getLocation=gl.getUniformLocation, matrix=gl.uniformMatrix4fv;
+                  gl.getUniformLocation=function(program,name){
+                    const loc=getLocation.call(this,program,name);
+                    if(loc && name==='modelViewMatrix') locations.add(loc);
+                    return loc;
+                  };
+                  gl.uniformMatrix4fv=function(loc,transpose,data,...args){
+                    if(locations.has(loc)){
+                      const scale=Math.hypot(data[0],data[1],data[2]);
+                      if(window.recordScale && Math.abs(scale/window.lastScale-1)>.00001) window.recordScale.push(scale);
+                      window.lastScale=scale;
+                    }
+                    return matrix.call(this,loc,transpose,data,...args);
+                  };
                   window.Worker=class {
                     postMessage(m) {
                       if(m.kind==='init') { setTimeout(()=>this.onmessage?.({data:{kind:'ready'}}),0);return; }
@@ -31,8 +48,14 @@ def check(chrome, output):
                       const h=Array.from({length:21},()=>({x:.5,y:.59,z:0}));
                       h[0].y=.78;h[9].y=.56;h[5].x=.43;h[17].x=.57;
                       const tip=(i,x,y)=>h[i]={x,y,z:0};
-                      if(pose==='open'){
-                        tip(4,.24,.60);[8,12,16,20].forEach((i,j)=>tip(i,.4+j*.075,.37));
+                      if(pose==='open' || pose==='ramp'){
+                        let t=1;
+                        if(pose==='ramp'){
+                          const step=Math.min(10,Math.max(0,Math.floor((m.time-window.rampStart)/100)));
+                          t=(window.inward?10-step:step)/10;
+                        }
+                        const move=(i,x,y)=>tip(i,.5+t*(x-.5),.59+t*(y-.59));
+                        move(4,.24,.60);[8,12,16,20].forEach((i,j)=>move(i,.4+j*.075,.37));
                       }else if(pose==='pinch'){
                         tip(4,window.touchX-.01,.50);tip(8,window.touchX+.01,.50);
                         tip(12,.69,.37);tip(16,.75,.39);tip(20,.77,.46);
@@ -115,6 +138,26 @@ def check(chrome, output):
                 until(lambda: js("parseInt(document.querySelector('#zoom').textContent)===100"))
                 js("new Promise(r=>setTimeout(r,300))")
                 assert js("document.querySelector('#zoom').textContent==='100%'")
+                for inward in (False, True):
+                    js(
+                        "window.recordScale=[lastScale];window.rampStart=performance.now();"
+                        f"window.inward={json.dumps(inward)};window.pose='ramp'"
+                    )
+                    js("new Promise(r=>setTimeout(r,1550))")
+                    scales = js("recordScale")
+                    js("window.recordScale=null")
+                    ratio = scales[-1] / scales[0]
+                    assert abs(ratio - (1 / 2.4 if inward else 2.4)) < 0.004, ratio
+                    steps = [b / a for a, b in zip(scales, scales[1:])]
+                    largest = max(max(step, 1 / step) - 1 for step in steps)
+                    print(
+                        f"10 Hz {'closing' if inward else 'opening'} ramp: {len(steps)} scale changes, largest {largest:.1%}",
+                        flush=True,
+                    )
+                    assert largest < 0.085 and len(steps) >= 12, "Zoom jumped between landmark samples"
+                    assert all((step <= 1.0001 if inward else step >= 0.9999) for step in steps), (
+                        "Monotone zoom moved backward"
+                    )
                 choose("Port engine exterior")
                 js("window.pose='point'")
                 until(lambda: js("document.querySelector('#part').selectedOptions[0].text==='Fan hub'"))

@@ -1,5 +1,34 @@
 import { Quaternion, Vector3 } from "./vendor/three/three.module.min.js";
 
+// Camera updates set a destination; display frames approach it without
+// extrapolation. Cancelling leaves the model at the scale already on screen.
+export class FingertipZoom {
+  target = null;
+  add(scale, ratio, now) {
+    if (ratio === 1) return;
+    if (this.target === null) this.time = now;
+    this.target = Math.max(0.12, Math.min(16, (this.target ?? scale) * ratio));
+  }
+  cancel() {
+    this.target = null;
+  }
+  step(scale, now) {
+    if (this.target === null) return scale;
+    const dt = Math.max(0, Math.min(32, now - this.time));
+    if (!dt) return scale;
+    this.time = now;
+    const distance = Math.log(this.target / scale);
+    if (Math.abs(distance) < 0.00015) {
+      const final = this.target;
+      this.cancel();
+      return final;
+    }
+    const delta = distance * -Math.expm1(-dt / 38);
+    const limit = Math.min(0.078, dt * 0.005);
+    return scale * Math.exp(Math.max(-limit, Math.min(limit, delta)));
+  }
+}
+
 // Presentation only. Follow the latest confirmed transform along the
 // shortest arc, without integrating velocity or feeding it back to the grab.
 export class HandView {
