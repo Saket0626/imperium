@@ -1,5 +1,7 @@
 # VANCE
 
+Open the [spatial workbench](research/engineering-simulation/README.md) to inspect a local Blender-exported assembly on a monitor, move it with a webcam, or play the A5 gear simulation.
+
 The [spatial hand hardware and tracking experiments](research/spatial-hand/README.md) include the wearable CAD and electronics, paired grab and rotation results, failure cases, and the next physical test.
 
 ## Start using the local assistant

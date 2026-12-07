@@ -1,0 +1,211 @@
+[
+ {
+  "name": "01_dorsal_shell",
+  "label": "Graphite shell",
+  "group": "shell",
+  "color": 4213840,
+  "travel": -18,
+  "vo": 0,
+  "vn": 27318,
+  "io": 54636,
+  "ic": 58710
+ },
+ {
+  "name": "02_cell_tray",
+  "label": "Cell tray",
+  "group": "tray",
+  "color": 6583418,
+  "travel": 7,
+  "vo": 289476,
+  "vn": 588,
+  "io": 290652,
+  "ic": 1164
+ },
+ {
+  "name": "03_strap_lid",
+  "label": "Saddle and lid",
+  "group": "lid",
+  "color": 7634304,
+  "travel": 32,
+  "vo": 295308,
+  "vn": 7500,
+  "io": 310308,
+  "ic": 15060
+ },
+ {
+  "name": "04_cushion_1mm",
+  "label": "Liner",
+  "group": "liner",
+  "color": 8166293,
+  "travel": 38,
+  "vo": 370548,
+  "vn": 2742,
+  "io": 376032,
+  "ic": 5460
+ },
+ {
+  "name": "05_adjustable_strap",
+  "label": "Open cuff",
+  "group": "strap",
+  "color": 3495252,
+  "travel": 42,
+  "vo": 397872,
+  "vn": 35745,
+  "io": 469364,
+  "ic": 72642
+ },
+ {
+  "name": "06_populated_pcb",
+  "label": "Sensor board",
+  "group": "pcb",
+  "color": 2325607,
+  "travel": 0,
+  "vo": 759932,
+  "vn": 65508,
+  "io": 890948,
+  "ic": 169092
+ },
+ {
+  "name": "07_ASR00072_max",
+  "label": "40 mAh cell envelope",
+  "group": "battery",
+  "color": 10791338,
+  "travel": 18,
+  "vo": 1567316,
+  "vn": 24,
+  "io": 1567364,
+  "ic": 36
+ },
+ {
+  "name": "08_SHR02_exposed",
+  "label": "Power lead",
+  "group": "connector",
+  "color": 12038561,
+  "travel": 2,
+  "vo": 1567508,
+  "vn": 24,
+  "io": 1567556,
+  "ic": 36
+ },
+ {
+  "name": "09_103JT025_max",
+  "label": "Cell temperature sensor",
+  "group": "thermistor",
+  "color": 11831107,
+  "travel": 22,
+  "vo": 1567700,
+  "vn": 72,
+  "io": 1567844,
+  "ic": 132
+ },
+ {
+  "name": "battery_lead_1",
+  "label": "Cell leads",
+  "group": "leads",
+  "color": 9985618,
+  "travel": 10,
+  "vo": 1568372,
+  "vn": 83454,
+  "io": 1735280,
+  "ic": 174258
+ },
+ {
+  "name": "battery_lead_2",
+  "label": "Cell leads",
+  "group": "leads",
+  "color": 9985618,
+  "travel": 10,
+  "vo": 2432312,
+  "vn": 97200,
+  "io": 2626712,
+  "ic": 194388
+ },
+ {
+  "name": "M1p6_nut_1",
+  "label": "Fasteners",
+  "group": "fastener",
+  "color": 10266280,
+  "travel": 35,
+  "vo": 3404264,
+  "vn": 756,
+  "io": 3405776,
+  "ic": 1512
+ },
+ {
+  "name": "M1p6_nut_2",
+  "label": "Fasteners",
+  "group": "fastener",
+  "color": 10266280,
+  "travel": 35,
+  "vo": 3411824,
+  "vn": 756,
+  "io": 3413336,
+  "ic": 1512
+ },
+ {
+  "name": "M1p6_screw_1",
+  "label": "Fasteners",
+  "group": "fastener",
+  "color": 10266280,
+  "travel": 35,
+  "vo": 3419384,
+  "vn": 1476,
+  "io": 3422336,
+  "ic": 2940
+ },
+ {
+  "name": "M1p6_screw_2",
+  "label": "Fasteners",
+  "group": "fastener",
+  "color": 10266280,
+  "travel": 35,
+  "vo": 3434096,
+  "vn": 1476,
+  "io": 3437048,
+  "ic": 2940
+ },
+ {
+  "name": "M2_dielectric_nut",
+  "label": "Insulating front fastener",
+  "group": "polymer_fastener",
+  "color": 6845810,
+  "travel": 35,
+  "vo": 3448808,
+  "vn": 756,
+  "io": 3450320,
+  "ic": 1512
+ },
+ {
+  "name": "M2_nylon_nose_screw",
+  "label": "Insulating front fastener",
+  "group": "polymer_fastener",
+  "color": 6845810,
+  "travel": 35,
+  "vo": 3456368,
+  "vn": 1653,
+  "io": 3459676,
+  "ic": 3294
+ },
+ {
+  "name": "ntc_lead_1",
+  "label": "Thermistor leads",
+  "group": "thermistor",
+  "color": 11371605,
+  "travel": 22,
+  "vo": 3472852,
+  "vn": 48756,
+  "io": 3570364,
+  "ic": 117390
+ },
+ {
+  "name": "ntc_lead_2",
+  "label": "Thermistor leads",
+  "group": "thermistor",
+  "color": 11371605,
+  "travel": 22,
+  "vo": 4039924,
+  "vn": 48081,
+  "io": 4136088,
+  "ic": 115950
+ }
+]

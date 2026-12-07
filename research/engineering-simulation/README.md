@@ -1,6 +1,34 @@
-# Offline engineering examples
+# VANCE spatial workbench
 
-Run a rigid planetary gear calculation using the A5 tooth geometry, or a small-deflection cantilever calculation using a rectangular beam and a downward tip force. Each run emits the input, its canonical JSON digest, solver schema, assumptions, numerical results and local scene coordinates. Both examples run offline. The current entry point is the CLI below.
+Double-click **Open Spatial Workbench.cmd** in this folder on Windows, or run `python open_workspace.py`. Keep the launcher running during the session. It opens a loopback browser page. All runtime assets are local. Closing the launcher stops the server. [Windows launcher](Open%20Spatial%20Workbench.cmd)
+
+| In the workbench | Try it |
+| --- | --- |
+| Finger module | Inspect 19 exported A2 hardware meshes. Select the cell tray, focus it, isolate it, then use **Fit view** to return. |
+| Desk glider or your OBJ | Bring a virtual assembly onto the screen without a physical part present. Orbit, move, scale, and select named parts. For Blender export, enable **Triangulated Mesh** and preserve object names. File selection reads geometry into browser memory. Materials, textures, engineering units and boundary conditions are outside this importer. [Blender OBJ export](https://docs.blender.org/manual/en/4.4/files/import_export/obj.html) |
+| Planetary drive | Set the sun speed, run one second, and scrub the result. Changing the input retires the previous motion. The local Python solver supplies the scene frames and reported speeds. |
+| Camera motion | Start the camera, show an open hand, then pinch thumb to index and move. Choose **Orbit**, **Move**, **Scale** or **Pick part** first. In Scale mode move up to enlarge. In Pick part mode aim the ring and pinch. Open to release. Camera frames and landmarks stay transient on the device. |
+| Compatible AR headset | **Open in AR** appears as an enabled control when the browser reports immersive AR. The scene starts in front of the viewer. A tracked select on a part grabs it. A second tracked select scales around the midpoint. Physical headset acceptance and a secure delivery path for a standalone remote headset remain open. The launcher serves the local machine only. [WebXR session lifecycle](https://developer.mozilla.org/en-US/docs/Web/API/WebXR_Device_API/Lifecycle) |
+
+### First hands-on test
+
+![Local OBJ assembly open in the VANCE spatial workbench](evidence/desktop-import.png)
+
+Use your ordinary monitor, seated at normal working distance. Select **Desk glider**, acquire a wing in **Pick part**, turn the model in **Orbit**, and enlarge it in **Scale**. Open your hand, move it away, and verify the model stays put. Repeat with the hand briefly out of view. Report any missed grabs, jumps after release, and the frame-age p50, p95 and late-frame count shown while tracking. Those timings end at the browser callback. Physical motion-to-photon latency needs an external reference. Keep the physical headset and board trials separate.
+
+The Chromium check exercises 19 hardware meshes, six imported glider parts, part isolation, refitting, corrected solver output, and the local MediaPipe worker with a generated video stream. The JS tests exercise fresh pinch, loss and reacquisition using synthetic landmarks, Blender OBJ indices, and headset controller transforms using simulated poses. Human tracking comfort, physical glasses, and full VANCE chat integration remain open. Arbitrary imported meshes currently support inspection. The A5 fixture supports kinematic simulation.
+
+```powershell
+& "$env:ProgramFiles/nodejs/node.exe" --test research/engineering-simulation/workspace.test.mjs
+$env:PYTHONPATH='prototype;ops'
+& .venv/Scripts/python.exe -B research/engineering-simulation/check_workspace.py --output .vance/spatial-screen-check
+```
+
+The mesh data, pinch estimator, local vision worker, Three.js 0.180.0 and MediaPipe Tasks Vision 0.10.22-rc.20250304 come from the project's A2 interaction prototype. The A5 gear renderer reuses its checked-in tooth geometry. Dependency licenses are included in `workspace/vendor`. The bundled landmark model is Google's float16 v1. [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)
+
+## Offline solver examples
+
+Run a rigid planetary gear calculation using the A5 tooth geometry, or a small-deflection cantilever calculation using a rectangular beam and a downward tip force. Each run emits the input, its canonical JSON digest, solver schema, assumptions, numerical results and local scene coordinates. Use the CLI below for either model.
 
 From the repo root on the Windows development machine, choose a fresh output filename for each run.
 

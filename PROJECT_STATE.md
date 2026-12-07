@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Monitor-first spatial engineering workspace (2026-12-07)
+
+The [local workbench](research/engineering-simulation/README.md) loads an assembly without requiring a physical counterpart. It reuses the camera-only hand tracker and A2 hardware geometry, imports local triangulated OBJ parts, and animates the A5 gear solver. The headset path shares the scene. Next human test is acquire, orbit, scale, release and reacquire on the owner's monitor with an actual webcam. No board purchase or real camera recording occurred.
+
 ## Engineering research and assistant architecture (2026-12-07)
 
 [System design](docs/vance-intelligence.md) and [runnable engineering examples](research/engineering-simulation/README.md).

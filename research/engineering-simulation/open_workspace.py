@@ -1,0 +1,87 @@
+"""Launch the local VANCE engineering workspace. Uses the Python standard library."""
+
+import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+import webbrowser
+
+from catalog import SelectedInput, resolve
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / "workspace"
+GEARING = ROOT.parent / "spatial-hand/spatial-A5/runtime/handlab/gearing.mjs"
+
+
+class Handler(SimpleHTTPRequestHandler):
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".mjs": "text/javascript",
+        ".wasm": "application/wasm",
+    }
+
+    def log_message(self, *args):
+        pass
+
+    def list_directory(self, path):
+        self.send_error(404)
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(self), microphone=(), xr-spatial-tracking=(self)")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'",
+        )
+        super().end_headers()
+
+    def do_GET(self):
+        if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+            self.send_error(403)
+            return
+        url = urlsplit(self.path)
+        if url.path == "/gearing.mjs":
+            return self.reply(GEARING.read_bytes(), "text/javascript")
+        if url.path != "/reference":
+            return super().do_GET()
+        try:
+            fields = parse_qs(url.query, strict_parsing=True, max_num_fields=1)
+            (value,) = fields["sun_rpm"]
+            rpm = float(value)
+            _, receipt = resolve({"route": "a5", "sun_rpm": rpm}, SelectedInput("a5", rpm))
+            if receipt is None:
+                raise ValueError()
+        except (ValueError, KeyError):
+            return self.send_error(400, "Enter a finite sun speed from -600 to 600 rpm")
+        return self.reply(json.dumps(receipt, allow_nan=False).encode(), "application/json")
+
+    def reply(self, data, content_type):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def server(port=0):
+    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WEB)))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--port", type=int, default=0)
+    cli.add_argument("--no-browser", action="store_true")
+    args = cli.parse_args()
+    with server(args.port) as http:
+        address = f"http://127.0.0.1:{http.server_port}/"
+        print(address, flush=True)
+        if not args.no_browser:
+            webbrowser.open(address)
+        try:
+            http.serve_forever()
+        except KeyboardInterrupt:
+            pass

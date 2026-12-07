@@ -1,6 +1,6 @@
 # One VANCE across conversation, work and engineering
 
-The person should be able to talk to the same VANCE while wearing glasses, at a desk, or on a phone. A change of subject can change which tools are useful. It should preserve their chosen wording and the scope of the conversation. This is the design target. The engineering experiment currently runs from a research command line.
+The person should be able to talk to the same VANCE while wearing glasses, at a desk, or on a phone. A change of subject can change which tools are useful. It should preserve their chosen wording and the scope of the conversation. Engineering now has a separate [local spatial workbench](../research/engineering-simulation/README.md). Its first user-testing target is a conventional monitor and webcam.
 
 | User intent | Existing foundation | Evidence required for an answer |
 | --- | --- | --- |
@@ -17,16 +17,16 @@ The runtime should make the narrowest useful capability available for the curren
 
 Reuse the existing [conversation playbook](../prototype/fixtures/conversation_playbook/manifest.json), [reasoning contract](../prototype/imperium/pilot/reasoning.py), [conversation lanes](../prototype/imperium/pilot/studio_conversation_lanes.py) and [lead follow-up flow](../prototype/imperium/pilot/studio_lead_followup.py). Prior user turns and imported CAD notes can provide context. Each tool must check account, selection, permissions and freshness independently. Training data needs explicit rights and provenance. Personal mail, business conversations and microphone recordings should stay out of training by default.
 
-## What has to be true on the glasses
+## A shared assembly on monitors and glasses
 
-Start with one desk-mounted assembly and one question an engineer can measure. Use the paired workstation for the solve and the glasses for display and interaction as an initial design choice. Measure device capability, network delay and tracking before choosing which calculations move onto the wearable.
+An engineer should be able to bring a virtual aircraft into an empty workspace, enlarge it, move around it, isolate a component, and run an analysis that supports that component. A physical aircraft is optional. Screen-space manipulation uses the attached camera and monitor. A tracked headset can present the same scene in surrounding space. Registration to a real object is a third use case with its own calibration. Use local workstation compute initially. Measure device capability, delay and tracking before moving calculations onto the wearable.
 
 1. Identify the part and revision. Review scale, axis, materials, boundary conditions and missing measurements before computation.
 2. Run a versioned solver suited to that question. Record inputs, assumptions, numerical checks and applicable range. A gear-speed result offers no evidence about fatigue or failure.
-3. Anchor the result to the physical part. Track the coordinate transform, calibration age and pose confidence separately from the numerical result. Withdraw the overlay on loss of registration or revision mismatch.
+3. Attach each result to its assembly coordinates. For overlays on a real part, also track the physical registration transform, calibration age and pose confidence. Withdraw the overlay on loss of registration or revision mismatch.
 4. Compare predictions with independent measurements for the intended use. Set tolerances with the engineer before measuring. Record reference instrument uncertainty, repeatability, overlay error in millimetres, end-to-end latency and tracking loss. Physical agreement and comfortable interaction have separate acceptance criteria. [NASA model and simulation credibility guidance](https://standards.nasa.gov/standard/nasa/nasa-std-7009)
 
-The A5 [hand tracking study](../research/spatial-hand/spatial-fusion-study/README.md) already distinguishes synthetic camera tests, renderer timing and physical measurements. The [solver experiment](../research/engineering-simulation/README.md) adds numerical checks. The next software step is a read-only Studio preview tied to an explicitly selected scenario and revision. The first physical step is to compare the measured carrier angle with the predicted one on a marked gear set, then measure overlay alignment independently. Vehicle-specific use requires a defined load case, calibrated inputs and validation against that vehicle or a representative test article.
+The A5 [hand tracking study](../research/spatial-hand/spatial-fusion-study/README.md) distinguishes synthetic camera tests, renderer timing and physical measurements. The workbench now inspects named imported triangles and animates a reference-checked A5 drive. The desktop test asks a user to acquire, turn, resize and release parts with their webcam. For headset testing, measure tracking and display latency independently. The first physical simulation check remains comparison against a marked gear set. Vehicle-specific analysis requires a defined load case, calibrated inputs and validation against the vehicle or a representative test article.
 
 ## Evaluating the whole assistant
 

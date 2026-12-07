@@ -1,5 +1,9 @@
 # Pilot acceptance evidence
 
+## Spatial workbench desktop gate (2026-12-07)
+
+Local browser and reference evidence is recorded in the [workbench guide](../research/engineering-simulation/README.md). A generated camera stream exercised model initialization/inference and camera stop. Synthetic landmarks and controller poses cover the grip logic. Physical monitor comfort, headset tracking, registration and engineering validation remain separate gates.
+
 ## Engineering research on local CPU (2026-12-07)
 
 The [engineering experiment](../research/engineering-simulation/README.md) covers a rigid gear set and an ideal
