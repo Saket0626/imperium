@@ -45,8 +45,11 @@ let dirty = true,
 const v = new T.Vector3(),
   ray = new T.Raycaster();
 function reportHand(text) {
-  el("tracking").textContent = text;
-  el("camera").textContent = hand.active ? "Stop camera" : "Start camera";
+  const status = el("tracking");
+  const button = el("camera");
+  const label = hand.active ? "Stop camera" : "Start camera";
+  if (status.textContent !== text) status.textContent = text;
+  if (button.textContent !== label) button.textContent = label;
 }
 function pick(raycaster) {
   const hit = raycaster.intersectObjects(

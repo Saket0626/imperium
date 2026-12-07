@@ -26,6 +26,8 @@ export function observation(result, width, height) {
   // can disagree even on a visible thumb-index circle.
   return {aperture:pixelGap(4,8)/palm,
     x:1-(hand[4].x+hand[8].x)/2, y:(hand[4].y+hand[8].y)/2,
+    palmX:1-(hand[0].x+hand[5].x+hand[9].x+hand[17].x)/4,
+    palmY:(hand[0].y+hand[5].y+hand[9].y+hand[17].y)/4,
     roll:Math.atan2(-dx,-dy)};
 }
 

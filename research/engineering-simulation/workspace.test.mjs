@@ -123,6 +123,67 @@ test("screen pinch selects once, drags, releases and reacquires at 5–30 Hz", (
     assert.equal(picks, 2);
   }
 });
+test("a stationary grip stays still through finger motion and small camera noise", () => {
+  const moves = [];
+  const input = new HandInput(
+    null,
+    () => {},
+    (x, y) => moves.push([x, y]),
+    () => {},
+  );
+  let time = performance.now() + 1;
+  function send(closed, palm, fingertips) {
+    const result = landmarks(palm, closed);
+    for (const index of [4, 8]) result.landmarks[0][index].x += fingertips;
+    input.consume({ result, width: 640, height: 480, time }, time + 10);
+    time += 1000 / 30;
+  }
+  send(false, 0.5, 0);
+  for (let i = 0; i < 5; i++) send(true, 0.5, 0);
+  for (let i = 0; i < 60; i++) {
+    const sign = i % 2 ? -1 : 1;
+    send(true, 0.5 + sign * 0.002, sign * 0.015);
+  }
+  assert.equal(input.grip.mode, "held");
+  assert.deepEqual(moves, []);
+  send(true, 0.56, 0);
+  assert.equal(moves.length, 1);
+  assert(
+    -moves[0][0] > 0.9 * 0.06 * 1.65,
+    "follow a deliberate sweep on its first frame",
+  );
+  send(false, 0.59, 0);
+  send(false, 0.63, 0);
+  assert.equal(moves.length, 1, "no settling motion after release");
+});
+
+test("slow fine adjustments accumulate at different camera rates", () => {
+  for (const hz of [5, 15, 30, 60]) {
+    let total = 0,
+      time = performance.now() + 1;
+    const input = new HandInput(
+      null,
+      () => {},
+      (dx) => {
+        total += dx;
+      },
+      () => {},
+    );
+    function send(closed, x) {
+      const result = landmarks(x, closed);
+      input.consume({ result, width: 640, height: 480, time }, time + 10);
+      time += 1000 / hz;
+    }
+    send(false, 0.5);
+    for (let i = 0; i <= hz; i++) send(true, 0.5);
+    for (let i = 1; i <= hz; i++) send(true, 0.5 + (0.04 * i) / hz);
+    assert(
+      -total > 0.035 * 1.65 && -total <= 0.04001 * 1.65,
+      "slow drag at " + hz,
+    );
+  }
+});
+
 test("ambiguous hands and a camera gap require opening again before picking", () => {
   let picks = 0;
   const input = new HandInput(

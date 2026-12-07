@@ -4,6 +4,24 @@ import { Grip, cameraInput } from "./grip.mjs";
 const MAX_SCREEN_FRAME_AGE_MS = 320;
 const MAX_SCREEN_SAMPLE_GAP_MS = 350;
 
+// Positions are fractions of the camera frame. Let small movements accumulate
+// relative to the displayed point, so a slow deliberate drag still gets through.
+function trackPoint(previous, x, y, time) {
+  if (!previous) return { x, y, time };
+  const dx = x - previous.x,
+    dy = y - previous.y;
+  const distance = Math.hypot(dx, dy);
+  const radius = 0.003;
+  if (distance <= radius) return { ...previous, time };
+  const travel = Math.min(1, (distance - radius) / 0.035);
+  const cutoffHz = 4 + 16 * travel;
+  const elapsed = (time - previous.time) / 1000;
+  const gain =
+    -Math.expm1(-2 * Math.PI * cutoffHz * elapsed) *
+    (1 - (radius / distance) * (1 - travel));
+  return { x: previous.x + gain * dx, y: previous.y + gain * dy, time };
+}
+
 export class HandInput {
   constructor(video, report, move, aim, telemetry = () => {}) {
     this.video = video;
@@ -21,6 +39,7 @@ export class HandInput {
     this.floor = performance.now();
     this.grip.reset();
     this.previous = null;
+    this.cursor = null;
     this.aim(null);
   }
   stop() {
@@ -90,18 +109,26 @@ export class HandInput {
     ) {
       this.grip.reset();
       this.previous = null;
+      this.cursor = null;
     }
     if (this.grip.lastSeen !== null && data.time <= this.grip.lastSeen) return;
     if (this.grip.side && input.frame.side !== this.grip.side) this.release();
-    this.grip.observe(input.frame, data.time);
+    const frame = input.frame;
+    this.grip.observe(frame, data.time);
     const holding = this.grip.mode === "held" && this.grip.previous !== null;
-    this.aim(input.frame, holding && !this.previous, holding);
-    if (holding && this.previous)
-      this.move(
-        1.65 * (input.frame.x - this.previous.x),
-        1.65 * (input.frame.y - this.previous.y),
-      );
-    this.previous = holding ? input.frame : null;
+    this.cursor = trackPoint(this.cursor, frame.x, frame.y, data.time);
+    this.aim(this.cursor, holding && !this.previous, holding);
+    // Fingertips operate the clutch and point at parts. Move the scene from
+    // the palm so tightening the pinch cannot tug a stationary assembly.
+    const palm = holding
+      ? trackPoint(this.previous, frame.palmX, frame.palmY, data.time)
+      : null;
+    if (palm && this.previous) {
+      const dx = palm.x - this.previous.x,
+        dy = palm.y - this.previous.y;
+      if (dx || dy) this.move(1.65 * dx, 1.65 * dy);
+    }
+    this.previous = palm;
     this.report(
       holding
         ? "Pinch engaged · move your hand"

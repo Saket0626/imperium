@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Workbench webcam drag
+
+The owner confirmed that the earlier pinch repair worked on their webcam and reported that the controls still felt poor. The screen workbench now uses fingertips for aiming and a filtered palm position for dragging. Stationary-grip, fast-sweep and fine adjustment regressions passed, alongside the photographic Chromium replay. The replay reported a median frame age of 74 ms and one late frame in 18, with a p95 of 10,364 ms. The owner's assessment of drag feel and latency on this revision is pending. [Controls and reproduction](research/engineering-simulation/README.md)
+
 ## Workbench webcam pinch repair
 
 Owner observed open-hand detection without a usable pinch. The desktop controller could lose the pinch between samples at 10 Hz. Projected fingertip distance and a separate sample-gap limit now support a grab across tested 5–30 Hz fixture cadences. Local Chromium exercised open, pinch, rendered movement, release and regrab with photographic input and the bundled hand model. The owner-camera retest remains open. [Reproduction and interaction](research/engineering-simulation/README.md)
