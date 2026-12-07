@@ -1,5 +1,18 @@
 # Pilot acceptance evidence
 
+## Experimental Nemotron handoff — audited and quarantined (2026-12-07)
+
+[Recovery evidence](nemotron-handoff-audit-20261207.md). Actual reported local model directory and
+aggregate train/val/test data absent. All three initial heads 9 versus 10
+mapped labels; reported F1s not independently reproduced. Legacy HTTP source
+24 decorated routes/4 unique/three inference routes absent, trained fusion
+not called, unreviewed plugin executor blocked before imports/startup.
+Separate local training source corrected class/target/input-mask,
+fixed-label metrics, safetensors/checkpoint config and data preflight;
+no actual retraining/export/inference. Four tracked audit fixtures and four
+local CPU contract fixtures pass, original and corrected reports retained.
+No VANCE runtime integration, paid pod, deployment or provider access. $0.
+
 ## Current product delta — natural first inbox action and incremental phone audio
 
 See [actual evidence](first-inbox-intent-phone-stream-20261204.md). Natural standalone unread-mail intent
