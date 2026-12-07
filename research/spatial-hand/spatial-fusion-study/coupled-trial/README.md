@@ -1,0 +1,30 @@
+# Pinch, turn to a setpoint, release
+
+**Compare completed placements against the same target.** With revised pad selection and rotation, 212 of 576 simulated adjustments completed within 1 mm at a 50 mm radius in direct mode. Giving the user a deliberate 4:1 fine mode raised that to **377/576**. Median endpoint error fell from **1.84° to 0.58°**, equivalent to **1.60 to 0.51 mm** at this radius. Across *all* attempts, including holds that failed to engage the control, fine-mode endpoint error at p95 was **5.95° / 5.19 mm**. The lab target of 1 mm p95 is still open.
+
+## What changed
+
+The old controller requires a deliberate 40 ms pad closure and tracks the turn with the original camera/gyro estimator. The revised path uses the [new contact selector](../pad-precision/README.md) and [two-gyro estimator](../turn-precision/README.md) together. Both see the same noisy sensor data within each gain. We also tried backdating the initial and final angle to the start of the qualified contact transition, using a causal ring buffer, and taking the orientation of a single visible finger marker as a fallback. These are experimental alternatives.
+
+| Mode | Grabs followed by an uninterrupted release / 576 | Completed within 1 mm / 576 | Median endpoint angle error | p95 endpoint angle error | p95 moving angle error |
+|---|---:|---:|---:|---:|---:|
+| Old, direct | 386 | 147 | 3.00° | 6.97° | 6.46° |
+| Old, 4:1 fine | 386 | 317 | 0.94° | 6.64° | 6.10° |
+| Revised, direct | 528 | 212 | 1.84° | 7.09° | 6.03° |
+| Revised, 4:1 fine | 528 | 377 | 0.58° | 5.95° | 5.55° |
+
+Fine mode maps four degrees of hand travel to one degree of virtual rotation. Each variant is tasked with the same 5–7° model adjustment. The generator actually moves the hand 20–28° for the fine adjustment in the same time. It therefore also asks for four times the angular speed. We have no measure of user time, effort or preference, and this preliminary test covers small adjustments only. A 90° turn would demand 360° of accumulated hand motion at this gain. Coarse and fine should be explicit choices. At 50 mm the endpoint conversion is chord error = 100 sin(|error degrees| × π / 360). Numerical error depends on part radius.
+
+## Hidden fingers and false selections
+
+- In the ordinary fine-mode case **87/96** placements met the full criterion. In the long single-thumb occlusion case **88/96** acquired and released but **0/96** placed accurately using the revised two-marker turn. Optical aiming with one digit can keep the intended selection, while its missing partner leaves the turn underconstrained. With both digits completely hidden on approach, none of the 96 trials placed successfully.
+- Using single-tag yaw while one marker is hidden recovered **39/96** long single-thumb cases in fine mode. Across the original test mix it produced **379** precise completions versus **377** with the two-marker rule, and raised median endpoint error to **0.75°**. In direct mode precise completions fell from **212 to 154**. In a separate mount-shift stress, an 18° optical offset change led to 0/96 precise placements even with fine gain. The trial recorder keeps the tag yaw for measurement; this evidence favors keeping the fallback experimental.
+- The source-edge rewind slightly improved median fine-mode endpoint error to 0.51° but reduced precise completions to 372. Its p95 endpoint error stayed at 5.95°. We did not select it as a default.
+- All policies activated on **88 of 96** sustained, incidental touches with the same sensor trace as an intended pinch. They activated on **0/480** other negative cases. The script asserts the complete input streams of the sustained accidental and intended twins match. No threshold can distinguish intent from identical evidence. Reversible preview and an explicit confirmation for consequential edits are sensible interaction choices; neither is scored here.
+- A true stationary part with both fingers rolling over it still moves the virtual part. Revised direct mode produced a p95 peak unintended turn of **15.36°**. Fine mode reduced the command to **3.84°**, which is still 3.35 mm on a 50 mm arm. In real freehand control the application must define which hand action counts as a turn. A test that feeds the virtual part’s rendered angle back as if independently measured would conceal this problem.
+
+## Evidence and reproduction
+
+Run `node coupled.mjs` and `node --test checks.test.mjs` here. The experiment covers 13 original scenario types × 48 fresh seeds × two movement-onset timings, 1,248 traces per policy. Besides 576 intended turns and 576 negative attempts, there are 96 stationary-object slip trials. Two additional stress cases per seed and onset add 192 traces per policy. The clock advances at 120 software updates/s; camera cadence is 30 Hz and thumb/index gyro cadence 52 Hz. These are sensor-input-to-command simulations, independent of the display. The base aperture/aim and projected opening signals come from the earlier [grab generator](../grab/scenarios.mjs). The turn axis is distinct from the opening axis. It has its own bias, noise, slippage and timing. An occluded thumb eliminates its camera center. Only the optional marker alternative gets per-tag heading observations. No physical object orientation is passed to any estimator.
+
+The hand starts turning 10 ms or 68 ms after true contact without access to the selector's status; the two timings are balanced. The output is held on release and after stale optical fixes. All endpoint and moving errors include missed actions. Completion within tolerance requires one commit between true contact and separation, a subsequent release at or after separation with no intervening loss, and endpoint error at most 1.146°. The active fraction was 53.2% of intended-contact time in the old path and 67.2% in the revised path. The synthetic frequencies and timing do not estimate real user failure rates. Results are conditional on the geometry and models; the combined bench was designed for this study and is separate from the individual controllers' held-out tests. [Aggregate by case](results.json) · [Every scored trial](trials.jsonl)

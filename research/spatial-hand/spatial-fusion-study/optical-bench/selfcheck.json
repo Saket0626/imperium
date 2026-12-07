@@ -1,0 +1,33 @@
+{
+  "synthetic": true,
+  "frames": 48,
+  "coverage": {
+    "thumb": [
+      48,
+      48
+    ],
+    "index": [
+      40,
+      48
+    ],
+    "reference": [
+      45,
+      48
+    ],
+    "gesture": [
+      40,
+      48
+    ],
+    "both": [
+      37,
+      48
+    ]
+  },
+  "generated_slip_deg": 12,
+  "max_reference_heading_error_deg": 0.9297,
+  "max_gesture_axis_error_deg": 0.1803,
+  "max_thumb_heading_error_deg": 1.5652,
+  "max_index_heading_error_deg": 1.2596,
+  "max_error_on_known_slip_deg": 0.9763,
+  "retained_video": false
+}

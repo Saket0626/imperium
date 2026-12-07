@@ -1,0 +1,14 @@
+{
+  "board": "arduino:avr:uno",
+  "core": "arduino:avr@1.8.6",
+  "cli": "1.6.0",
+  "cli_archive_sha256": "2769b9b282ce597db9679d8ec14d726d57004ca4205ef4d7a795bf36b6cdc9d8",
+  "sketch_sha256": "cf5667b0feced00e4be17c0e9f6b90d9684007b1e869a9ea305df36c8b0ff9c3",
+  "binary_hex_sha256": "1892b2d0acf304725a32cc55e9decbcc897e5a990383712354c5f623e5ef7e08",
+  "flash_bytes": 4032,
+  "static_ram_bytes": 226,
+  "compiled": true,
+  "uploaded": false,
+  "tests": "4 OK",
+  "physical_observations": 0
+}
