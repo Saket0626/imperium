@@ -14,6 +14,8 @@ Double-click **Open Spatial Workbench.cmd** in this folder on Windows, or run `p
 
 Run `python hand_trial.py` in this folder for live diagnostics. The dedicated loopback page opens with a **Start 40-second trial** button. Follow the five prompts and press **M** at a bad moment. **Finish early** stops the camera and saves the session. Keep the page open until it confirms the save.
 
+Use `python hand_trial.py --cycle` for the two-minute version. Once the tracker is ready, eight individual commands appear five seconds apart. The same sequence repeats three times. The page shows the round, command and time remaining, then stops the camera and saves automatically. The reviewer associates each problem mark with its round and command.
+
 Each trial writes a numeric JSONL file under the repository’s ignored `.vance/live-hand/` directory. Run `python review_hand_trial.py PATH_TO_TRACE` to review each phase and the two seconds preceding each marker. Samples include relative times, handedness confidence, normalized finger gaps and palm positions, recognized grips, and the glider pose submitted for each draw. Camera images and audio stay out of the trace. Result age ends when the browser receives the model output. Draw timing ends at application submission. A prompt identifies the instruction shown; the participant supplies the intent.
 
 During navigation, a high-confidence open-to-firm index closure can acquire on the first closed reading when successive camera frames are 50–150 ms apart. Part selection and looser pinches still need sustained evidence. One-hand orbit uses about 213 degrees per full frame-width sweep.

@@ -212,6 +212,12 @@ input[type="range"] {
 #trial { padding: 0 0 12px; }
 #trial strong { display: block; }
 #trial div { margin-top: 8px; }
+#trial.cycle #trial-prompt {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(1rem, 2vw, 1.3rem);
+}
+#trial-clock { font-variant-numeric: tabular-nums; }
 body:xr-overlay {
   background: transparent;
 }

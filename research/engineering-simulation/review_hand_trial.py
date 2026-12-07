@@ -10,6 +10,16 @@ from statistics import median
 
 
 PHASES = ["open and hold", "orbit and reverse", "two-hand zoom", "handoff and release", "free movement"]
+CYCLE = [
+    "open both hands",
+    "pinch and hold",
+    "turn left",
+    "turn right",
+    "add second pinch",
+    "spread to zoom",
+    "squeeze to shrink",
+    "release one hand",
+]
 
 
 def timings(values):
@@ -73,6 +83,14 @@ def review(path):
     draws = [r for r in rows if r[0] == 2]
     phases = [r for r in rows if r[0] == 0 and r[2] >= 0]
     end = next((r for r in rows if r[0] == 4), None)
+    cyclic = bool(rows and rows[0] == [0, 0, -4])
+
+    def phase_name(index):
+        if cyclic:
+            group, step = divmod(index, len(CYCLE))
+            return f"Round {group + 1}, {CYCLE[step]}"
+        return PHASES[index]
+
     print(
         "End reason:",
         ["timer", "finish button", "tab hidden", "camera stopped", "save backlog"][end[2]]
@@ -81,9 +99,20 @@ def review(path):
     )
     print("Overall:", describe(frames, draws))
     for i, phase in enumerate(phases):
+        if cyclic and phase[2] % len(CYCLE) == 0:
+            following = next(
+                (p[1] for p in phases[i + 1 :] if p[2] // len(CYCLE) > phase[2] // len(CYCLE)), float("inf")
+            )
+            print(
+                f"Round {phase[2] // len(CYCLE) + 1} overall:",
+                describe(
+                    [r for r in frames if phase[1] <= r[1] < following],
+                    [r for r in draws if phase[1] <= r[1] < following],
+                ),
+            )
         limit = phases[i + 1][1] if i + 1 < len(phases) else float("inf")
         print(
-            PHASES[phase[2]],
+            phase_name(phase[2]),
             describe(
                 [r for r in frames if phase[1] <= r[1] < limit],
                 [r for r in draws if phase[1] <= r[1] < limit],
@@ -93,7 +122,7 @@ def review(path):
         at = marker[1]
         idx = bisect_right([p[1] for p in phases], at) - 1
         print(
-            f"Marked {at / 1000:.2f}s ({PHASES[phases[idx][2]] if idx >= 0 else 'startup'}), preceding two seconds:",
+            f"Marked {at / 1000:.2f}s ({phase_name(phases[idx][2]) if idx >= 0 else 'startup'}), preceding two seconds:",
             describe(
                 [r for r in frames if at - 2000 <= r[1] <= at], [r for r in draws if at - 2000 <= r[1] <= at]
             ),

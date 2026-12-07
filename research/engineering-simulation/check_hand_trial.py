@@ -12,14 +12,18 @@ from review_hand_trial import review
 from test_voice_studio_workflow import browser, until
 
 
-def check(chrome, output):
+def check(chrome, output, cycle=False):
     with TemporaryDirectory() as temp, trial_server(Path(temp)) as http:
         thread = Thread(target=http.serve_forever, daemon=True)
         thread.start()
         try:
             with browser(chrome, output, profile_prefix="vance-hand-trial-check-") as (rpc, js, click, _):
                 rpc("Page.addScriptToEvaluateOnNewDocument", source=SETUP)
-                rpc("Page.navigate", url=f"http://127.0.0.1:{http.server_port}/?trial={http.token}#glider")
+                protocol = "&cycle=1" if cycle else ""
+                rpc(
+                    "Page.navigate",
+                    url=f"http://127.0.0.1:{http.server_port}/?trial={http.token}{protocol}#glider",
+                )
                 until(lambda: js("document.querySelector('#trial')?.hidden===false"), seconds=20)
                 assert not list(Path(temp).iterdir())
                 click("#trial-start")
@@ -27,18 +31,24 @@ def check(chrome, output):
                 click("#trial-mark")
                 click("#fit")
                 until(lambda: js("new Promise(r=>requestAnimationFrame(()=>r(true)))"))
-                click("#trial-finish")
+                if not cycle:
+                    click("#trial-finish")
                 until(
                     lambda: js(
                         "document.querySelector('#trial-prompt').textContent.startsWith('Saved locally')"
-                    )
+                    ),
+                    seconds=135 if cycle else 15,
                 )
                 assert js("testStream.getTracks().every(t=>t.readyState==='ended')")
                 js("clearInterval(testTimer)")
                 (path,) = Path(temp).glob("*.jsonl")
                 rows = [json.loads(line) for line in path.read_text().splitlines()]
                 assert {r[0] for r in rows} == set(range(5))
-                assert rows[-1][0] == 4 and rows[-1][2] == 1
+                assert rows[-1][0] == 4 and rows[-1][2] == (0 if cycle else 1)
+                if cycle:
+                    phases = [r for r in rows if r[0] == 0 and r[2] >= 0]
+                    assert [r[2] for r in phases] == list(range(24))
+                    assert 119900 <= rows[-1][1] - phases[0][1] <= 121000
                 assert sum(r[0] == 3 for r in rows) == 1
                 review(path)
         finally:
@@ -52,5 +62,6 @@ if __name__ == "__main__":
         "--chrome", type=Path, default=Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
     )
     cli.add_argument("--output", type=Path, required=True)
+    cli.add_argument("--cycle", action="store_true", help="Exercise all 24 prompts and automatic stop")
     args = cli.parse_args()
-    check(args.chrome, args.output)
+    check(args.chrome, args.output, args.cycle)

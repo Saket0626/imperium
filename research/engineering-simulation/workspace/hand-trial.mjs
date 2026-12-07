@@ -7,6 +7,16 @@ const steps = [
   "Release one hand. Move the other, then release it.",
   "Try the gesture that bothers you most. Press M when it feels wrong.",
 ];
+const cycleSteps = [
+  "Show both open hands to the camera.",
+  "Pinch and hold with one hand.",
+  "Keep pinching and turn the glider left.",
+  "Reverse direction and turn the glider right.",
+  "Keep your first grip and pinch with your other hand too.",
+  "Spread your hands to enlarge the glider.",
+  "Bring your hands closer to shrink the glider.",
+  "Open just one hand while the other stays pinched.",
+];
 const round = (n) => (Number.isFinite(n) ? Math.round(n * 10000) / 10000 : -1);
 const grip = (value) => (value === "middle" ? 2 : Number(value === "index"));
 const $ = (id) => document.getElementById(id);
@@ -18,6 +28,18 @@ export function mountTrial(token, hand, stopCamera) {
     mark = $("trial-mark"),
     label = $("trial-prompt");
   panel.hidden = false;
+  const cyclic = new URLSearchParams(location.search).get("cycle") === "1";
+  const prompts = cyclic ? cycleSteps : steps;
+  const stepMs = cyclic ? 5000 : 8000;
+  const totalSteps = prompts.length * (cyclic ? 3 : 1);
+  const duration = stepMs * totalSteps;
+  const progress = $("trial-clock");
+  if (cyclic) {
+    panel.classList.add("cycle");
+    start.textContent = "Start 2-minute trial";
+    label.textContent =
+      "Eight commands, three rounds. Press M if something feels wrong. Only numeric readings and glider movements are saved locally.";
+  }
   let running = false,
     sending = false,
     origin = 0,
@@ -28,7 +50,8 @@ export function mountTrial(token, hand, stopCamera) {
     rows = [],
     timer,
     marks,
-    frameCount;
+    frameCount,
+    deadlineTimer;
   const elapsed = () => round(performance.now() - origin);
   async function flush() {
     if (sending || !rows.length) return;
@@ -61,6 +84,8 @@ export function mountTrial(token, hand, stopCamera) {
   function stop(reason = 0) {
     if (!running) return;
     rows.push([4, elapsed(), reason]);
+    clearTimeout(deadlineTimer);
+    progress.textContent = "";
     running = false;
     mark.disabled = finish.disabled = true;
     label.textContent = "Saving your trial…";
@@ -99,7 +124,7 @@ export function mountTrial(token, hand, stopCamera) {
     marks = 0;
     frameCount = 0;
     running = true;
-    rows = [[0, 0, -3]];
+    rows = [[0, 0, cyclic ? -4 : -3]];
     start.disabled = true;
     finish.disabled = mark.disabled = false;
     mark.textContent = "Mark problem (M)";
@@ -108,7 +133,11 @@ export function mountTrial(token, hand, stopCamera) {
       if (!running) return;
       frameCount++;
       const age = now - data.time;
-      if (first === null && age >= 0 && age <= 320) first = now;
+      if (first === null && age >= 0 && age <= 320) {
+        first = now;
+        advance(now);
+        deadlineTimer = setTimeout(() => stop(), duration);
+      }
       let mask = 0;
       const values = [];
       for (const [i, side] of ["Left", "Right"].entries()) {
@@ -151,20 +180,28 @@ export function mountTrial(token, hand, stopCamera) {
     timer = setInterval(() => {
       if (running && !hand.active) stop(3);
       if (running && rows.length > 1200) stop(4);
-      if (running && first !== null) {
-        const seconds = (performance.now() - first) / 1000;
-        const next = Math.floor(seconds / 8);
-        if (next >= steps.length) stop();
-        else if (next !== phase) {
-          phase = next;
-          rows.push([0, elapsed(), phase]);
-          label.textContent = steps[phase];
-        }
-      }
+      if (running && first !== null) advance(performance.now());
       flush();
     }, 250);
     flush();
   };
+  function advance(now) {
+    const activeMs = now - first,
+      next = Math.floor(activeMs / stepMs);
+    if (next >= totalSteps) {
+      stop();
+      return;
+    }
+    if (next !== phase) {
+      phase = next;
+      rows.push([0, elapsed(), phase]);
+      label.textContent = prompts[phase % prompts.length];
+    }
+    if (cyclic) {
+      const left = Math.ceil((duration - activeMs) / 1000);
+      progress.textContent = `Round ${1 + Math.floor(next / prompts.length)}/3 · Command ${1 + (next % prompts.length)}/8 · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
+    }
+  }
   return (zoom, root, preview, selected) => {
     if (!running) return;
     rows.push([

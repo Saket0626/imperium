@@ -74,9 +74,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=ROOT.parents[1] / ".vance" / "live-hand")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--cycle", action="store_true", help="Guide three rounds over two minutes")
     options = parser.parse_args()
     with trial_server(options.directory) as http:
-        address = f"http://127.0.0.1:{http.server_port}/?trial={http.token}#glider"
+        protocol = "&cycle=1" if options.cycle else ""
+        address = f"http://127.0.0.1:{http.server_port}/?trial={http.token}{protocol}#glider"
         print(address, flush=True)
         if not options.no_browser:
             webbrowser.open(address)

@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Two-minute repeated gesture trial
+
+The owner completed all 24 on-screen commands in three identical rounds, with five seconds per command. The timer stopped the session 120.007 seconds after the first prompt. The completed trace contains 1,919 tracker readings, 890 glider draws and 12 user marks. Both turn directions and the outward spread were marked in every round. Median frame ages by round were 72, 71 and 76 ms. Magnification increased on all three spread commands. The first squeeze finished near its starting scale while the other two ended at smaller scales. Two earlier runs were ended with the finish button and are excluded from these results. Exact marker intent and physical motion-to-photon latency cannot be recovered from numeric telemetry alone. [Run and review a trial](research/engineering-simulation/README.md)
+
 ## Second live webcam gesture trial
 
 The revised navigation trial completed all five phases with 467 readings, 293 draws and five user markers. Four qualifying firm navigation closures engaged on the first closed reading. The largest adjacent rotation was 14.8° (39.2° in the earlier trial, with different hand motion). Median frame age was 103 ms versus 107 ms previously. At the orbit mark a grip stayed active for all 23 preceding readings and their median frame age was 116 ms. The final marker followed ten readings out of twenty with at least one hand rejected.
