@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Click from the aircraft into either engine
+
+The viewer places a separate illustrative electric fan assembly inside each engine exterior. Clicking the rendered engine frames its fan in place. Clicking a blade frames that blade. Clicking the hub exposes its rotor, bearing and six windings. The surrounding aircraft remains visible through the transitions. Each side owns its wires and removable display screws. These are original visualization components with arbitrary dimensions.
+
+The on-device Chromium check clicks triangles on both engine surfaces, opens a blade, and goes through the hub to a winding. The same browser session runs a synthetic one-hand orbit, middle-finger pan, reversible five-finger zoom, short pinch to open an engine, two-finger focus, and screw removal and restoration. A separate two-hand photo replay showed zero backward draws above 0.2% across four continuous zoom sweeps after filtering small span reversals. Median time from a change in the replay images to a visible orbit reversal was 83 ms (p95 130 ms, 16 samples). Median time to a 4% two-hand scale change was 133 ms (p95 158 ms, 16 samples). These measurements cover replay. Comfort and precision with the owner’s live hands remain unverified. [Controls and reproducible checks](research/engineering-simulation/README.md)
+
 ## Smooth aircraft motion during fingertip zoom and dragging
 
 The five-finger gesture previously wrote the camera-derived scale directly to the aircraft. In the browser's one-second, 10 Hz landmark ramps, opening produced four visible scale changes with a largest jump of 34.8%. Closing produced five with a largest jump of 22.6%. With interpolation on the display clock the same inputs produced 35 and 36 changes respectively. The largest change in either direction was 8.1%, and the scale returned to its starting value. Zoom stops at the displayed scale when another input takes control. A recognized index drag keeps its grip if the other fingers curl. Starting or reversing fingertip zoom also requires evidence of movement from the fingers independently of the thumb.

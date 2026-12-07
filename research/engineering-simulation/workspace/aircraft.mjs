@@ -56,6 +56,38 @@ export function displayInsert() {
   }
   const hub = add("Fan hub", new T.SphereGeometry(1.25, 48, 32), 0x97afba);
   hub.scale.z = 0.68;
+  // Nested illustration of a small electric display fan, in local art units.
+  const core = (name, geo, color) => {
+    const p = add(name, geo, color);
+    p.userData.inHub = true;
+    return p;
+  };
+  const rotor = new T.CylinderGeometry(0.46, 0.46, 0.52, 64);
+  rotor.rotateX(Math.PI / 2);
+  core("Display motor rotor", rotor, 0x768b90);
+  const race = new T.TorusGeometry(0.37, 0.1, 16, 64);
+  race.translate(0, 0, 0.38);
+  core("Bearing ring", race, 0xc1c5bd);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3,
+      wire = [];
+    for (let j = 0; j <= 192; j++) {
+      const phase = (j * Math.PI) / 16,
+        r = 0.68 + 0.1 * Math.cos(phase);
+      wire.push(
+        new T.Vector3(
+          r * Math.cos(a) - 0.15 * Math.sin(phase) * Math.sin(a),
+          r * Math.sin(a) + 0.15 * Math.sin(phase) * Math.cos(a),
+          -0.25 + (0.5 * j) / 192,
+        ),
+      );
+    }
+    core(
+      "Display winding " + (i + 1),
+      new T.TubeGeometry(new T.CatmullRomCurve3(wire), 288, 0.029, 16, false),
+      0xc47b49,
+    );
+  }
   const blade = new T.Shape();
   blade.moveTo(0.8, -0.14);
   blade.bezierCurveTo(2, -0.12, 3.8, 0.2, 4.8, 1.05);
@@ -223,5 +255,19 @@ export async function aircraftParts() {
     p.userData.opacity = p.material.opacity;
     return p;
   });
-  return [...exterior, ...displayInsert()];
+  const parts = [...exterior];
+  for (const shell of exterior.filter((p) =>
+    p.name.endsWith("engine exterior"),
+  )) {
+    shell.geometry.computeBoundingBox();
+    const anchor = shell.geometry.boundingBox.getCenter(new T.Vector3());
+    shell.userData.engineShell = true;
+    for (const component of displayInsert()) {
+      component.userData.engineName = shell.name;
+      component.position.copy(anchor);
+      component.rotation.y = -Math.PI / 2;
+      parts.push(component);
+    }
+  }
+  return parts;
 }

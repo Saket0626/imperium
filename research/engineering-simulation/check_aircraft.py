@@ -37,6 +37,7 @@ def check(chrome, output):
                       const scale=Math.hypot(data[0],data[1],data[2]);
                       if(window.recordScale && Math.abs(scale/window.lastScale-1)>.00001) window.recordScale.push(scale);
                       window.lastScale=scale;
+                      window.drawPose=[data[0]/scale,data[1]/scale,data[2]/scale,data[12],data[13]];
                     }
                     return matrix.call(this,loc,transpose,data,...args);
                   };
@@ -59,10 +60,13 @@ def check(chrome, output):
                       }else if(pose==='pinch'){
                         tip(4,window.touchX-.01,.50);tip(8,window.touchX+.01,.50);
                         tip(12,.69,.37);tip(16,.75,.39);tip(20,.77,.46);
+                      }else if(pose==='pan'){
+                        tip(4,.5,.54);tip(12,.51,.54);tip(8,.31,.35);tip(16,.72,.43);tip(20,.76,.45);
                       }else if(pose==='point'){
                         tip(4,.36,.65);tip(8,.48,.50);tip(12,.52,.50);
                         tip(6,.49,.65);tip(10,.52,.65);tip(16,.53,.65);tip(20,.54,.65);
                       }
+                      for(const p of h){p.x+=window.shiftX||0;p.y+=window.shiftY||0;}
                       const result=pose==='rest'?{landmarks:[],handedness:[]}:{landmarks:[h],handedness:[[{categoryName:'Right',score:.99}]]};
                       setTimeout(()=>this.onmessage?.({data:{kind:'result',time:m.time,width,height,result,elapsed:1}}),0);
                     }
@@ -71,7 +75,9 @@ def check(chrome, output):
                 """,
                 )
                 rpc("Page.navigate", url=f"http://127.0.0.1:{http.server_port}/")
-                until(lambda: js("document.querySelector('#part')?.options.length > 40"), seconds=45)
+                until(
+                    lambda: js("document.querySelectorAll('#engine-targets button').length===2"), seconds=45
+                )
 
                 def choose(name):
                     js(
@@ -79,9 +85,69 @@ def check(chrome, output):
                         + json.dumps(name)
                         + ").value;s.dispatchEvent(new Event('change'))})()"
                     )
+                    js("new Promise(r=>setTimeout(r,500))")
+
+                def locate(prefix, engine_button=None):
+                    # Locate a visible triangle through the user-facing hover
+                    # name, then click the canvas using real pointer events.
+                    # Controls over the canvas are explicitly excluded.
                     js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                    point = js(
+                        """(([prefix,button])=>{
+                      const c=document.querySelector('canvas'),b=c.getBoundingClientRect();
+                      let x=b.x+b.width/2,y=b.y+b.height/2;
+                      if(button){
+                        const buttons=[...document.querySelectorAll('#engine-targets button')];
+                        const r=buttons.find(n=>n.textContent===button).getBoundingClientRect();
+                        const other=buttons.find(n=>n.textContent!==button).getBoundingClientRect();
+                        x=r.left<other.left?r.right+5:r.left-5;y=r.top+r.height/2;
+                      }
+                      for(let radius=0;radius<b.width*.35;radius+=7){
+                        for(let a=0;a<2*Math.PI;a+=.28){
+                          const clientX=x+radius*Math.cos(a),clientY=y+radius*Math.sin(a);
+                          if(document.elementFromPoint(clientX,clientY)!==c)continue;
+                          c.dispatchEvent(new PointerEvent('pointermove',{clientX,clientY}));
+                          const label=document.querySelector('#under-pointer');
+                          if(!label.hidden && label.textContent.startsWith(prefix))return [clientX,clientY,label.textContent];
+                        }
+                      }
+                    })(ARGS)""".replace("ARGS", json.dumps([prefix, engine_button]))
+                    )
+                    assert point, f"No clickable {prefix} triangle"
+                    return point
+
+                def mesh_click(prefix, engine_button=None):
+                    point = locate(prefix, engine_button)
+                    x, y, label = point
+                    for kind, buttons in (("mousePressed", 1), ("mouseReleased", 0)):
+                        rpc(
+                            "Input.dispatchMouseEvent",
+                            type=kind,
+                            x=x,
+                            y=y,
+                            button="left",
+                            buttons=buttons,
+                            clickCount=1,
+                        )
+                    assert js("document.querySelector('#name').textContent") == label
+                    js("new Promise(r=>setTimeout(r,500))")
+                    return label
 
                 screenshot("exterior")
+                mesh_click("Starboard engine exterior", "Starboard engine")
+                click("#isolate")
+                mesh_click("Fan blade ")
+                screenshot("blade-from-canvas")
+                click("#fit")
+                mesh_click("Port engine exterior", "Port engine")
+                screenshot("engine-from-canvas")
+                mesh_click("Fan hub")
+                click("#isolate")
+                mesh_click("Display winding ")
+                screenshot("winding-from-canvas")
+                click("#back")
+                assert js("document.querySelector('#name').textContent==='Fan hub'")
+                click("#fit")
                 choose("Port wing")
                 assert "Port wing" in js("document.querySelector('#status').textContent")
                 choose("Cockpit")
@@ -131,14 +197,46 @@ def check(chrome, output):
                     lambda: js("document.querySelector('#tracking').textContent.includes('open hand')"),
                     seconds=12,
                 )
-                js("window.pose='compact';new Promise(r=>setTimeout(r,450))")
-                js("window.pose='open'")
-                until(lambda: js("document.querySelector('#zoom').textContent==='240%'"))
-                js("window.pose='compact'")
-                until(lambda: js("parseInt(document.querySelector('#zoom').textContent)===100"))
-                js("new Promise(r=>setTimeout(r,300))")
+
+                def pose(name, delay=230, **shift):
+                    js(
+                        "Object.assign(window,"
+                        + json.dumps({"pose": name, **shift})
+                        + ");new Promise(r=>setTimeout(r,"
+                        + str(delay)
+                        + "))"
+                    )
+
+                # All interaction below uses the default Orbit mode. Read the
+                # submitted mesh transform to distinguish pan, orbit and zoom.
+                pose("open")
+                pose("pinch", touchX=0.5)
+                start = js("drawPose")
+                pose("pinch", shiftX=0.075)
+                turned = js("drawPose")
+                assert max(abs(a - b) for a, b in zip(start[:3], turned[:3])) > 0.08, (
+                    "pinch drag failed to orbit"
+                )
+                pose("open")
+                assert js("document.querySelector('#name').textContent==='F-22 Raptor'"), (
+                    "drag release picked a part"
+                )
+                pose("pan")
+                start = js("drawPose")
+                pose("pan", shiftX=0)
+                panned = js("drawPose")
+                assert max(abs(a - b) for a, b in zip(start[:3], panned[:3])) < 0.004, (
+                    "pan unexpectedly turned the jet"
+                )
+                assert abs(start[3] - panned[3]) > 0.04, "middle pinch did not pan"
+                pose("open")
                 assert js("document.querySelector('#zoom').textContent==='100%'")
-                for inward in (False, True):
+                js("window.pose='compact'")
+                until(lambda: js("document.querySelector('#zoom').textContent==='42%'"))
+                js("window.pose='open'")
+                until(lambda: js("document.querySelector('#zoom').textContent==='100%'"))
+                js("new Promise(r=>setTimeout(r,300))")
+                for inward in (True, False):
                     js(
                         "window.recordScale=[lastScale];window.rampStart=performance.now();"
                         f"window.inward={json.dumps(inward)};window.pose='ramp'"
@@ -158,7 +256,18 @@ def check(chrome, output):
                     assert all((step <= 1.0001 if inward else step >= 0.9999) for step in steps), (
                         "Monotone zoom moved backward"
                     )
-                choose("Port engine exterior")
+                pose("open")
+                ex, ey, _ = locate("Port engine exterior", "Port engine")
+                # Shift the whole synthetic hand to the target before closing.
+                shift_x = 0.5 - (ex - bounds["x"]) / bounds["width"]
+                shift_y = (ey - bounds["y"]) / bounds["height"] - 0.5
+                pose("open", shiftX=shift_x, shiftY=shift_y)
+                pose("pinch", delay=260, touchX=0.5)
+                pose("open")
+                assert js("document.querySelector('#name').textContent==='Port engine exterior'"), (
+                    "stationary pinch did not open the engine"
+                )
+                pose("open", delay=550, shiftX=0, shiftY=0)
                 js("window.pose='point'")
                 until(lambda: js("document.querySelector('#part').selectedOptions[0].text==='Fan hub'"))
                 choose("Display screw 2")
@@ -173,7 +282,9 @@ def check(chrome, output):
                 assert js("testStream.getTracks().every(t=>t.readyState==='ended')")
                 js("clearInterval(testTimer)")
                 print(
-                    "Exterior, wing, cockpit, blade, lead, held screw removal, restore, 100%-240%-100% fingertip zoom and two-finger focus passed."
+                    "Canvas picks on both engines, isolated fan and hub drilldown, blade, winding, lead, "
+                    "held screw removal and restore passed. Continuous orbit, pan, two-way 2.4x zoom, "
+                    "pinch-release selection and two-finger focus passed."
                 )
         finally:
             http.shutdown()

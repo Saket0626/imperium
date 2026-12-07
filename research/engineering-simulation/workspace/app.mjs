@@ -48,6 +48,12 @@ let renderingPreview = false,
 let dirty = true,
   placeInXR = false;
 let trialDraw;
+let focusFlight = null;
+let handTap = null;
+const hubOpen = () =>
+  !!engine &&
+  (content.children[selected]?.name === "Fan hub" ||
+    content.children[selected]?.userData.inHub);
 let inspecting = false,
   engine = null,
   dwell = null,
@@ -56,6 +62,48 @@ let inspecting = false,
 const removed = new Set();
 const v = new T.Vector3(),
   ray = new T.Raycaster();
+const markers = [];
+const drawn = {
+  position: new T.Vector3(),
+  rotation: new T.Quaternion(),
+  scale: new T.Vector3(),
+};
+let drawnAssembly = null;
+function buildMarkers() {
+  markers.length = 0;
+  el("engine-targets").replaceChildren();
+  for (const shell of content.children.filter((p) => p.userData.engineShell)) {
+    const button = document.createElement("button");
+    button.textContent = shell.name.replace(" exterior", "");
+    button.title = "Inspect " + shell.name;
+    button.onclick = () => choosePart(shell);
+    el("engine-targets").append(button);
+    const anchor = shell.geometry.boundingBox.getCenter(new T.Vector3());
+    markers.push({ shell, button, anchor, screen: new T.Vector3() });
+  }
+}
+function renderView() {
+  renderer.render(scene, camera);
+  drawnAssembly = content.children[0];
+  drawn.position.copy(root.position);
+  drawn.rotation.copy(root.quaternion);
+  drawn.scale.copy(root.scale);
+  const overlay = el("engine-targets");
+  overlay.hidden = inspecting || !!xrSession || !markers.length;
+  if (overlay.hidden) return;
+  const width = stage.clientWidth,
+    height = stage.clientHeight;
+  for (const m of markers)
+    m.screen.copy(m.anchor).applyMatrix4(m.shell.matrixWorld).project(camera);
+  for (const [i, m] of markers.entries()) {
+    const p = m.screen;
+    const other = markers[1 - i]?.screen;
+    const left = other && (p.x < other.x || (p.x === other.x && i === 0));
+    m.button.hidden =
+      Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || Math.abs(p.z) > 1;
+    m.button.style.transform = `translate(${(0.5 + p.x / 2) * width}px,${(0.5 - p.y / 2) * height}px) translate(${left ? "calc(-100% - 5px)" : "5px"},-50%)`;
+  }
+}
 function reportHand(text) {
   const status = el("tracking");
   const button = el("camera");
@@ -64,13 +112,49 @@ function reportHand(text) {
   if (button.textContent !== label) button.textContent = label;
 }
 function hitPart(raycaster) {
-  const hit = raycaster.intersectObjects(
-    content.children.filter((p) => p.visible && (!engine || p.userData.insert)),
-    true,
-  )[0];
-  let part = hit?.object;
-  while (part && part.parent !== content) part = part.parent;
-  return part ?? null;
+  // The hand renderer can be between two confirmed poses when the user
+  // points or clicks. Intersect the transform actually drawn in the canvas.
+  const between =
+    !xrSession &&
+    drawnAssembly === content.children[0] &&
+    (!drawn.position.equals(root.position) ||
+      !drawn.rotation.equals(root.quaternion) ||
+      !drawn.scale.equals(root.scale));
+  const saved = between && [
+    root.position.clone(),
+    root.quaternion.clone(),
+    root.scale.clone(),
+  ];
+  if (between) {
+    root.position.copy(drawn.position);
+    root.quaternion.copy(drawn.rotation);
+    root.scale.copy(drawn.scale);
+  }
+  root.updateMatrixWorld(true);
+  try {
+    const hits = raycaster.intersectObjects(
+      content.children.filter(
+        (p) =>
+          p.visible &&
+          (!engine || p.userData.insert) &&
+          (!hubOpen() || p.userData.inHub),
+      ),
+      true,
+    );
+    const focused = content.children[selected];
+    const leaf = focused?.userData.insert && focused.name !== "Fan hub";
+    const hit = (leaf && hits.find((h) => h.object === focused)) || hits[0];
+    let part = hit?.object;
+    while (part && part.parent !== content) part = part.parent;
+    return part ?? null;
+  } finally {
+    if (saved) {
+      root.position.copy(saved[0]);
+      root.quaternion.copy(saved[1]);
+      root.scale.copy(saved[2]);
+      root.updateMatrixWorld(true);
+    }
+  }
 }
 function pick(raycaster) {
   const part = hitPart(raycaster);
@@ -81,11 +165,13 @@ function screenHit(x, y) {
   ray.setFromCamera(new T.Vector2(x * 2 - 1, 1 - y * 2), camera);
   return hitPart(ray);
 }
-function aim(frame, grab, holding, slot, soleGrip) {
+function aim(frame, grab, holding, slot, soleGrip, releasedIndex, oneVisible) {
   const cursor = el(slot ? "aim-other" : "aim");
   cursor.hidden = !frame;
+  delete cursor.dataset.part;
   cursor.classList.toggle("holding", Boolean(holding));
   if (cursor.hidden) {
+    if (handTap?.slot === slot) handTap = null;
     if (pinchHold?.slot === slot) pinchHold = null;
     return;
   }
@@ -95,21 +181,69 @@ function aim(frame, grab, holding, slot, soleGrip) {
   cursor.style.width = cursor.style.height = diameter + "px";
   cursor.style.left = 100 * frame.x + "%";
   cursor.style.top = 100 * frame.y + "%";
+  if (handTap?.slot === slot) {
+    const moved = Math.hypot(frame.x - handTap.x, frame.y - handTap.y);
+    if (!holding) {
+      const tap = handTap;
+      handTap = null;
+      // Fingertips separate on release, moving their midpoint. Use the
+      // confirmed target while held. Missing/ambiguous readings cancel.
+      if (
+        releasedIndex &&
+        performance.now() - tap.start <= 520 &&
+        tap.part.visible &&
+        tap.part.parent === content
+      ) {
+        choosePart(tap.part);
+      }
+    } else if (
+      !soleGrip ||
+      !oneVisible ||
+      moved > 0.025 ||
+      performance.now() - handTap.start > 520
+    ) {
+      const tap = handTap;
+      handTap = null;
+      if (soleGrip && oneVisible && (tap.dx || tap.dy))
+        handMotion(tap.dx, tap.dy, "index");
+    }
+  }
   if (
     grab &&
     !pointer &&
     !xrSession &&
-    (el("mode").value === "Pick part" || engine)
+    (el("mode").value === "Pick part" || lastMode === "aircraft")
   ) {
     ray.setFromCamera(new T.Vector2(2 * frame.x - 1, 1 - 2 * frame.y), camera);
     const part = hitPart(ray);
-    if (part?.userData.fastener)
+    if (part?.userData.fastener && oneVisible)
       pinchHold = { part, slot, start: performance.now() };
     else if (part && el("mode").value === "Pick part") choosePart(part);
+    else if (part && oneVisible && lastMode === "aircraft")
+      handTap = {
+        part,
+        slot,
+        x: frame.x,
+        y: frame.y,
+        start: performance.now(),
+        dx: 0,
+        dy: 0,
+      };
   }
   if (pinchHold?.slot === slot) {
     if (
+      !holding &&
+      releasedIndex &&
+      !pinchHold.done &&
+      performance.now() - pinchHold.start <= 520 &&
+      pinchHold.part.visible &&
+      pinchHold.part.parent === content
+    ) {
+      choosePart(pinchHold.part);
+    }
+    if (
       !holding ||
+      !oneVisible ||
       !soleGrip ||
       (!pinchHold.done && screenHit(frame.x, frame.y) !== pinchHold.part)
     )
@@ -119,6 +253,13 @@ function aim(frame, grab, holding, slot, soleGrip) {
       pinchHold.done = true;
     }
   }
+  const candidate =
+    handTap?.slot === slot
+      ? handTap
+      : pinchHold?.slot === slot
+        ? pinchHold
+        : null;
+  if (candidate) cursor.dataset.part = candidate.part.name;
 }
 const hand = new HandInput(
   el("feed"),
@@ -142,12 +283,14 @@ function inspectHand(gesture, time, side) {
   if (pointer || xrSession || !gesture?.point) {
     dwell = null;
     pointed = false;
+    if (gesture?.scale && gesture.scale !== 1) focusFlight = null;
     if (!pointer && !xrSession && gesture?.scale)
       fingertipZoom.add(zoom, gesture.scale, performance.now());
     else fingertipZoom.cancel();
     return;
   }
   fingertipZoom.cancel();
+  if (focusFlight) return;
   if (
     pointed &&
     Math.hypot(gesture.point.x - pointed.x, gesture.point.y - pointed.y) < 0.08
@@ -163,6 +306,7 @@ function inspectHand(gesture, time, side) {
     return;
   }
   cursor.classList.add("pointing");
+  cursor.dataset.part = part.name;
   if (part !== dwell?.part || side !== dwell.side) dwell = { part, side, time };
   else if (time - dwell.time >= 380) {
     choosePart(part);
@@ -173,17 +317,30 @@ hand.confirmedView = () => {
   if (!hand.control || pointer || xrSession) return "";
   if (hand.control.includes("+")) return hand.control;
   const mode = hand.control.endsWith("middle") ? "Move" : el("mode").value;
-  return mode === "Orbit" || mode === "Move" ? hand.control + mode : "";
+  return mode === "Orbit" ||
+    mode === "Move" ||
+    (lastMode === "aircraft" && mode === "Scale")
+    ? hand.control + mode
+    : "";
 };
 function handMotion(dx, dy, finger) {
   if (pinchHold) return;
+  if (handTap) {
+    handTap.dx += dx;
+    handTap.dy += dy;
+    return;
+  }
   const mode = finger === "middle" ? "Move" : el("mode").value;
   // About 213 degrees across the full camera width for a one-hand orbit.
-  const gain = mode === "Orbit" ? 0.5625 : 1;
+  // The controller reports 1.65 times normalized palm travel. For pan,
+  // restore viewport fractions so a horizontal and vertical drag both
+  // keep pace with the hand on this particular screen.
+  const gain = mode === "Orbit" ? 0.5625 : mode === "Move" ? 1 / 1.65 : 1;
   motion(dx * gain, dy * gain, mode);
 }
 function transformPair(before, after) {
   if (pointer || xrSession) return;
+  focusFlight = null;
   const height =
     2 *
     (camera.position.z - root.position.z) *
@@ -204,11 +361,20 @@ function transformPair(before, after) {
 }
 function motion(dx, dy, mode = el("mode").value) {
   if (mode === "Pick part") return;
+  focusFlight = null;
   dirty = true;
   if (mode === "Scale") setZoom(zoom * Math.exp(-dy * 3));
   else if (mode === "Move") {
-    root.position.x = T.MathUtils.clamp(root.position.x + dx * 2, -2, 2);
-    root.position.y = T.MathUtils.clamp(root.position.y - dy * 2, -2, 2);
+    const height =
+      2 *
+      (camera.position.z - root.position.z) *
+      Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+    root.position.x = T.MathUtils.clamp(
+      root.position.x + dx * height * camera.aspect,
+      -2,
+      2,
+    );
+    root.position.y = T.MathUtils.clamp(root.position.y - dy * height, -2, 2);
   } else {
     root.rotateOnWorldAxis(new T.Vector3(0, 1, 0), dx * 4);
     root.rotateOnWorldAxis(new T.Vector3(1, 0, 0), dy * 4);
@@ -228,7 +394,17 @@ function applyZoom(value) {
     baseScale * zoom * (renderer?.xr.isPresenting ? 0.32 : 1),
   );
 }
-function fit(part) {
+function fit(part, animate = false) {
+  focusFlight = null;
+  const from = animate &&
+    !xrSession &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches && {
+      start: performance.now(),
+      pivot: content.position.clone(),
+      rotation: root.quaternion.clone(),
+      scale: root.scale.x,
+      position: root.position.clone(),
+    };
   grasp?.clear();
   // Measure in assembly coordinates so edits to view scale never change the geometry or solver.
   content.position.set(0, 0, 0);
@@ -236,7 +412,7 @@ function fit(part) {
   for (const obj of part
     ? [part]
     : content.children.filter((p) => !p.userData.insert)) {
-    obj.geometry.computeBoundingBox();
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
     obj.updateMatrix();
     box.union(obj.geometry.boundingBox.clone().applyMatrix4(obj.matrix));
   }
@@ -249,41 +425,55 @@ function fit(part) {
   root.position.set(0, 0, 0);
   if (renderer?.xr.isPresenting) placeInXR = true;
   if (lastMode === "aircraft") {
-    if (engine) root.rotation.set(0.18, -0.12, -0.1);
+    if (engine) {
+      const winding = part?.name.startsWith("Display winding ");
+      root.rotation.set(0.18, winding ? 0.85 : Math.PI / 2 - 0.12, -0.1);
+    }
     else if (!part) root.rotation.set(-0.66, 0.32, -0.33);
   } else if (lastMode === "file" || lastMode === "glider")
     root.rotation.set(0.82, -0.57, -0.12);
   else root.rotation.set(-0.35, 0.25, 0.05);
   setZoom(1);
+  if (from) {
+    focusFlight = {
+      ...from,
+      endPivot: content.position.clone(),
+      endRotation: root.quaternion.clone(),
+      endScale: baseScale,
+    };
+    flyToPart(from.start);
+  }
   if (!part || lastMode !== "aircraft") hand.release();
+}
+function flyToPart(time) {
+  const f = focusFlight;
+  if (!f) return;
+  const t = T.MathUtils.smootherstep((time - f.start) / 420, 0, 1);
+  baseScale = f.scale * Math.pow(f.endScale / f.scale, t);
+  const ratio = f.scale / f.endScale;
+  const pan =
+    Math.abs(1 - ratio) < 0.001 ? t : (1 - f.scale / baseScale) / (1 - ratio);
+  content.position.lerpVectors(f.pivot, f.endPivot, pan);
+  root.position.copy(f.position).multiplyScalar(1 - t);
+  root.quaternion.slerpQuaternions(f.rotation, f.endRotation, t);
+  root.scale.setScalar(baseScale);
+  dirty = true;
+  if (t === 1) focusFlight = null;
 }
 function choosePart(part) {
   const i = content.children.indexOf(part);
   if (lastMode === "aircraft" && !xrSession) {
     isolated = false;
     inspecting = true;
-    if (part.name.endsWith("engine exterior")) engine = part;
+    if (part.userData.engineShell) engine = part;
     else if (!part.userData.insert) engine = null;
     else
-      engine ??= content.children.find((p) =>
-        p.name.endsWith("engine exterior"),
+      engine = content.children.find(
+        (p) => p.name === part.userData.engineName,
       );
-    if (engine) {
-      engine.geometry.computeBoundingBox();
-      const anchor = engine.geometry.boundingBox.getCenter(new T.Vector3());
-      anchor.z = engine.geometry.boundingBox.max.z + 2;
-      for (const p of content.children.filter((p) => p.userData.insert)) {
-        p.position.copy(anchor);
-        if (removed.has(engine.name + p.name))
-          p.position.add(new T.Vector3(1.3, 0.8, 1.8));
-      }
-    }
+    updatePartOptions();
     select(i);
-    fit(
-      part === engine
-        ? content.children.find((p) => p.name === "Display ring")
-        : part,
-    );
+    fit(framingPart(part), true);
     status(
       engine
         ? "Illustrative cutaway · " +
@@ -294,10 +484,18 @@ function choosePart(part) {
     );
   } else select(i);
 }
+function framingPart(part) {
+  return engine && part === engine
+    ? content.children.find(
+        (p) =>
+          p.userData.engineName === engine.name && p.name === "Display ring",
+      )
+    : part;
+}
 function toggleScrew(part) {
   if (!engine || !part?.userData.fastener) return;
   const key = engine.name + part.name;
-  const delta = new T.Vector3(1.3, 0.8, 1.8);
+  const delta = new T.Vector3(1.3, 0.8, 1.8).applyQuaternion(part.quaternion);
   if (removed.delete(key)) part.position.sub(delta);
   else {
     removed.add(key);
@@ -314,23 +512,36 @@ function toggleScrew(part) {
 function select(index) {
   dirty = true;
   selected = index;
+  el("under-pointer").hidden = true;
   el("part").value = String(index);
+  const part = content.children[index];
+  const insideHub = hubOpen();
+  const showingHub = part?.name === "Fan hub";
   for (const [i, p] of content.children.entries()) {
-    p.visible = (!p.userData.insert || !!engine) && (!isolated || i === index);
+    const hubChild = showingHub && p.userData.inHub;
+    const inSelection =
+      engine &&
+      (part === engine || hubChild) &&
+      p.userData.engineName === engine.name;
+    p.visible =
+      (!p.userData.insert || p.userData.engineName === engine?.name) &&
+      (!isolated || i === index || inSelection);
+    if (p.userData.inHub && !insideHub) p.visible = false;
     if (lastMode === "aircraft") {
       const ghost =
         inspecting &&
         (engine
           ? !p.userData.insert ||
-            (selected >= 0 &&
-              content.children[selected]?.userData.insert &&
-              i !== index)
+            (insideHub && !p.userData.inHub) ||
+            (part?.userData.insert && !hubChild && i !== index)
           : i !== index);
       p.traverse((child) => {
         child.material.opacity = ghost
-          ? engine && !p.userData.insert
-            ? 0.022
-            : 0.075
+          ? p === engine
+            ? 0.12
+            : engine && !p.userData.insert
+              ? 0.022
+              : 0.075
           : (child.userData.opacity ?? 1);
         child.material.transparent = child.material.opacity < 1;
         child.material.depthWrite = !ghost;
@@ -384,19 +595,13 @@ function dispose(parts) {
     });
   for (const tex of textures) tex.dispose();
 }
-function install(parts, title, kind, newDrive = null) {
-  if (!parts.length) throw Error("Assembly is empty.");
-  clearSimulation();
-  drive = newDrive;
-  hand.release();
-  dispose(content.children);
-  content.clear();
-  content.add(...parts);
+function updatePartOptions() {
   el("part").replaceChildren(new Option("Choose a part", "-1"));
   const groups = new Map();
-  for (const [i, p] of parts.entries()) {
+  for (const [i, p] of content.children.entries()) {
+    if (p.userData.insert && p.userData.engineName !== engine?.name) continue;
     let parent = el("part");
-    if (kind === "aircraft") {
+    if (lastMode === "aircraft") {
       const group = p.userData.insert
         ? "Illustrative fan cutaway"
         : "Aircraft exterior";
@@ -410,6 +615,15 @@ function install(parts, title, kind, newDrive = null) {
     }
     parent.append(new Option(p.name, String(i)));
   }
+}
+function install(parts, title, kind, newDrive = null) {
+  if (!parts.length) throw Error("Assembly is empty.");
+  clearSimulation();
+  drive = newDrive;
+  hand.release();
+  dispose(content.children);
+  content.clear();
+  content.add(...parts);
   el("name").textContent = title;
   el("source").textContent =
     kind === "aircraft"
@@ -426,6 +640,8 @@ function install(parts, title, kind, newDrive = null) {
   hand.inspect = kind === "aircraft" ? inspectHand : null;
   inspecting = false;
   engine = null;
+  updatePartOptions();
+  buildMarkers();
   dwell = null;
   pointed = false;
   pinchHold = null;
@@ -510,16 +726,24 @@ el("focus").onclick = () =>
     : fit(content.children[selected]);
 el("screw").onclick = () => toggleScrew(content.children[selected]);
 el("back").onclick = () => {
-  if (engine && content.children[selected]?.userData.insert) choosePart(engine);
+  if (content.children[selected]?.userData.inHub)
+    choosePart(
+      content.children.find(
+        (p) => p.userData.engineName === engine.name && p.name === "Fan hub",
+      ),
+    );
+  else if (engine && content.children[selected]?.userData.insert)
+    choosePart(engine);
   else el("fit").click();
 };
 el("isolate").onclick = () => {
   isolated = !isolated;
   select(selected);
-  fit(isolated ? content.children[selected] : null);
+  fit(isolated || inspecting ? framingPart(content.children[selected]) : null);
 };
 el("fit").onclick = () => {
   engine = null;
+  updatePartOptions();
   inspecting = false;
   pinchHold = null;
   if (lastMode === "aircraft")
@@ -609,6 +833,7 @@ window.addEventListener("pagehide", shutdownCamera);
 function controls(canvas) {
   canvas.onpointerdown = (e) => {
     if (pointer) return;
+    focusFlight = null;
     hand.release();
     pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, travel: 0 };
     const rect = canvas.getBoundingClientRect();
@@ -616,6 +841,9 @@ function controls(canvas) {
       (e.clientX - rect.left) / rect.width,
       (e.clientY - rect.top) / rect.height,
     );
+    pointer.part = part;
+    pointer.originX = e.clientX;
+    pointer.originY = e.clientY;
     if (part?.userData.fastener) {
       const press = pointer;
       press.screw = true;
@@ -634,29 +862,51 @@ function controls(canvas) {
     canvas.setPointerCapture(e.pointerId);
   };
   canvas.onpointermove = (e) => {
-    if (pointer?.id !== e.pointerId) return;
-    const dx = e.clientX - pointer.x,
-      dy = e.clientY - pointer.y;
-    pointer.travel += Math.hypot(dx, dy);
-    if (!pointer.screw || pointer.travel >= 4)
-      motion(dx / canvas.clientWidth, dy / canvas.clientHeight);
+    if (pointer?.id !== e.pointerId) {
+      if (
+        !pointer &&
+        lastMode === "aircraft" &&
+        !hand.control &&
+        !focusFlight
+      ) {
+        const rect = canvas.getBoundingClientRect();
+        const part = screenHit(
+          (e.clientX - rect.left) / rect.width,
+          (e.clientY - rect.top) / rect.height,
+        );
+        const hint = el("under-pointer");
+        hint.hidden = !part;
+        if (part && hint.textContent !== part.name)
+          hint.textContent = part.name;
+        canvas.style.cursor = part ? "pointer" : "grab";
+      }
+      return;
+    }
+    pointer.travel = Math.max(
+      pointer.travel,
+      Math.hypot(e.clientX - pointer.originX, e.clientY - pointer.originY),
+    );
+    if (pointer.travel < 4 || pointer.handled) return;
+    motion(
+      (e.clientX - pointer.x) / canvas.clientWidth,
+      (e.clientY - pointer.y) / canvas.clientHeight,
+    );
     pointer.x = e.clientX;
     pointer.y = e.clientY;
+  };
+  canvas.onpointerleave = () => {
+    el("under-pointer").hidden = true;
   };
   canvas.onpointerup = (e) => {
     if (pointer?.id !== e.pointerId) return;
     clearTimeout(pointer.timer);
-    if (pointer.travel < 4 && !pointer.handled) {
-      const rect = canvas.getBoundingClientRect();
-      ray.setFromCamera(
-        new T.Vector2(
-          (2 * (e.clientX - rect.left)) / rect.width - 1,
-          1 - (2 * (e.clientY - rect.top)) / rect.height,
-        ),
-        camera,
-      );
-      pick(ray);
-    }
+    if (
+      pointer.travel < 4 &&
+      !pointer.handled &&
+      pointer.part?.parent === content &&
+      pointer.part.visible
+    )
+      choosePart(pointer.part);
     pointer = null;
     hand.release();
   };
@@ -669,6 +919,7 @@ function controls(canvas) {
     "wheel",
     (e) => {
       e.preventDefault();
+      focusFlight = null;
       setZoom(zoom * Math.exp(-e.deltaY * 0.0015));
     },
     { passive: false },
@@ -752,6 +1003,7 @@ async function init() {
     };
   }
   renderer.setAnimationLoop((_time, frame) => {
+    flyToPart(_time);
     const nextZoom = fingertipZoom.step(zoom, _time);
     if (nextZoom !== zoom) applyZoom(nextZoom);
     if (frame && xrSession && placeInXR) {
@@ -821,7 +1073,7 @@ async function init() {
               1.65 * (after[0].y - before[0].y),
               finger,
             );
-          renderer.render(scene, camera);
+          renderView();
           trialDraw?.(zoom, root, preview, selected);
         } finally {
           root.position.copy(position);
@@ -839,7 +1091,7 @@ async function init() {
           root.position.copy(handView.position);
           root.quaternion.copy(handView.rotation);
           root.scale.setScalar(confirmedScale * (handView.zoom / zoom));
-          renderer.render(scene, camera);
+          renderView();
           trialDraw?.(handView.zoom, root, null, selected);
         } finally {
           root.position.copy(confirmedPosition);
@@ -848,7 +1100,7 @@ async function init() {
           root.updateMatrixWorld(true);
         }
       } else {
-        renderer.render(scene, camera);
+        renderView();
         trialDraw?.(zoom, root, null, selected);
       }
       lastPreview = preview;

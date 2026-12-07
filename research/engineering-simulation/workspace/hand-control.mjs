@@ -415,6 +415,12 @@ export class HandInput {
         Boolean(track?.held) && !inspection,
         slot,
         held.length === 1 && !paused,
+        !paused &&
+          !inspection &&
+          observed.size === 1 &&
+          !track?.held &&
+          track?.lastReleased === "index",
+        observed.size === 1,
       );
     }
     if (control && control === this.control) {

@@ -219,6 +219,22 @@ input[type="range"] {
 }
 #trial-clock { font-variant-numeric: tabular-nums; }
 .hand-cursor.pointing { outline: 2px solid #f7d68f; outline-offset: 4px; }
+.hand-cursor[data-part]::after {
+  content: attr(data-part);
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font: 12px/1.4 system-ui, sans-serif;
+  color: #eef7f4;
+  background: #17292eed;
+  border-radius: 4px;
+  padding: 2px 7px;
+}
+#engine-targets { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+#engine-targets button { position:absolute; left:0; top:0; pointer-events:auto; white-space:nowrap; border:1px solid #a4c9bb; padding:4px 8px; border-radius:5px; background:#182b30ed; font-size:12px; }
+#under-pointer { position:absolute; bottom:12px; left:16px; pointer-events:none; background:#17292eed; padding:4px 9px; border-radius:4px; }
 #trial-review { margin-top: 10px; }
 #trial-choices { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; }
 body:xr-overlay {

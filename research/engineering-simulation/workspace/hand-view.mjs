@@ -43,11 +43,28 @@ export class HandView {
       this.position.copy(position);
       this.rotation.copy(rotation);
       this.zoom = zoom;
+      this.spanTarget = zoom;
+      this.spanDirection = 0;
       this.time = time;
       return changed;
     }
     const dt = Math.max(0, Math.min(40, time - this.time));
     this.time = time;
+    if (key.includes("+")) {
+      // A landmark wobble can briefly reverse the measured hand span.
+      // Follow forward travel immediately. Accumulate opposing travel
+      // against the last extreme, so even a slow reversal gets through.
+      const change = Math.log(zoom / this.spanTarget);
+      const direction = Math.sign(change);
+      if (
+        direction &&
+        (direction === this.spanDirection || Math.abs(change) >= 0.0065)
+      ) {
+        this.spanDirection = direction;
+        this.spanTarget = zoom;
+      }
+      zoom = this.spanTarget;
+    }
     if (
       position.equals(this.position) &&
       rotation.equals(this.rotation) &&

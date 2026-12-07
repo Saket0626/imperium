@@ -10,6 +10,28 @@ import { pairTransform } from "./workspace/screen-transform.mjs";
 import { palmMotion } from "./workspace/palm-motion.mjs";
 import { parseOBJ } from "./workspace/mesh.mjs";
 
+test("two-hand zoom holds through a small retreat and accepts a slow reversal", () => {
+  const view = new HandView(),
+    p = new T.Vector3(),
+    q = new T.Quaternion();
+  let time = 0;
+  const update = (z) =>
+    view.update("Leftindex+Rightindex", p, q, (time += 16), z);
+  update(1);
+  update(1.1);
+  for (let i = 0; i < 20; i++) update(1.1);
+  const peak = view.zoom;
+  for (const z of [1.099, 1.097, 1.095]) {
+    update(z);
+    assert.ok(view.zoom >= peak);
+  }
+  update(1.09);
+  assert.ok(view.zoom < peak);
+  view.update("", p, q, (time += 16), 1);
+  update(1);
+  assert.equal(view.zoom, 1);
+});
+
 test("five-finger zoom reverses after deliberate closure and holds its scale through jitter", () => {
   for (const dt of [25, 50, 95]) {
     const gesture = new InspectionGesture();
