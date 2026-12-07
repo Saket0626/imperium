@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Second live webcam gesture trial
+
+The revised navigation trial completed all five phases with 467 readings, 293 draws and five user markers. Four qualifying firm navigation closures engaged on the first closed reading. The largest adjacent rotation was 14.8° (39.2° in the earlier trial, with different hand motion). Median frame age was 103 ms versus 107 ms previously. At the orbit mark a grip stayed active for all 23 preceding readings and their median frame age was 116 ms. The final marker followed ten readings out of twenty with at least one hand rejected.
+
+The owner identified the three marks around 28 seconds as an attempt to keep zooming. Both grips had been active. One hand disappeared, the view acquired a one-hand rotation while scale held steady, then the tracker lost both hands. A new controller revision holds zoom through unobserved releases. Explicit opening still hands off to the remaining grip. The zoom curve now adds magnification at wide spans, with a reversible return and the same fine mapping around the centre. This revision awaits the owner's physical evaluation. Raw traces stay local.
+
 ## First live webcam gesture trace
 
 A 40-second guided desk trial captured 443 tracker results and 279 glider draws. At least one hand was detected in 439 results. The median/p95 frame age was 107/142 ms, model inference was 78/105 ms, and the interval from a matched result to a draw was 24/44 ms across 228 matches. The largest adjacent draw rotation was 39.2°. The owner found two-hand zoom closest to usable and the interaction overall unsatisfactory. No moments were manually marked. The private numeric trace stays in the ignored local trial directory.

@@ -99,7 +99,7 @@ export function mountTrial(token, hand, stopCamera) {
     marks = 0;
     frameCount = 0;
     running = true;
-    rows = [[0, 0, hand.fastNavigation ? -2 : -1]];
+    rows = [[0, 0, -3]];
     start.disabled = true;
     finish.disabled = mark.disabled = false;
     mark.textContent = "Mark problem (M)";

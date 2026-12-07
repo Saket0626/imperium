@@ -16,7 +16,17 @@ export function pairTransform(before, after, aspect, height, position, zoom) {
   const dot = ux * vx + uy * vy;
   if (Math.min(span, nextSpan) < 0.09 * height || dot < 0) return null;
   const angle = Math.atan2(ux * vy - uy * vx, dot);
-  const nextZoom = Math.max(0.12, Math.min(16, (zoom * nextSpan) / span));
+  // Keep fine gestures proportional. At wider spans, cover more zoom
+  // before either palm reaches the edge. Taking the ratio of the same
+  // curve in both directions makes returning to the start reversible.
+  const effectiveSpan = (length) => {
+    const fraction = length / (height * aspect);
+    return fraction + 2.5 * Math.max(0, fraction - 0.4) ** 2;
+  };
+  const nextZoom = Math.max(
+    0.12,
+    Math.min(16, (zoom * effectiveSpan(nextSpan)) / effectiveSpan(span)),
+  );
   const dx = ((position.x - (a.x + b.x) / 2) * nextZoom) / zoom;
   const dy = ((position.y - (a.y + b.y) / 2) * nextZoom) / zoom;
   const cos = Math.cos(angle),

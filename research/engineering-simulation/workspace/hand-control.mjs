@@ -113,6 +113,7 @@ export class HandInput {
   }
   clearHands() {
     this.reference = this.preview = null;
+    this.pairFingers = null;
     this.tracks.clear();
     this.control = "";
     this.aim(null, false, false, 0);
@@ -297,10 +298,32 @@ export class HandInput {
       track.update(observed.get(side), data.time, this.fastNavigation?.());
       if (track.held) held.push({ side, track, previous, acquired: !wasHeld });
     }
-    const control = held.map((h) => h.side + h.track.held).join("+");
+    // A missing hand at the edge is not an observed release. Keep the
+    // two-hand operation paused instead of routing its survivor into orbit.
+    if (held.length === 2) {
+      this.pairFingers = Object.fromEntries(
+        held.map((h) => [h.side, h.track.held]),
+      );
+    } else if (this.pairFingers) {
+      for (const [side, frame] of observed) {
+        const gap =
+          this.pairFingers[side] === "middle"
+            ? frame.middleGap
+            : frame.aperture;
+        if (Number.isFinite(gap) && gap >= 0.52) {
+          this.pairFingers = null;
+          break;
+        }
+      }
+    }
+    const paused = !!this.pairFingers && held.length < 2;
+    const control = paused
+      ? ""
+      : held.map((h) => h.side + h.track.held).join("+");
     for (const [slot, side] of ["Left", "Right"].entries()) {
       const track = observed.has(side) ? this.tracks.get(side) : null;
       const pick =
+        !paused &&
         held.length === 1 &&
         held[0].acquired &&
         held[0].side === side &&
@@ -330,19 +353,21 @@ export class HandInput {
     this.onTrialFrame?.(data, now, observed);
     const tracks = [...this.tracks.values()].filter((t) => !t.missing);
     this.report(
-      held.length === 2
-        ? "Two hands engaged · spread, slide or twist"
-        : held.length
-          ? held[0].track.held === "middle"
-            ? "Pan engaged · move your hand"
-            : "Pinch engaged · move your hand"
-          : tracks.some((t) => t.candidate)
-            ? "Pinch detected"
-            : tracks.some((t) => t.armed.index)
-              ? "Hand ready · pinch to grab"
-              : age > MAX_SCREEN_FRAME_AGE_MS
-                ? "Late camera frame · open to resume"
-                : "Show an open hand to begin",
+      paused
+        ? "Zoom paused · bring both hands back into view. Open and pinch again if needed."
+        : held.length === 2
+          ? "Two hands engaged · spread, slide or twist"
+          : held.length
+            ? held[0].track.held === "middle"
+              ? "Pan engaged · move your hand"
+              : "Pinch engaged · move your hand"
+            : tracks.some((t) => t.candidate)
+              ? "Pinch detected"
+              : tracks.some((t) => t.armed.index)
+                ? "Hand ready · pinch to grab"
+                : age > MAX_SCREEN_FRAME_AGE_MS
+                  ? "Late camera frame · open to resume"
+                  : "Show an open hand to begin",
     );
   }
   async start() {

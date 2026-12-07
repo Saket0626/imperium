@@ -65,7 +65,8 @@ navigator.mediaDevices.getUserMedia=async()=>{
         else ctx.drawImage(images[1],268,258,178,216,-60,0,120,174);
         ctx.restore();
       };
-      draw(state.first,103-state.spread,false);draw(state.second,257+state.spread,true);
+      if(state.first!=='absent') draw(state.first,103-state.spread,false);
+      draw(state.second,257+state.spread,true);
       ctx.restore();return;
     }
     if(state.pose==='open'){
@@ -217,6 +218,13 @@ def run(args):
                 until(lambda: scale() < enlarged * 0.9, seconds=10)
                 measure("Warm pair")
                 reversals("pendingSpread", 0, 12, "Spread/reversal source paint to 4% WebGL scale change")
+                js("photoState.first='absent'")
+                expect("Zoom paused")
+                held_view = view()
+                js("photoState.spread=14;photoState.lossStart=photoState.results")
+                until(lambda: js("photoState.results>=photoState.lossStart+6"), seconds=5)
+                assert view() == held_view, "Movement of the surviving grip turned the model during zoom loss"
+                js("photoState.spread=0")
                 js("photoState.first='open'")
                 expect("Pinch engaged")
                 js("photoState.second='open'")

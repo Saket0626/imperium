@@ -476,6 +476,73 @@ test("screen similarity preserves the grabbed midpoint through scale, pan, and t
   assert.equal(pairTransform(a, [a[0], a[0]], 1, 1, { x: 0, y: 0 }, 1), null);
 });
 
+test("an unobserved release during zoom cannot turn the surviving grip into an orbit", () => {
+  let t = 1000,
+    turns = 0,
+    pairs = 0,
+    state = "";
+  const input = new HandInput(
+    null,
+    (text) => {
+      state = text;
+    },
+    () => turns++,
+    () => {},
+    () => {},
+    () => pairs++,
+  );
+  function send(left, right, x = 0.3) {
+    const samples = [];
+    if (left !== null) samples.push(landmarks(x, left, "Left"));
+    if (right !== null) samples.push(landmarks(0.7, right, "Right"));
+    t += 90;
+    input.consume(
+      {
+        time: t,
+        width: 640,
+        height: 480,
+        result: {
+          landmarks: samples.map((s) => s.landmarks[0]),
+          handedness: samples.map((s) => s.handedness[0]),
+        },
+      },
+      t + 75,
+    );
+  }
+  send(false, false);
+  send(true, true);
+  send(true, true);
+  send(true, true, 0.28);
+  assert.equal(pairs, 1);
+  send(true, null, 0.24);
+  send(true, null, 0.2);
+  send(true, null, 0.15);
+  assert.match(state, /Zoom paused/);
+  assert.equal(turns, 0);
+  assert.equal(input.control, "");
+  send(true, false, 0.16); // A visible open hand explicitly hands off.
+  assert.equal(turns, 0);
+  send(true, false, 0.19);
+  assert.equal(turns, 1);
+});
+
+test("wide spreads enlarge more within reach and reverse without scale drift", () => {
+  const span = (width) => [
+    { x: 0.5 - width / 2, y: 0.5 },
+    { x: 0.5 + width / 2, y: 0.5 },
+  ];
+  const origin = { x: 0, y: 0 };
+  const a = span(0.45),
+    b = span(0.7),
+    c = span(0.55);
+  const zoom = (from, to, value) =>
+    pairTransform(from, to, 1.5, 1, origin, value).zoom;
+  const enlarged = zoom(a, b, 1);
+  assert(enlarged > 2 && enlarged < 2.1);
+  assert(Math.abs(zoom(b, a, enlarged) - 1) < 1e-9);
+  assert(Math.abs(zoom(c, b, zoom(a, c, 1)) - enlarged) < 1e-9);
+});
+
 test("XR grab holds relative transform, scales around midpoint and retires on tracking loss", () => {
   const root = new T.Group(),
     left = new T.Group(),
