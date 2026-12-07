@@ -1,5 +1,11 @@
 # VANCE project state
 
+## First live webcam gesture trace
+
+A 40-second guided desk trial captured 443 tracker results and 279 glider draws. At least one hand was detected in 439 results. The median/p95 frame age was 107/142 ms, model inference was 78/105 ms, and the interval from a matched result to a draw was 24/44 ms across 228 matches. The largest adjacent draw rotation was 39.2°. The owner found two-hand zoom closest to usable and the interaction overall unsatisfactory. No moments were manually marked. The private numeric trace stays in the ignored local trial directory.
+
+Eleven high-confidence open-to-firm navigation closures in this trace were followed by a confirmed grip one observation later, a median wait of 86 ms. The revised recognizer can use the first closed observation at appropriate camera cadences. One-hand orbit gain was reduced by 43.75% for both confirmed draws and optical previews. The original two-hand zoom mapping remains available. The predicted acquisition benefit needs a second physical run. [Live trial and review commands](research/engineering-simulation/README.md)
+
 ## Webcam response during an established grab
 
 The desktop workbench now compares fingertip and palm texture in a small transient grayscale frame between landmark updates. Agreement produces a reversible draw of the assembly and cursor. The model still decides grip, release, selection and the committed pose. A single empty detection freezes a grip and allows a nearby same-hand return within 140 ms. Repeated loss clears it.

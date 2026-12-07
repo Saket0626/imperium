@@ -209,6 +209,9 @@ input[type="range"] {
   background: #a6fff1;
   border-color: #193c39;
 }
+#trial { padding: 0 0 12px; }
+#trial strong { display: block; }
+#trial div { margin-top: 8px; }
 body:xr-overlay {
   background: transparent;
 }

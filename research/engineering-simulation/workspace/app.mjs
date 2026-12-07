@@ -45,6 +45,7 @@ let renderingPreview = false,
   lastPreview = null;
 let dirty = true,
   placeInXR = false;
+let trialDraw;
 const v = new T.Vector3(),
   ray = new T.Raycaster();
 function reportHand(text) {
@@ -82,8 +83,7 @@ const hand = new HandInput(
   el("feed"),
   reportHand,
   (dx, dy, finger) => {
-    if (!pointer)
-      motion(dx, dy, finger === "middle" ? "Move" : el("mode").value);
+    if (!pointer) handMotion(dx, dy, finger);
   },
   aim,
   (text) => {
@@ -91,6 +91,14 @@ const hand = new HandInput(
   },
   transformPair,
 );
+hand.fastNavigation = () =>
+  !pointer && !xrSession && el("mode").value !== "Pick part";
+function handMotion(dx, dy, finger) {
+  const mode = finger === "middle" ? "Move" : el("mode").value;
+  // About 213 degrees across the full camera width for a one-hand orbit.
+  const gain = mode === "Orbit" ? 0.5625 : 1;
+  motion(dx * gain, dy * gain, mode);
+}
 function transformPair(before, after) {
   if (pointer || xrSession) return;
   const height =
@@ -525,12 +533,13 @@ async function init() {
           const { before, after, finger } = preview;
           if (before.length === 2) transformPair(before, after);
           else
-            motion(
+            handMotion(
               1.65 * (after[0].x - before[0].x),
               1.65 * (after[0].y - before[0].y),
-              finger === "middle" ? "Move" : el("mode").value,
+              finger,
             );
           renderer.render(scene, camera);
+          trialDraw?.(zoom, root, preview, selected);
         } finally {
           root.position.copy(position);
           root.quaternion.copy(rotation);
@@ -539,12 +548,20 @@ async function init() {
           root.updateMatrixWorld(true);
           renderingPreview = false;
         }
-      } else renderer.render(scene, camera);
+      } else {
+        renderer.render(scene, camera);
+        trialDraw?.(zoom, root, null, selected);
+      }
       lastPreview = preview;
       dirty = false;
     }
   });
   const initial = location.hash.slice(1);
   await load(["gear", "glider"].includes(initial) ? initial : "module");
+  const token = new URLSearchParams(location.search).get("trial");
+  if (/^[0-9a-f]{32}$/.test(token ?? "")) {
+    const { mountTrial } = await import("./hand-trial.mjs");
+    trialDraw = mountTrial(token, hand, shutdownCamera);
+  }
 }
 init().catch((e) => status("3D workspace unavailable. " + e.message));

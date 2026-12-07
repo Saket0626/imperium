@@ -1,0 +1,106 @@
+"""Summarize workbench trial phases, grip transitions and user-marked moments."""
+
+import argparse
+from bisect import bisect_right
+from collections import Counter
+import json
+from math import ceil, degrees, acos, hypot
+from pathlib import Path
+from statistics import median
+
+
+PHASES = ["open and hold", "orbit and reverse", "two-hand zoom", "handoff and release", "free movement"]
+
+
+def timings(values):
+    if not values:
+        return "n/a"
+    return f"{median(values):.0f}/{sorted(values)[ceil(0.95 * len(values)) - 1]:.0f} ms"
+
+
+def holds(frame):
+    return tuple(frame[i] for i in (13, 20))
+
+
+def describe(frames, draws):
+    if not frames:
+        return "No tracker readings"
+    grips = [holds(row) for row in frames]
+    changes = sum(a != b for a, b in zip(grips, grips[1:]))
+    counts = Counter(sum(bool(side) for side in grip) for grip in grips)
+    zero = sum(row[4] == 0 for row in frames)
+    rejected = sum(row[4] > row[5].bit_count() for row in frames)
+    response = {}
+    for draw in draws:
+        response.setdefault(round(draw[2]), draw[1])
+    delays = []
+    for row in frames:
+        match = response.get(round(row[1] - row[2]))
+        if match is not None and match >= row[1]:
+            delays.append(match - row[1])
+    span = ""
+    if draws:
+        scales = [r[4] for r in draws]
+        rotation = [
+            degrees(
+                2
+                * acos(
+                    min(
+                        1,
+                        abs(sum(x * y for x, y in zip(a[7:11], b[7:11])))
+                        / (hypot(*a[7:11]) * hypot(*b[7:11])),
+                    )
+                )
+            )
+            for a, b in zip(draws, draws[1:])
+        ]
+        span = (
+            f", scale {min(scales):.2f}–{max(scales):.2f}x, largest adjacent rotation "
+            f"{max(rotation, default=0):.1f}°"
+        )
+    return (
+        f"{len(frames)} readings, {zero} empty, {rejected} with rejected hands; "
+        f"no/one/two grips {counts[0]}/{counts[1]}/{counts[2]}, {changes} changes; "
+        f"frame age median/p95 {timings([r[2] for r in frames])}, "
+        f"inference {timings([r[3] for r in frames])}, matched result-to-draw {timings(delays)} "
+        f"(n={len(delays)}); {len(draws)} draws ({sum(r[3] for r in draws)} preview){span}"
+    )
+
+
+def review(path):
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    frames = [r for r in rows if r[0] == 1]
+    draws = [r for r in rows if r[0] == 2]
+    phases = [r for r in rows if r[0] == 0 and r[2] >= 0]
+    end = next((r for r in rows if r[0] == 4), None)
+    print(
+        "End reason:",
+        ["timer", "finish button", "tab hidden", "camera stopped", "save backlog"][end[2]]
+        if end
+        else "still open",
+    )
+    print("Overall:", describe(frames, draws))
+    for i, phase in enumerate(phases):
+        limit = phases[i + 1][1] if i + 1 < len(phases) else float("inf")
+        print(
+            PHASES[phase[2]],
+            describe(
+                [r for r in frames if phase[1] <= r[1] < limit],
+                [r for r in draws if phase[1] <= r[1] < limit],
+            ),
+        )
+    for marker in [r for r in rows if r[0] == 3]:
+        at = marker[1]
+        idx = bisect_right([p[1] for p in phases], at) - 1
+        print(
+            f"Marked {at / 1000:.2f}s ({PHASES[phases[idx][2]] if idx >= 0 else 'startup'}), preceding two seconds:",
+            describe(
+                [r for r in frames if at - 2000 <= r[1] <= at], [r for r in draws if at - 2000 <= r[1] <= at]
+            ),
+        )
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("path", type=Path)
+    review(cli.parse_args().path)

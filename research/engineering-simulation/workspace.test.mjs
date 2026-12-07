@@ -291,6 +291,39 @@ test("two hands can enter, zoom, briefly disappear, and hand off without a jump"
   assert.equal(moves.length, n + 1);
 });
 
+test("a well-observed firm closure acquires navigation on a slow frame, while picks and weak evidence debounce", () => {
+  function firstContact(navigation, gap, score, interval) {
+    let received = 0;
+    const input = new HandInput(
+      null,
+      () => {},
+      () => {},
+      (_, acquired) => {
+        if (acquired) received++;
+      },
+    );
+    input.fastNavigation = () => navigation;
+    let t = 1000;
+    function send(distance) {
+      const result = landmarks(0.5, false);
+      result.landmarks[0][8].x =
+        result.landmarks[0][4].x + (distance * 0.3 * 480) / 640;
+      result.handedness[0][0].score = score;
+      input.consume({ result, width: 640, height: 480, time: t }, t + 80);
+      t += interval;
+    }
+    send(0.85);
+    send(gap);
+    return received;
+  }
+  assert.equal(firstContact(true, 0.17, 0.98, 96), 1);
+  assert.equal(firstContact(false, 0.17, 0.98, 96), 0);
+  assert.equal(firstContact(true, 0.3, 0.98, 96), 0);
+  assert.equal(firstContact(true, 0.17, 0.8, 96), 0);
+  assert.equal(firstContact(true, 0.17, 0.98, 33), 0);
+  assert.equal(firstContact(true, 0.17, 0.98, 180), 0);
+});
+
 test("clear and approximate pinches, incidental near poses and middle-finger pan", () => {
   let time = performance.now() + 1;
   const picks = [],

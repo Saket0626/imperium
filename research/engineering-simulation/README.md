@@ -12,6 +12,12 @@ Double-click **Open Spatial Workbench.cmd** in this folder on Windows, or run `p
 
 ### First hands-on test
 
+Run `python hand_trial.py` in this folder for live diagnostics. The dedicated loopback page opens with a **Start 40-second trial** button. Follow the five prompts and press **M** at a bad moment. **Finish early** stops the camera and saves the session. Keep the page open until it confirms the save.
+
+Each trial writes a numeric JSONL file under the repository’s ignored `.vance/live-hand/` directory. Run `python review_hand_trial.py PATH_TO_TRACE` to review each phase and the two seconds preceding each marker. Samples include relative times, handedness confidence, normalized finger gaps and palm positions, recognized grips, and the glider pose submitted for each draw. Camera images and audio stay out of the trace. Result age ends when the browser receives the model output. Draw timing ends at application submission. A prompt identifies the instruction shown; the participant supplies the intent.
+
+During navigation, a high-confidence open-to-firm index closure can acquire on the first closed reading when successive camera frames are 50–150 ms apart. Part selection and looser pinches still need sustained evidence. One-hand orbit uses about 213 degrees per full frame-width sweep.
+
 Each visible hand has a ring. It narrows as the fingertips approach and fills when the grip engages. With either hand, aim and pinch in **Pick part**, drag in **Orbit** or **Move**, or drag up in **Scale**. A firm pinch can engage after 24 ms of observed contact. A looser index pinch can engage after 65 ms. The achievable time also depends on camera cadence and inference. Palm size normalizes the finger gap; an open hand releases on the first observed opening.
 
 To use both hands, keep one holding, show the other open, and pinch it. Spread to enlarge, bring your hands together to shrink, slide both to move, or turn them like a steering wheel. These movements can be combined. The assembly transforms around the midpoint of the palms. Let go with just one hand and the other resumes its one-hand tool on its next movement. One partially visible hand at the edge can coexist with the other active grip. A short loss of one tracked hand can resume near its previous position while the other stays visible. One fresh empty frame freezes an existing grip. It can resume at the same nearby palm within 140 ms. Repeated loss, overlapping palms or stale results require reopening. The fixed gestures and their tolerances control the desktop view.

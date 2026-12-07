@@ -13,6 +13,19 @@
     </header>
     <main>
       <section class="work">
+        <section id="trial" hidden aria-label="Live gesture trial">
+          <strong>Live gesture trial</strong>
+          <span id="trial-prompt" role="status"
+            >Follow five short prompts. Hand readings and model movement are
+            saved on this computer. Camera video and audio are never
+            saved.</span
+          >
+          <div>
+            <button id="trial-start">Start 40-second trial</button>
+            <button id="trial-mark" disabled>Mark problem (M)</button>
+            <button id="trial-finish" disabled>Finish early</button>
+          </div>
+        </section>
         <div id="stage" aria-label="Interactive assembly">
           <div class="caption">
             <span id="source">Hardware reference</span>

@@ -31,7 +31,7 @@ class ScreenHand {
     this.held = null;
     this.candidate = null;
   }
-  update(frame, time) {
+  update(frame, time, navigation) {
     const previous = this.palm;
     this.palm = trackPoint(previous, frame.palmX, frame.palmY, time);
     const gaps = { index: frame.aperture, middle: frame.middleGap };
@@ -55,9 +55,24 @@ class ScreenHand {
         this.candidate = next;
         this.since = time;
       }
-      if (next && time - this.since >= (gaps[next] <= 0.28 ? 24 : 65))
+      // At low camera cadence, an open-to-firm closure already spans a
+      // sizeable interval. Avoid charging another entire frame for navigation.
+      const interval = time - (previous?.time ?? time);
+      const closing =
+        navigation &&
+        next === "index" &&
+        interval >= 50 &&
+        interval <= 150 &&
+        frame.confidence >= 0.85 &&
+        this.lastAperture >= 0.4 &&
+        gaps.index <= 0.22;
+      if (
+        next &&
+        (closing || time - this.since >= (gaps[next] <= 0.28 ? 24 : 65))
+      )
         this.held = next;
     }
+    this.lastAperture = gaps.index;
     const middle = (this.held || this.candidate) === "middle";
     this.cursor = trackPoint(
       this.cursor,
@@ -201,6 +216,7 @@ export class HandInput {
         );
         // A partial hand entering at the edge must not cancel the other grip.
         if (!frame) continue;
+        frame.confidence = label?.score;
         frame.knuckles = [hand[5], hand[17]];
         if (
           firstPalm &&
@@ -278,7 +294,7 @@ export class HandInput {
       this.tracks.set(side, track);
       const wasHeld = track.held;
       const previous = track.palm;
-      track.update(observed.get(side), data.time);
+      track.update(observed.get(side), data.time, this.fastNavigation?.());
       if (track.held) held.push({ side, track, previous, acquired: !wasHeld });
     }
     const control = held.map((h) => h.side + h.track.held).join("+");
@@ -311,6 +327,7 @@ export class HandInput {
       }
     }
     this.control = control;
+    this.onTrialFrame?.(data, now, observed);
     const tracks = [...this.tracks.values()].filter((t) => !t.missing);
     this.report(
       held.length === 2
