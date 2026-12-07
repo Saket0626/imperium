@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Webcam response during an established grab
+
+The desktop workbench now compares fingertip and palm texture in a small transient grayscale frame between landmark updates. Agreement produces a reversible draw of the assembly and cursor. The model still decides grip, release, selection and the committed pose. A single empty detection freezes a grip and allows a nearby same-hand return within 140 ms. Repeated loss clears it.
+
+The Chromium replay measured time from changing a source photo to submitting a changed glider matrix to WebGL over 16 direction reversals per condition. With image previews disabled, one-hand orbit had median/p95 87.5/141.0 ms and two-hand zoom 121.8/152.3 ms. With previews enabled they were 18.5/27.1 ms and 21.8/38.8 ms. A second enabled run measured 18.2/21.9 ms and 17.9/29.2 ms, and verified that withholding fresh landmark results retired the preview back to the confirmed scale. In that run median model inference was 60.4 ms for one hand and 68.0 ms for two. Raw detection speed, physical webcam motion-to-photon latency and the owner's comfort remain separate measures. Next hands-on check is a quick one-hand reversal, a two-hand spread/squeeze and release at normal desk distance. [Replay command and controls](research/engineering-simulation/README.md)
+
 ## Two-hand webcam workbench
 
 Either hand now has its own grip and cursor. A second grip activates simultaneous midpoint zoom, translation and rotation. A thumb–middle pinch pans with one hand. The screen recognizer accepts firm and approximate index pinches with different evidence durations and handles a partially visible second hand, short occlusion, label flicker and release. A new capture scheduler limits reuse to presentations from the previous 12 ms. The physical headset and board use separate controls.

@@ -5,6 +5,7 @@ import * as T from "./workspace/vendor/three/three.module.min.js";
 import { HandInput } from "./workspace/hand-control.mjs";
 import { SpatialGrab } from "./workspace/xr-grab.mjs";
 import { pairTransform } from "./workspace/screen-transform.mjs";
+import { palmMotion } from "./workspace/palm-motion.mjs";
 import { parseOBJ } from "./workspace/mesh.mjs";
 
 test("OBJ names and triangles survive Blender-style slash and negative indices", () => {
@@ -333,6 +334,94 @@ test("clear and approximate pinches, incidental near poses and middle-finger pan
   send(0.85, 0.2, 0.55);
   assert.equal(moves.at(-1)[2], "middle");
   assert.equal(picks.length, 2, "middle-finger pan never selects");
+});
+
+test("image previews follow observed texture and reject stale, flat or inconsistent matches", () => {
+  const width = 120,
+    height = 90,
+    pixels = new Uint8Array(width * height);
+  let seed = 8329;
+  for (let i = 0; i < pixels.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    pixels[i] = seed >>> 24;
+  }
+  const base = { width, height, pixels, time: 100 };
+  const points = [
+    { x: 0.4, y: 0.32 },
+    { x: 0.52, y: 0.62 },
+    { x: 0.61, y: 0.56 },
+  ];
+  function translated(dx, dy) {
+    const next = new Uint8Array(pixels.length);
+    for (let y = 10; y < height - 10; y++)
+      for (let x = 10; x < width - 10; x++)
+        next[(y + dy) * width + x + dx] = pixels[y * width + x];
+    return { width, height, pixels: next, time: 140 };
+  }
+  const moved = translated(4, -2);
+  assert.deepEqual(palmMotion(base, moved, points), {
+    x: -4 / width,
+    y: -2 / height,
+  });
+  const reverse = translated(-5, 1);
+  assert.deepEqual(palmMotion(base, reverse, points), {
+    x: 5 / width,
+    y: 1 / height,
+  });
+  assert.equal(palmMotion(base, { ...moved, time: 251 }, points), null);
+  const flat = { ...base, pixels: new Uint8Array(width * height) };
+  assert.equal(palmMotion(flat, { ...flat, time: 125 }, points), null);
+  // Finger texture disappears while palm texture still moves.
+  for (let y = 15; y < 42; y++)
+    moved.pixels.fill(0, y * width + 27, y * width + 67);
+  assert.equal(palmMotion(base, moved, points), null);
+});
+
+test("one empty frame freezes a grip, resumes nearby without another pick, and repeated loss releases", () => {
+  let time = performance.now() + 1,
+    moves = 0,
+    picks = 0;
+  const input = new HandInput(
+    null,
+    () => {},
+    () => moves++,
+    (_, picked) => {
+      if (picked) picks++;
+    },
+  );
+  function send(closed, x = 0.5) {
+    time += 40;
+    input.consume(
+      {
+        time,
+        result: closed === null ? { landmarks: [] } : landmarks(x, closed),
+        width: 640,
+        height: 480,
+      },
+      time + 3,
+    );
+  }
+  send(false);
+  send(true);
+  send(true);
+  send(true, 0.52);
+  const first = moves;
+  send(null);
+  send(true, 0.54);
+  assert.equal(moves, first);
+  assert.equal(picks, 1);
+  send(true, 0.58);
+  assert.equal(moves, first + 1);
+  send(null);
+  send(null);
+  send(true, 0.6);
+  send(true, 0.63);
+  assert.equal(moves, first + 1);
+  assert.equal(picks, 1);
+  send(false);
+  send(true);
+  send(true);
+  assert.equal(picks, 2);
 });
 
 test("screen similarity preserves the grabbed midpoint through scale, pan, and twist", () => {

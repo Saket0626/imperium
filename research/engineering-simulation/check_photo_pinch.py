@@ -12,6 +12,35 @@ from test_voice_studio_workflow import browser, until
 
 SETUP = """
 window.photoState={pose:'open',offset:0,results:0};
+if(LANDMARKS_ONLY){
+  const context=OffscreenCanvas.prototype.getContext;
+  OffscreenCanvas.prototype.getContext=function(type,options){
+    if(type==='2d' && options?.willReadFrequently) return null;
+    return context.call(this,type,options);
+  };
+}
+// Observe the view matrix actually submitted to WebGL by the glider renderer.
+const gl=WebGL2RenderingContext.prototype, locations=new WeakSet();
+const getLocation=gl.getUniformLocation, matrix=gl.uniformMatrix4fv;
+gl.getUniformLocation=function(program,name){
+  const location=getLocation.call(this,program,name);
+  if(location && name==='modelViewMatrix') locations.add(location);
+  return location;
+};
+gl.uniformMatrix4fv=function(location,transpose,data,...args){
+  const result=matrix.call(this,location,transpose,data,...args);
+  if(locations.has(location)){
+    const scale=Math.hypot(data[0],data[1],data[2]), state=photoState, trial=state.trial;
+    const n=Math.hypot(data[8],data[9],data[10]), axis=[data[8]/n,data[9]/n,data[10]/n];
+    if(trial && (trial.axis ? Math.hypot(...axis.map((v,i)=>v-trial.axis[i]))>.055 : trial.sign*(scale/trial.base-1)>.04)){
+      state.motionTimes.push(performance.now()-trial.time);
+      state.trial=null;
+    }
+    state.renderScale=scale;
+    state.renderAxis=axis;
+  }
+  return result;
+};
 navigator.mediaDevices.getUserMedia=async()=>{
   const images=await Promise.all(PHOTOS.map(async src=>{
     const img=new Image(); img.src=src; await img.decode(); return img;
@@ -20,7 +49,16 @@ navigator.mediaDevices.getUserMedia=async()=>{
   const ctx=canvas.getContext('2d'), state=window.photoState;
   const paint=()=>{
     ctx.fillStyle='#999';ctx.fillRect(0,0,360,270);ctx.save();
+    if(state.pendingOffset!=null){
+      state.trial={time:performance.now(),axis:state.renderAxis};
+      state.offset=state.pendingOffset;state.pendingOffset=null;
+    }
     if(state.pair){
+      if(state.pendingSpread!=null){
+        if(state.freeze) state.freezeBase=state.renderScale;
+        state.trial={time:performance.now(),base:state.renderScale,sign:Math.sign(state.pendingSpread-state.spread)};
+        state.spread=state.pendingSpread;state.pendingSpread=null;
+      }
       const draw=(pose,x,mirror)=>{
         ctx.save();ctx.translate(x,42);if(mirror)ctx.scale(-1,1);
         if(pose==='open'){ctx.scale(-1,1);ctx.drawImage(images[0],365,0,345,382,-60,0,120,174);}
@@ -40,7 +78,13 @@ navigator.mediaDevices.getUserMedia=async()=>{
 };
 const Native=Worker;
 window.Worker=class extends Native{
- constructor(...args){super(...args);this.addEventListener('message',({data})=>{
+ constructor(...args){super(...args);this.addEventListener('message',event=>{
+   const {data}=event;
+   if(data.kind==='result' && photoState.freeze){event.stopImmediatePropagation();return;}
+   if(data.kind==='result' && photoState.freezeNext && data.result.landmarks?.length===2){
+     photoState.freezeNext=false;photoState.freeze=true;
+     photoState.pendingSpread=12;
+   }
    if(data.kind==='result'){window.photoState.results++;
      if(photoState.samples && photoState.samples.length<61) photoState.samples.push([performance.now(),data.time,data.elapsed]);
      window.photoState.side=data.result.handedness?.[0]?.[0]?.categoryName;
@@ -73,7 +117,7 @@ def run(args):
             ):
                 rpc(
                     "Page.addScriptToEvaluateOnNewDocument",
-                    source=SETUP.replace("PHOTOS", json.dumps(photos)),
+                    source=SETUP.replace("PHOTOS", json.dumps(photos)).replace("LANDMARKS_ONLY", json.dumps(args.landmarks_only)),
                 )
                 rpc("Page.navigate", url=f"http://127.0.0.1:{http.server_port}/#glider")
                 until(lambda: js("document.querySelector('#name')?.textContent==='Desk glider'"), seconds=25)
@@ -143,6 +187,16 @@ def run(args):
                         print(f"{pose} {label}, n=60: median {(ordered[29]+ordered[30])/2:.1f}, p95 {ordered[56]:.1f} ms", flush=True)
 
                 measure("Warm single")
+                def reversals(field, low, high, description):
+                    js("photoState.motionTimes=[]")
+                    for i in range(16):
+                        js(f"new Promise(r=>setTimeout(r,{260 + (i * 37) % 141}))")
+                        js(f"photoState.{field}={high if i % 2 == 0 else low}")
+                        until(lambda: js("photoState.motionTimes.length") == i + 1, seconds=3)
+                    times = sorted(js("photoState.motionTimes"))
+                    print(f"{description}, n=16: median {(times[7]+times[8])/2:.1f}, p95 {times[-1]:.1f} ms", flush=True)
+
+                reversals("pendingOffset", 32, 44, "Single reversal source paint to WebGL orientation change")
                 js("Object.assign(photoState,{pair:true,first:'open',second:'open',spread:0})")
                 expect("Hand ready")
                 until(lambda: js("document.querySelectorAll('.hand-cursor:not([hidden])').length===2"), seconds=20)
@@ -162,11 +216,21 @@ def run(args):
                 js("photoState.spread=0")
                 until(lambda: scale() < enlarged * 0.9, seconds=10)
                 measure("Warm pair")
+                reversals("pendingSpread", 0, 12, "Spread/reversal source paint to 4% WebGL scale change")
                 js("photoState.first='open'")
                 expect("Pinch engaged")
                 js("photoState.second='open'")
                 expect("Hand ready")
                 print(f"Two photographed hands: spread {original}% to {enlarged}%, squeeze and independent releases passed.")
+                if not args.landmarks_only:
+                    js("photoState.first=photoState.second='pinch'")
+                    expect("Two hands engaged")
+                    js("new Promise(r=>setTimeout(r,400))")
+                    js("photoState.motionTimes=[];photoState.freezeNext=true")
+                    until(lambda: js("photoState.motionTimes.length===1"), seconds=4)
+                    js("new Promise(r=>setTimeout(r,350))")
+                    assert js("Math.abs(photoState.renderScale/photoState.freezeBase-1)<0.015"), "Preview persisted after tracking stalled"
+                    print("Transient movement expired back to the confirmed scale during a landmark stall.")
                 click("#camera")
                 js("clearInterval(photoState.timer)")
                 print("Open, pinch, visible rotation, release and second grab passed with photo replay.")
@@ -180,6 +244,7 @@ if __name__ == "__main__":
     parser.add_argument("--open-photo", type=Path, required=True)
     parser.add_argument("--pinch-photo", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--landmarks-only", action="store_true", help="Replay with the optional image preview unavailable")
     parser.add_argument(
         "--chrome", type=Path, default=Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
     )

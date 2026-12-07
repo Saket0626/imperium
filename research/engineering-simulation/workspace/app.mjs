@@ -41,6 +41,8 @@ let baseScale = 1,
   xrSession = null,
   grasp = null;
 const cameraHome = 2.6;
+let renderingPreview = false,
+  lastPreview = null;
 let dirty = true,
   placeInXR = false;
 const v = new T.Vector3(),
@@ -125,7 +127,8 @@ function setZoom(value) {
   dirty = true;
   zoom = T.MathUtils.clamp(value, 0.12, 16);
   const label = Math.round(100 * zoom) + "%";
-  if (el("zoom").textContent !== label) el("zoom").textContent = label;
+  if (!renderingPreview && el("zoom").textContent !== label)
+    el("zoom").textContent = label;
   root.scale.setScalar(
     baseScale * zoom * (renderer?.xr.isPresenting ? 0.32 : 1),
   );
@@ -494,8 +497,50 @@ async function init() {
       dirty = true;
       if (i === frames.length - 1) started = null;
     }
-    if (dirty || xrSession) {
-      renderer.render(scene, camera);
+    const preview =
+      !xrSession && !pointer && hand.preview?.expires >= performance.now()
+        ? hand.preview
+        : null;
+    if (dirty || xrSession || preview !== lastPreview) {
+      if (preview !== lastPreview) {
+        for (const [side, id] of [
+          ["Left", "aim"],
+          ["Right", "aim-other"],
+        ]) {
+          const delta = preview?.cursors[side],
+            style = el(id).style;
+          style.marginLeft = delta ? delta.x * stage.clientWidth + "px" : "";
+          style.marginTop = delta ? delta.y * stage.clientHeight + "px" : "";
+        }
+      }
+      if (preview) {
+        // Preview one draw. Picking, later handoffs and solver state always
+        // see the last landmark-confirmed pose, even if the next frame drops.
+        const position = root.position.clone(),
+          rotation = root.quaternion.clone(),
+          scale = root.scale.clone(),
+          savedZoom = zoom;
+        renderingPreview = true;
+        try {
+          const { before, after, finger } = preview;
+          if (before.length === 2) transformPair(before, after);
+          else
+            motion(
+              1.65 * (after[0].x - before[0].x),
+              1.65 * (after[0].y - before[0].y),
+              finger === "middle" ? "Move" : el("mode").value,
+            );
+          renderer.render(scene, camera);
+        } finally {
+          root.position.copy(position);
+          root.quaternion.copy(rotation);
+          root.scale.copy(scale);
+          zoom = savedZoom;
+          root.updateMatrixWorld(true);
+          renderingPreview = false;
+        }
+      } else renderer.render(scene, camera);
+      lastPreview = preview;
       dirty = false;
     }
   });

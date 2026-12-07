@@ -1,4 +1,5 @@
 import { observation } from "./grip.mjs";
+import { motionSampler, palmMotion } from "./palm-motion.mjs";
 
 // Screen-only interaction; source cadence and prediction age are different clocks.
 const MAX_SCREEN_FRAME_AGE_MS = 320;
@@ -65,6 +66,14 @@ class ScreenHand {
       time,
     );
     this.cursor.aperture = middle ? gaps.middle : gaps.index;
+    this.patches = [
+      {
+        x: 1 - (middle ? frame.middleX : frame.x),
+        y: middle ? frame.middleY : frame.y,
+      },
+      { x: 1 - frame.palmX, y: frame.palmY },
+      ...frame.knuckles,
+    ];
   }
 }
 
@@ -88,6 +97,7 @@ export class HandInput {
     this.lastTime = -Infinity;
   }
   clearHands() {
+    this.reference = this.preview = null;
     this.tracks.clear();
     this.control = "";
     this.aim(null, false, false, 0);
@@ -96,6 +106,32 @@ export class HandInput {
   release() {
     this.floor = performance.now();
     this.clearHands();
+  }
+  previewFrame(live) {
+    this.preview = null;
+    if (!live || !this.reference || !this.control) return;
+    const before = [],
+      after = [],
+      cursors = {};
+    let finger;
+    for (const side of ["Left", "Right"]) {
+      const track = this.tracks.get(side);
+      if (!track?.held || track.missing) continue;
+      const shift = palmMotion(this.reference, live, track.patches);
+      if (!shift) return;
+      cursors[side] = shift;
+      before.push(track.palm);
+      after.push({ x: track.palm.x + shift.x, y: track.palm.y + shift.y });
+      finger = track.held;
+    }
+    if (before.some((p, i) => p.x !== after[i].x || p.y !== after[i].y))
+      this.preview = {
+        before,
+        after,
+        finger,
+        cursors,
+        expires: this.reference.time + 150,
+      };
   }
   stop() {
     this.generation++;
@@ -165,6 +201,7 @@ export class HandInput {
         );
         // A partial hand entering at the edge must not cancel the other grip.
         if (!frame) continue;
+        frame.knuckles = [hand[5], hand[17]];
         if (
           firstPalm &&
           Math.hypot(
@@ -208,7 +245,16 @@ export class HandInput {
     for (const side of ["Left", "Right"]) {
       if (!observed.has(side)) {
         const track = this.tracks.get(side);
-        if (!observed.size || !track || data.time - track.palm.time > 140)
+        const singleMiss =
+          !landmarks.length &&
+          age <= MAX_SCREEN_FRAME_AGE_MS &&
+          track?.held &&
+          !track.missing;
+        if (
+          (!observed.size && !singleMiss) ||
+          !track ||
+          data.time - track.palm.time > 140
+        )
           this.tracks.delete(side);
         else track.missing = true;
         continue;
@@ -323,6 +369,12 @@ export class HandInput {
         latest = -Infinity,
         submitted = -Infinity,
         presentedAt = -Infinity;
+      let sample, latestPixels, submittedPixels;
+      try {
+        sample = motionSampler();
+      } catch {
+        /* Landmark-only rendering is available. */
+      }
       const submit = async () => {
         if (
           !current() ||
@@ -334,6 +386,7 @@ export class HandInput {
           return;
         busy = true;
         const time = (submitted = latest);
+        submittedPixels = latestPixels;
         try {
           const width = this.video.videoWidth;
           const options =
@@ -360,6 +413,15 @@ export class HandInput {
         latest = meta.captureTime ?? meta.presentationTime ?? now;
         presentedAt = performance.now();
         this.callback = this.video.requestVideoFrameCallback(onVideo);
+        latestPixels = null;
+        if (sample && this.control && latest >= this.floor) {
+          try {
+            latestPixels = sample(this.video, latest);
+          } catch {
+            sample = null;
+          }
+        }
+        this.previewFrame(latestPixels);
         submit();
       };
       worker.onmessage = ({ data }) => {
@@ -370,6 +432,11 @@ export class HandInput {
         }
         if (data.kind === "result") {
           this.consume(data, performance.now());
+          this.reference =
+            this.control && submittedPixels?.time === this.lastTime
+              ? submittedPixels
+              : null;
+          this.previewFrame(latestPixels);
           busy = false;
           submit();
         }
