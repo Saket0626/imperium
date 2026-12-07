@@ -30,25 +30,56 @@ class ScreenHand {
     this.armed = { index: false, middle: false };
     this.held = null;
     this.candidate = null;
+    this.indexPeak = 0;
+    this.openingSince = null;
   }
   update(frame, time, navigation) {
     const previous = this.palm;
     this.palm = trackPoint(previous, frame.palmX, frame.palmY, time);
     const gaps = { index: frame.aperture, middle: frame.middleGap };
-    if (this.held && gaps[this.held] >= 0.52) {
+    // A tightly held index pinch can release well before a fully open hand.
+    // Require two adjacent readings for the smaller opening so a noisy tip
+    // cannot drop a part. Loose grips retain a wider release boundary.
+    const indexHeld = this.held === "index";
+    if (indexHeld)
+      this.contactGap += 0.35 * Math.min(0, gaps.index - this.contactGap);
+    const opening =
+      indexHeld &&
+      frame.confidence >= 0.8 &&
+      gaps.index >= Math.max(0.28, this.contactGap + 0.14);
+    if (!opening || !previous || time - previous.time > 150)
+      this.openingSince = null;
+    if (opening) this.openingSince ??= time;
+    const partialRelease = opening && time - this.openingSince >= 24;
+    if (this.held && (gaps[this.held] >= 0.52 || partialRelease)) {
+      this.lastReleased = this.held;
       this.held = null;
       this.candidate = null;
       this.armed = { index: false, middle: false };
+      this.indexPeak = 0;
+      this.openingSince = null;
+      if (partialRelease) this.armed.index = true;
     }
     for (const finger of ["index", "middle"]) {
-      if (Number.isFinite(gaps[finger]) && gaps[finger] >= 0.52)
+      const readyGap = finger === "index" ? 0.46 : 0.52;
+      if (Number.isFinite(gaps[finger]) && gaps[finger] >= readyGap)
         this.armed[finger] = true;
     }
     if (!this.held) {
       // The extended index distinguishes an intentional middle-finger pan
       // from a curled middle finger resting beside a normal index pinch.
       let next = null;
-      if (this.armed.index && gaps.index <= 0.39) next = "index";
+      this.indexPeak = Math.max(this.indexPeak, gaps.index);
+      const closeLimit =
+        navigation && frame.confidence >= 0.85 && this.indexPeak >= 0.65
+          ? 0.43
+          : 0.39;
+      if (
+        this.armed.index &&
+        gaps.index <= closeLimit &&
+        this.indexPeak - gaps.index >= 0.09
+      )
+        next = "index";
       else if (this.armed.middle && gaps.middle <= 0.32 && gaps.index >= 0.65)
         next = "middle";
       if (this.candidate !== next) {
@@ -69,8 +100,11 @@ class ScreenHand {
       if (
         next &&
         (closing || time - this.since >= (gaps[next] <= 0.28 ? 24 : 65))
-      )
+      ) {
         this.held = next;
+        this.lastReleased = null;
+        this.contactGap = gaps[next];
+      }
     }
     this.lastAperture = gaps.index;
     const middle = (this.held || this.candidate) === "middle";
@@ -327,7 +361,14 @@ export class HandInput {
           this.pairFingers[side] === "middle"
             ? frame.middleGap
             : frame.aperture;
-        if (Number.isFinite(gap) && gap >= 0.52) {
+        const track = this.tracks.get(side);
+        if (
+          Number.isFinite(gap) &&
+          (gap >= 0.52 ||
+            (gap >= 0.28 &&
+              !track.candidate &&
+              track.lastReleased === this.pairFingers[side]))
+        ) {
           this.pairFingers = null;
           break;
         }

@@ -370,6 +370,72 @@ test("clear and approximate pinches, incidental near poses and middle-finger pan
   assert.equal(picks.length, 2, "middle-finger pan never selects");
 });
 
+test("partial openings release tight pinches, hand off and re-grab only on renewed closure", () => {
+  let time = 1000;
+  const input = new HandInput(
+    null,
+    () => {},
+    () => {},
+    () => {},
+  );
+  input.fastNavigation = () => true;
+  function frame(leftGap, rightGap, delay = 33) {
+    time += delay;
+    const hands = [leftGap, rightGap].flatMap((gap, i) => {
+      if (gap == null) return [];
+      const r = landmarks(i ? 0.7 : 0.3, false, i ? "Right" : "Left");
+      const h = r.landmarks[0];
+      h[8].x = h[4].x + gap * 0.225;
+      h[12].y = 0.85;
+      return [r];
+    });
+    input.consume(
+      {
+        time,
+        width: 640,
+        height: 480,
+        result: {
+          landmarks: hands.map((r) => r.landmarks[0]),
+          handedness: hands.map((r) => r.handedness[0]),
+        },
+      },
+      time + 15,
+    );
+    return input.control;
+  }
+  frame(0.47, 0.72);
+  frame(0.14, 0.42);
+  frame(0.14, 0.42);
+  assert.equal(
+    frame(0.14, 0.42),
+    "Leftindex+Rightindex",
+    "a sustained loose navigation pinch engages",
+  );
+  frame(0.33, 0.45);
+  assert.equal(
+    frame(0.14, 0.46),
+    "Leftindex+Rightindex",
+    "one noisy sample cannot release the tight grip",
+  );
+  frame(0.32, 0.43);
+  assert.equal(
+    frame(0.32, 0.44),
+    "Rightindex",
+    "small sustained opening hands off with the loose grip intact",
+  );
+  for (let i = 0; i < 5; i++) assert.equal(frame(0.31, 0.43), "Rightindex");
+  frame(0.15, 0.42);
+  assert.equal(frame(0.15, 0.42), "Leftindex+Rightindex");
+  frame(0.32, 0.42);
+  frame(null, 0.42);
+  assert.equal(
+    frame(0.32, 0.42),
+    "Leftindex+Rightindex",
+    "a missing observation breaks release debounce",
+  );
+  assert.equal(frame(0.32, 0.42), "Rightindex");
+});
+
 test("image previews follow observed texture and reject stale, flat or inconsistent matches", () => {
   const width = 120,
     height = 90,

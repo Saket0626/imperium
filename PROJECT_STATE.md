@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Pinch release and re-grab on the desk workbench
+
+The owner flagged “pinch and hold” and “release one hand” in the latest trial (1,268 tracker readings). Median thumb–index gaps while the tracker reported an index grip were 0.13 and 0.15 palm lengths for the two sides. The previous release threshold was 0.52. The recording measures projected fingertip gaps and recognized state. It cannot date the instant the owner intended to let go.
+
+The index grip now uses the observed contact gap to recognize a smaller opening across consecutive readings. A new closing movement re-arms the grab after release, and a sustained loose closure from a clear opening can engage navigation. A two-hand hold hands off on the same release evidence. All 17 workspace tests passed, including a tight/loose pair, a noisy sample, partial release, re-grab and interrupted tracking. Browser photo replay passed one- and two-hand manipulation, release and handoff. The revised partial opening still needs a physical desk check. [Local workbench](research/engineering-simulation/README.md)
+
 ## Two-hand zoom after the one-hand desk retest
 
 The owner reported good one-hand control with slight delay and flagged both spread and squeeze in the latest run. The run ended manually after two complete rounds. During the first spread and squeeze, both grips stayed engaged on all 195 readings. Across both rounds, the rendered zoom changed direction 74 times among steps larger than 0.2%. Using confirmed draws alone gave five changes at a lower sampling rate. The second spread also included 15 readings with a rejected hand.
