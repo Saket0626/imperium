@@ -69,7 +69,7 @@ def check(chrome, output):
                       }
                       for(const p of h){p.x+=window.shiftX||0;p.y+=window.shiftY||0;}
                       const result=pose==='rest'?{landmarks:[],handedness:[]}:{landmarks:[h],handedness:[[{categoryName:'Right',score:.99}]]};
-                      setTimeout(()=>this.onmessage?.({data:{kind:'result',time:m.time,width,height,result,elapsed:1}}),0);
+                      setTimeout(()=>this.onmessage?.({data:{kind:'result',time:m.time,width,height,result,elapsed:window.mockElapsed||1}}),0);
                     }
                     terminate() {}
                   };
@@ -246,15 +246,25 @@ def check(chrome, output):
 
                 # All interaction below uses the default Orbit mode. Read the
                 # submitted mesh transform to distinguish pan, orbit and zoom.
-                pose("open")
+                full_buffer = js("document.querySelector('canvas').width")
+                js("window.mockElapsed=85")
+                pose("open", delay=550)
                 pose("pinch", touchX=0.5)
                 start = js("drawPose")
+                pose("pinch", shiftX=0.018, delay=160)
+                fine = js("drawPose")
+                assert max(abs(a - b) for a, b in zip(start[:3], fine[:3])) > 0.018, (
+                    "small intentional palm drag stayed stuck"
+                )
                 pose("pinch", shiftX=0.075)
                 turned = js("drawPose")
+                assert js("document.querySelector('canvas').width") < full_buffer
                 assert max(abs(a - b) for a, b in zip(start[:3], turned[:3])) > 0.08, (
                     "pinch drag failed to orbit"
                 )
                 pose("open")
+                assert js("document.querySelector('canvas').width") == full_buffer
+                js("window.mockElapsed=1")
                 assert js("document.querySelector('#name').textContent==='F-22 Raptor'"), (
                     "drag release picked a part"
                 )

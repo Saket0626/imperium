@@ -90,10 +90,16 @@ class ScreenHand {
       // At low camera cadence, an open-to-firm closure already spans a
       // sizeable interval. Avoid charging another entire frame for navigation.
       const interval = time - (previous?.time ?? time);
+      const clearClosure =
+        interval >= 20 &&
+        frame.confidence >= 0.94 &&
+        this.lastAperture >= 0.68 &&
+        gaps.index <= 0.19 &&
+        gaps.middle > 0.52;
       const closing =
         navigation &&
         next === "index" &&
-        interval >= 50 &&
+        (interval >= 50 || clearClosure) &&
         interval <= 150 &&
         frame.confidence >= 0.85 &&
         this.lastAperture >= 0.4 &&
@@ -148,10 +154,12 @@ export class HandInput {
     this.lastTime = -Infinity;
   }
   clearHands() {
+    this.recovering = false;
     this.dragOwner = null;
     this.inspectionGesture.reset();
     this.inspect?.(null);
     this.reference = this.preview = null;
+    this.pointCursor = null;
     this.pairFingers = null;
     this.emptyPairSince = null;
     this.tracks.clear();
@@ -204,12 +212,18 @@ export class HandInput {
     this.video.srcObject = null;
     this.video.hidden = true;
     this.active = false;
+    this.inferenceMs = null;
     this.ages = [];
     this.telemetry("");
   }
-  consume(data, now) {
+  consume(data, now, sourcePixels, livePixels) {
     if (data.time < this.floor) return;
     const age = now - data.time;
+    if (data.elapsed > 0 && age <= MAX_SCREEN_FRAME_AGE_MS)
+      this.inferenceMs =
+        this.inferenceMs == null
+          ? data.elapsed
+          : 0.85 * this.inferenceMs + 0.15 * data.elapsed;
     if (this.ages && Number.isFinite(age) && age >= 0) {
       this.ages.push({ age, now });
       if (this.ages.length > 120) this.ages.shift();
@@ -227,7 +241,8 @@ export class HandInput {
           (ms) => ms > MAX_SCREEN_FRAME_AGE_MS,
         ).length;
         this.telemetry(
-          rate +
+          (this.profile ? this.profile + " · " : "") +
+            rate +
             "Frame age p50 " +
             quantile(0.5) +
             " ms · p95 " +
@@ -242,15 +257,44 @@ export class HandInput {
       }
     }
     if (!Number.isFinite(age) || age < 0 || data.time <= this.lastTime) return;
-    if (
-      data.time - this.lastTime > MAX_SCREEN_SAMPLE_GAP_MS ||
-      data.width !== this.frameWidth ||
-      data.height !== this.frameHeight
-    )
+    if (data.width !== this.frameWidth || data.height !== this.frameHeight)
       this.clearHands();
+    const stalled =
+      age > MAX_SCREEN_FRAME_AGE_MS ||
+      data.time - this.lastTime > MAX_SCREEN_SAMPLE_GAP_MS;
+    if (stalled || this.recovering) {
+      // A delayed result cannot move the view or complete a tap. Preserve
+      // only the identity of a previously established navigation grip for
+      // a bounded re-anchor. An observed release still ends it immediately.
+      const canRecover =
+        (this.recovering ||
+          (this.confirmedView?.() && this.canResumeNavigation?.())) &&
+        this.tracks.size &&
+        [...this.tracks.values()].every(
+          (t) => t.held && !t.missing && now - t.palm.time <= 700,
+        );
+      if (canRecover) {
+        this.recovering = true;
+        this.control = "";
+        this.reference = this.preview = null;
+        this.inspectionGesture.reset();
+        this.inspect?.(null);
+        this.aim(null, false, false, 0);
+        this.aim(null, false, false, 1);
+      } else this.clearHands();
+    }
     this.frameWidth = data.width;
     this.frameHeight = data.height;
     this.lastTime = data.time;
+    if (age > MAX_SCREEN_FRAME_AGE_MS) {
+      this.report(
+        this.recovering
+          ? "Tracking paused · hold your grip"
+          : "Late camera frame · open to resume",
+      );
+      this.onTrialFrame?.(data, now, new Map());
+      return;
+    }
     const { landmarks = [], handedness = [] } = data.result ?? {};
     if (
       this.pairFingers &&
@@ -321,6 +365,28 @@ export class HandInput {
         observed.set(side, frame);
       }
     }
+    if (this.recovering) {
+      const same =
+        observed.size === this.tracks.size &&
+        landmarks.length === observed.size &&
+        [...this.tracks].every(([side, t]) => {
+          const f = observed.get(side);
+          return (
+            f &&
+            f.confidence >= 0.85 &&
+            Math.hypot(f.palmX - t.palm.x, f.palmY - t.palm.y) < 0.09 &&
+            (t.held === "index"
+              ? f.aperture < 0.34
+              : f.middleGap < 0.3 && f.aperture > 0.65)
+          );
+        });
+      if (!same) this.clearHands();
+      else {
+        for (const t of this.tracks.values())
+          t.palm = t.navigation = t.cursor = null;
+        this.recovering = false;
+      }
+    }
     const held = [];
     for (const side of ["Left", "Right"]) {
       if (!observed.has(side)) {
@@ -352,14 +418,17 @@ export class HandInput {
       track ??= new ScreenHand();
       if (track.missing) {
         track.missing = false;
-        track.palm = track.cursor = null;
+        track.navigation = track.palm = track.cursor = null;
         track.candidate = null;
       }
       this.tracks.set(side, track);
       const wasHeld = track.held;
-      const previous = track.palm;
-      track.update(observed.get(side), data.time, this.fastNavigation?.());
-      if (track.held) held.push({ side, track, previous, acquired: !wasHeld });
+      const previous = track.navigation;
+      const frame = observed.get(side);
+      track.update(frame, data.time, this.fastNavigation?.());
+      track.navigation = track.palm;
+      if (track.held)
+        held.push({ side, track, frame, previous, acquired: !wasHeld });
     }
     // A missing hand at the edge is not an observed release. Keep the
     // two-hand operation paused instead of routing its survivor into orbit.
@@ -399,6 +468,16 @@ export class HandInput {
       !this.dragOwner && !paused && this.inspect && singleFrame?.inspection,
       data.time,
     );
+    if (inspection?.point) {
+      this.pointCursor = trackPoint(
+        this.pointSide === singleSide ? this.pointCursor : null,
+        inspection.point.x,
+        inspection.point.y,
+        data.time,
+      );
+      inspection.point = this.pointCursor;
+    } else this.pointCursor = null;
+    this.pointSide = singleSide;
     if (grip && !inspection && singleFrame?.inspection?.pinch)
       this.dragOwner = grip;
     const control =
@@ -428,24 +507,53 @@ export class HandInput {
           !track?.held &&
           track?.lastReleased === "index",
         observed.size === 1,
+        track?.palm,
       );
     }
-    if (control && control === this.control) {
+    if (control && control === this.control && held.every((h) => h.previous)) {
+      // Match both palms to the same image. Advancing just one hand during
+      // a sideways pan would manufacture a change in scale and angle.
+      let shifts;
+      if (
+        this.confirmedView?.() &&
+        sourcePixels?.time === data.time &&
+        livePixels &&
+        now - livePixels.time < 65
+      ) {
+        const matches = held.map(({ track }) =>
+          palmMotion(sourcePixels, livePixels, track.patches),
+        );
+        if (matches.every(Boolean)) shifts = matches;
+      }
+      const sampleTime = shifts ? livePixels.time : data.time;
+      const fresh = held.every(({ previous }) => previous.time < sampleTime);
+      for (const [index, { track, previous, frame }] of held.entries()) {
+        track.navigation = fresh
+          ? trackPoint(
+              previous,
+              frame.palmX + (shifts?.[index].x ?? 0),
+              frame.palmY + (shifts?.[index].y ?? 0),
+              sampleTime,
+            )
+          : previous;
+      }
+
       if (
         held.length === 2 &&
         held.some(
           (h) =>
-            h.previous.x !== h.track.palm.x || h.previous.y !== h.track.palm.y,
+            h.previous.x !== h.track.navigation.x ||
+            h.previous.y !== h.track.navigation.y,
         )
       ) {
         this.transformPair(
           held.map((h) => h.previous),
-          held.map((h) => h.track.palm),
+          held.map((h) => h.track.navigation),
         );
       } else if (held.length === 1) {
         const { track, previous } = held[0];
-        const dx = track.palm.x - previous.x,
-          dy = track.palm.y - previous.y;
+        const dx = track.navigation.x - previous.x,
+          dy = track.navigation.y - previous.y;
         if (dx || dy) this.move(1.65 * dx, 1.65 * dy, track.held);
       }
     }
@@ -559,12 +667,7 @@ export class HandInput {
         presentedAt = performance.now();
         this.callback = this.video.requestVideoFrameCallback(onVideo);
         latestPixels = null;
-        if (
-          sample &&
-          this.control &&
-          !this.confirmedView?.() &&
-          latest >= this.floor
-        ) {
+        if (sample && this.control && latest >= this.floor) {
           try {
             latestPixels = sample(this.video, latest);
           } catch {
@@ -581,7 +684,7 @@ export class HandInput {
           return;
         }
         if (data.kind === "result") {
-          this.consume(data, performance.now());
+          this.consume(data, performance.now(), submittedPixels, latestPixels);
           this.reference =
             this.control && submittedPixels?.time === this.lastTime
               ? submittedPixels
@@ -591,6 +694,7 @@ export class HandInput {
           submit();
         }
         if (data.kind === "ready") {
+          this.profile = data.profile;
           this.report("Open either hand, then pinch to grab.");
           this.callback = this.video.requestVideoFrameCallback(onVideo);
         }

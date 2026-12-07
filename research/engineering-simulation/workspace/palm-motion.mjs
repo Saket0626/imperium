@@ -64,7 +64,19 @@ function displacement(base, live, point) {
         continue;
       if (scores[j * span + i] < score * 1.25 + 80) return null;
     }
-  return { x: bestX, y: bestY };
+  if (score === 0) return { x: bestX, y: bestY };
+  // Real movement rarely lands on an exact sampler pixel. Interpolate
+  // within the verified local minimum to avoid stair-stepping slow drags.
+  const centre = (bestY + searchRadius) * span + bestX + searchRadius;
+  const offset = (stride) => {
+    const a = scores[centre - stride],
+      b = scores[centre + stride];
+    const curvature = a + b - 2 * score;
+    return curvature > 0
+      ? Math.max(-0.5, Math.min(0.5, (a - b) / (2 * curvature)))
+      : 0;
+  };
+  return { x: bestX + offset(1), y: bestY + offset(span) };
 }
 
 export function palmMotion(base, live, points) {

@@ -13,8 +13,9 @@ self.onmessage=async({data})=>{
       const software=info && /swiftshader|llvmpipe|software|basic render/i.test(probe.getParameter(info.UNMASKED_RENDERER_WEBGL));
       if(probe&&!software){try{detector=await init('GPU');}catch{}}
       probe?.getExtension('WEBGL_lose_context')?.loseContext();
+      const profile=detector?"GPU":"CPU";
       if(!detector)detector=await init('CPU');
-      self.postMessage({kind:'ready'});return;
+      self.postMessage({kind:'ready',profile});return;
     }
     const start=performance.now();
     const r=detector.detectForVideo(image,data.time);

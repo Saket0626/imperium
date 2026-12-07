@@ -71,7 +71,17 @@ export class HandView {
       this.zoom === zoom
     )
       return false;
-    const amount = -Math.expm1(-dt / 17);
+    // Let a clear change in direction or span reach the screen quickly.
+    // Small corrections still settle gently, with no velocity extrapolation.
+    const travel = Math.min(
+      1,
+      Math.max(
+        this.position.distanceToSquared(position) / 0.0016,
+        (1 - Math.min(1, Math.abs(this.rotation.dot(rotation)))) / 0.0002,
+        Math.abs(zoom / this.zoom - 1) / 0.035,
+      ),
+    );
+    const amount = -Math.expm1(-dt / (17 - 8 * travel));
     this.position.lerp(position, amount);
     this.rotation.slerp(rotation, amount);
     if (this.zoom !== zoom) {

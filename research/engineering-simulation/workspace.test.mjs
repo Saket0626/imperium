@@ -273,6 +273,62 @@ test("screen pinch selects once, drags, releases and reacquires at 5–30 Hz", (
     assert.equal(picks, 2);
   }
 });
+test("a delayed navigation frame freezes, reanchors once and cannot recreate a tap", () => {
+  for (const failure of [
+    "none",
+    "open",
+    "other-side",
+    "far",
+    "expired",
+    "pending-tap",
+  ]) {
+    const deltas = [],
+      picks = [];
+    const input = new HandInput(
+      null,
+      () => {},
+      (...d) => deltas.push(d),
+      (_, g) => {
+        if (g) picks.push(g);
+      },
+    );
+    input.confirmedView = () => input.control;
+    input.canResumeNavigation = () => failure !== "pending-tap";
+    const send = (t, x, closed, lag = 10, side = "Right") =>
+      input.consume(
+        {
+          time: t,
+          width: 640,
+          height: 480,
+          result: landmarks(x, closed, side),
+        },
+        t + lag,
+      );
+    send(100, 0.5, false);
+    send(140, 0.5, true);
+    send(180, 0.5, true);
+    send(220, 0.53, true);
+    assert.equal(picks.length, 1);
+    const count = deltas.length;
+    send(260, 0.7, true, 360);
+    assert.equal(input.control, "");
+    const t = failure === "expired" ? 980 : 640;
+    send(
+      t,
+      failure === "far" ? 0.8 : 0.55,
+      failure !== "open",
+      20,
+      failure === "other-side" ? "Left" : "Right",
+    );
+    assert.equal(deltas.length, count);
+    assert.equal(picks.length, 1);
+    assert.equal(input.control, failure === "none" ? "Rightindex" : "");
+    if (failure === "none") {
+      send(t + 40, 0.57, true);
+      assert.equal(deltas.length, count + 1);
+    }
+  }
+});
 test("a stationary grip stays still through finger motion and small camera noise", () => {
   const moves = [];
   const input = new HandInput(
@@ -440,7 +496,13 @@ test("two hands can enter, zoom, briefly disappear, and hand off without a jump"
 });
 
 test("a well-observed firm closure acquires navigation on a slow frame, while picks and weak evidence debounce", () => {
-  function firstContact(navigation, gap, score, interval) {
+  function firstContact(
+    navigation,
+    gap,
+    score,
+    interval,
+    otherFingersOpen = false,
+  ) {
     let received = 0;
     const input = new HandInput(
       null,
@@ -454,6 +516,7 @@ test("a well-observed firm closure acquires navigation on a slow frame, while pi
     let t = 1000;
     function send(distance) {
       const result = landmarks(0.5, false);
+      if (otherFingersOpen) result.landmarks[0][12].x = 0.68;
       result.landmarks[0][8].x =
         result.landmarks[0][4].x + (distance * 0.3 * 480) / 640;
       result.handedness[0][0].score = score;
@@ -469,6 +532,8 @@ test("a well-observed firm closure acquires navigation on a slow frame, while pi
   assert.equal(firstContact(true, 0.3, 0.98, 96), 0);
   assert.equal(firstContact(true, 0.17, 0.8, 96), 0);
   assert.equal(firstContact(true, 0.17, 0.98, 33), 0);
+  assert.equal(firstContact(true, 0.17, 0.98, 33, true), 1);
+  assert.equal(firstContact(false, 0.17, 0.98, 33, true), 0);
   assert.equal(firstContact(true, 0.17, 0.98, 180), 0);
 });
 
@@ -618,6 +683,83 @@ test("image previews follow observed texture and reject stale, flat or inconsist
   assert.equal(palmMotion(base, { ...moved, time: 251 }, points), null);
   const flat = { ...base, pixels: new Uint8Array(width * height) };
   assert.equal(palmMotion(flat, { ...flat, time: 125 }, points), null);
+  // Replay a worker reply for an older frame alongside a newer camera image.
+  // Only an existing grip may use that image, and a covered timestamp must
+  // not replay its movement when the next landmark result arrives.
+  const moves = [],
+    picks = [];
+  const input = new HandInput(
+    null,
+    () => {},
+    (...d) => moves.push(d),
+    (_, pick) => {
+      if (pick) picks.push(pick);
+    },
+  );
+  input.confirmedView = () => input.control;
+  function send(time, closed, source, live) {
+    input.consume(
+      { time, width, height, result: landmarks(0.5, closed) },
+      time + 55,
+      source,
+      live,
+    );
+  }
+  send(0, false);
+  send(30, true);
+  send(60, true);
+  send(100, true, base, moved);
+  assert.equal(picks.length, 1);
+  assert.ok(moves.at(-1)[0] < -0.025);
+  const count = moves.length;
+  send(130, true);
+  assert.equal(moves.length, count);
+  send(160, false, { ...base, time: 160 }, { ...moved, time: 190 });
+  assert.equal(moves.length, count);
+  assert.equal(input.control, "");
+  const transforms = [];
+  const pair = new HandInput(
+    null,
+    () => {},
+    () => {},
+    () => {},
+    () => {},
+    (...args) => transforms.push(args),
+  );
+  pair.confirmedView = () => pair.control;
+  function sendPair(time, closed, source, live) {
+    const hands = [
+      landmarks(0.28, closed, "Left"),
+      landmarks(0.72, closed, "Right"),
+    ];
+    const result = {
+      landmarks: hands.map((h) => h.landmarks[0]),
+      handedness: hands.map((h) => h.handedness[0]),
+    };
+    pair.consume({ time, width, height, result }, time + 55, source, live);
+  }
+  sendPair(0, false);
+  sendPair(30, true);
+  sendPair(60, true);
+  const obscured = { ...moved, pixels: moved.pixels.slice() };
+  for (let y = 0; y < height; y++)
+    obscured.pixels.fill(
+      0,
+      y * width + Math.floor(0.6 * width),
+      (y + 1) * width,
+    );
+  sendPair(100, true, base, obscured);
+  assert.equal(
+    transforms.length,
+    0,
+    "one good patch cannot advance half a two-hand transform",
+  );
+  sendPair(145, true, { ...base, time: 145 }, { ...moved, time: 183 });
+  assert.equal(transforms.length, 1);
+  const [before, after] = transforms[0];
+  assert.ok(
+    Math.abs(after[1].x - after[0].x - (before[1].x - before[0].x)) < 1e-6,
+  );
   // Finger texture disappears while palm texture still moves.
   for (let y = 15; y < 42; y++)
     moved.pixels.fill(0, y * width + 27, y * width + 67);

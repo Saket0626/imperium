@@ -205,7 +205,11 @@ def run(args):
                     for i in range(16):
                         js(f"new Promise(r=>setTimeout(r,{260 + (i * 37) % 141}))")
                         js(f"photoState.{field}={high if i % 2 == 0 else low}")
-                        until(lambda: js("photoState.motionTimes.length") == i + 1, seconds=3)
+                        try:
+                            until(lambda: js("photoState.motionTimes.length") == i + 1, seconds=3)
+                        except TimeoutError as error:
+                            status=js("[document.querySelector('#tracking').textContent,document.querySelector('#timing').textContent,document.querySelector('#zoom').textContent,photoState.trial,photoState.renderScale]")
+                            raise AssertionError(f"{description}, reversal {i+1}: {status}") from error
                     times = sorted(js("photoState.motionTimes"))
                     print(f"{description}, n=16: median {(times[7]+times[8])/2:.1f}, p95 {times[-1]:.1f} ms", flush=True)
 

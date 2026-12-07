@@ -125,6 +125,7 @@ let dirty = true,
 let trialDraw;
 let focusFlight = null;
 let handTap = null;
+let lastHandMove = -Infinity;
 const hubOpen = () =>
   !!engine &&
   (content.children[selected]?.name === "Fan hub" ||
@@ -242,7 +243,16 @@ function screenHit(x, y) {
   ray.setFromCamera(new T.Vector2(x * 2 - 1, 1 - y * 2), camera);
   return hitPart(ray);
 }
-function aim(frame, grab, holding, slot, soleGrip, releasedIndex, oneVisible) {
+function aim(
+  frame,
+  grab,
+  holding,
+  slot,
+  soleGrip,
+  releasedIndex,
+  oneVisible,
+  palm,
+) {
   const cursor = el(slot ? "aim-other" : "aim");
   const dot = el(slot ? "feed-right" : "feed-left");
   dot.hidden = !frame;
@@ -266,6 +276,16 @@ function aim(frame, grab, holding, slot, soleGrip, releasedIndex, oneVisible) {
   cursor.style.top = 100 * frame.y + "%";
   if (handTap?.slot === slot) {
     const moved = Math.hypot(frame.x - handTap.x, frame.y - handTap.y);
+    const px = palm.x - handTap.palmX,
+      py = palm.y - handTap.palmY;
+    const palmTravel = Math.hypot(px, py);
+    // A fingertip shifts as it closes. Coherent fingertip and palm travel
+    // identifies a small deliberate drag sooner than cursor distance alone.
+    const dragging =
+      palmTravel > 0.025 ||
+      (palmTravel > 0.01 &&
+        ((frame.x - handTap.x) * px + (frame.y - handTap.y) * py) / palmTravel >
+          0.01);
     if (!holding) {
       const tap = handTap;
       handTap = null;
@@ -273,6 +293,7 @@ function aim(frame, grab, holding, slot, soleGrip, releasedIndex, oneVisible) {
       // confirmed target while held. Missing/ambiguous readings cancel.
       if (
         releasedIndex &&
+        palmTravel < 0.018 &&
         performance.now() - tap.start <= 520 &&
         tap.part.visible &&
         tap.part.parent === content
@@ -282,7 +303,8 @@ function aim(frame, grab, holding, slot, soleGrip, releasedIndex, oneVisible) {
     } else if (
       !soleGrip ||
       !oneVisible ||
-      moved > 0.025 ||
+      dragging ||
+      moved > 0.035 ||
       performance.now() - handTap.start > 520
     ) {
       const tap = handTap;
@@ -308,6 +330,8 @@ function aim(frame, grab, holding, slot, soleGrip, releasedIndex, oneVisible) {
         slot,
         x: frame.x,
         y: frame.y,
+        palmX: palm.x,
+        palmY: palm.y,
         start: performance.now(),
         dx: 0,
         dy: 0,
@@ -358,6 +382,7 @@ const hand = new HandInput(
 );
 hand.fastNavigation = () =>
   !pointer && !xrSession && el("mode").value !== "Pick part";
+hand.canResumeNavigation = () => hand.fastNavigation() && !handTap && !pinchHold;
 const handView = new HandView();
 const fingertipZoom = new FingertipZoom();
 let returnLatched = null;
@@ -405,14 +430,15 @@ function inspectHand(gesture, time, side) {
     dwell = null;
     return;
   }
-  const duration = action ? 800 : 380;
+  const duration = action ? 800 : 250;
   if (
     target !== dwell?.target ||
     side !== dwell.side ||
     time - dwell.last > 200 ||
-    (action && Math.hypot(point.x - dwell.x, point.y - dwell.y) > 0.032)
+    Math.hypot(point.x - dwell.x, point.y - dwell.y) > (action ? 0.032 : 0.024)
   )
-    dwell = { target, side, time, x: point.x, y: point.y };
+    dwell = { target, side, time, x: point.x, y: point.y, samples: 0 };
+  dwell.samples++;
   dwell.last = time;
   cursor.classList.add("pointing");
   cursor.dataset.part = action ? action.textContent : part.name;
@@ -423,7 +449,7 @@ function inspectHand(gesture, time, side) {
       Math.min(100, (100 * (time - dwell.time)) / duration) + "%",
     );
   }
-  if (time - dwell.time >= duration) {
+  if (time - dwell.time >= duration && dwell.samples >= 3) {
     if (action) {
       action.click();
       returnLatched = side;
@@ -455,6 +481,7 @@ function handMotion(dx, dy, finger) {
   // restore viewport fractions so a horizontal and vertical drag both
   // keep pace with the hand on this particular screen.
   const gain = mode === "Orbit" ? 0.5625 : mode === "Move" ? 1 / 1.65 : 1;
+  if (!renderingPreview) lastHandMove = performance.now();
   motion(dx * gain, dy * gain, mode);
 }
 function transformPair(before, after) {
@@ -473,6 +500,7 @@ function transformPair(before, after) {
     zoom,
   );
   if (!next) return;
+  if (!renderingPreview) lastHandMove = performance.now();
   setZoom(next.zoom);
   root.position.x = T.MathUtils.clamp(next.x, -2, 2);
   root.position.y = T.MathUtils.clamp(next.y, -2, 2);
@@ -1046,7 +1074,10 @@ function controls(canvas) {
 }
 async function init() {
   renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(1.75, devicePixelRatio));
+  let nativeRatio = Math.min(1.75, devicePixelRatio),
+    workingRatio = nativeRatio;
+  let reduced = false;
+  renderer.setPixelRatio(nativeRatio);
   renderer.setClearColor(0, 0);
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType("local");
@@ -1072,6 +1103,11 @@ async function init() {
   function resize() {
     if (renderer.xr.isPresenting || stage.clientHeight === 0) return;
     dirty = true;
+    nativeRatio = Math.min(1.75, devicePixelRatio);
+    workingRatio = Math.min(
+      nativeRatio,
+      Math.sqrt(900000 / (stage.clientWidth * stage.clientHeight)),
+    );
     const previousAspect = camera.aspect;
     camera.aspect = stage.clientWidth / stage.clientHeight;
     if (
@@ -1162,6 +1198,19 @@ async function init() {
       if (i === frames.length - 1) started = null;
     }
     const viewKey = hand.confirmedView();
+    if (!xrSession) {
+      // The tracker and the aircraft share a GPU on integrated laptops.
+      // Reserve pixels for tracking during a slow drag. The camera, cursor
+      // and picking rays keep their original resolution.
+      if (!hand.active || !viewKey || lastMode !== "aircraft") reduced = false;
+      else if (hand.inferenceMs > 55 && performance.now() - lastHandMove < 150)
+        reduced = true;
+      const ratio = reduced ? workingRatio : nativeRatio;
+      if (renderer.getPixelRatio() !== ratio) {
+        renderer.setPixelRatio(ratio);
+        dirty = true;
+      }
+    }
     const preview =
       !viewKey &&
       !xrSession &&

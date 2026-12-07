@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Gesture response on the aircraft showcase
+
+On the same Raptor photographic replay, the median from a direction change in the source image to a visible orbit change went from 113.4 to 68.9 ms. The p95 went from 145.0 to 86.0 ms. For two-hand zoom the median time to a 4% scale change went from 107.8 to 67.3 ms, with p95 moving from 142.0 to 87.2 ms. Each measurement used 16 reversals. The final run had zero reverse draws above 0.25° across four continuous orbit sweeps and one reverse draw above 0.2% across four zoom sweeps. The earlier baseline had zero on both. The physical webcam and monitor add latency outside these measurements.
+
+A slower intermediate replay lost a grip during a delayed model result. Navigation now freezes on stale data and can resume from a fresh observation of the same nearby closed grip, with no pick or movement on reacquisition. Both palms must match the same newer image for two-hand motion correction. A small deliberate drag, full-detail restoration on release, engine inspection, Back and Home passed in Chromium. The local hand model is unchanged. [Gesture controls and replay commands](research/engineering-simulation/README.md)
+
 ## Full-window aircraft and hands-free return
 
 The aircraft fills the viewport under a single camera control. A two-finger point held steadily on empty space for 800 ms returns one inspection level. A ring shows progress. Holding over Home returns to the full aircraft. Lowering the fingers re-arms the gesture. The larger mirrored preview preserves the incoming frame shape and shows both hand cursors. Camera capture requests native framing where supported, and tracker and optical-motion inputs downsample the complete frame proportionally.
