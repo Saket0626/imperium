@@ -37,10 +37,17 @@
             <h1 id="name">F-22 Raptor</h1>
           </div>
           <div id="engine-targets"></div>
+          <button id="show-tools" aria-expanded="false" aria-controls="tools" hidden>Controls</button>
+          <nav id="view-nav" aria-label="Aircraft navigation" hidden></nav>
           <span id="under-pointer" hidden></span>
           <i class="hand-cursor" id="aim" hidden aria-hidden="true"></i
           ><i class="hand-cursor" id="aim-other" hidden aria-hidden="true"></i
-          ><video id="feed" muted playsinline hidden></video>
+          >
+          <div id="camera-preview">
+            <video id="feed" muted playsinline hidden></video>
+            <i id="feed-left" aria-hidden="true" hidden></i>
+            <i id="feed-right" aria-hidden="true" hidden></i>
+          </div>
         </div>
         <div class="bar">
           <label
@@ -69,11 +76,14 @@
             twisting. Separate thumb and index to release a grip.
             On the Raptor, open all five fingertips to zoom in and gather them
             to zoom out. Start with a brief hold at either end. Aim with your index and middle fingers extended
-            and hold over a part to focus it.
+            and hold over a part to focus it. While inspecting a part, point
+            those same two fingers at empty space and hold until the ring fills
+            to go back one level. You can also point at Back or Home and hold.
           </p>
         </details>
       </section>
-      <aside>
+      <aside id="tools">
+        <button id="fullscreen" hidden>Enter full screen</button>
         <h2>Assembly</h2>
         <select id="model" aria-label="Assembly">
           <option value="aircraft">F-22 Raptor</option>

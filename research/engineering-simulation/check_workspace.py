@@ -12,6 +12,7 @@ const media = navigator.mediaDevices;
 media.getUserMedia = async constraints => {
   if (constraints.audio !== false) throw Error('unexpected audio request');
   const canvas = document.createElement('canvas');
+  window.testFeedCanvas=canvas;
   canvas.width=256; canvas.height=192;
   const ctx=canvas.getContext('2d');let n=0;
   const timer=setInterval(()=>{ctx.fillStyle='rgb('+((n++%16)+60)+',90,90)';ctx.fillRect(0,0,256,192);},40);

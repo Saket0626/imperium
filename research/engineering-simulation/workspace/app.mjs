@@ -16,6 +16,81 @@ const stage = el("stage"),
   camera = new T.PerspectiveCamera(40, 1, 0.01, 80);
 const root = new T.Group(),
   content = new T.Group();
+// Keep the same controls and handlers when switching assemblies or entering XR.
+const toolsPanel = el("tools"),
+  toolsButton = el("show-tools"),
+  viewNav = el("view-nav");
+const slots = [
+  [el("camera"), document.querySelector("header")],
+  [el("tracking"), document.querySelector("header")],
+  [el("back"), viewNav],
+  [el("fit"), viewNav],
+  [document.querySelector(".bar"), toolsPanel],
+  [el("timing"), toolsPanel],
+  [document.querySelector(".work details"), toolsPanel],
+  [el("xr"), toolsPanel],
+].map(([node, destination]) => {
+  const anchor = document.createComment(node.id || node.tagName);
+  node.before(anchor);
+  return { node, destination, anchor };
+});
+function setTools(open) {
+  toolsButton.setAttribute("aria-expanded", String(open));
+  toolsPanel.hidden = !open;
+}
+function layoutShowcase() {
+  const enabled =
+    lastMode === "aircraft" &&
+    !xrSession &&
+    !new URLSearchParams(location.search).has("trial");
+  if (document.body.classList.contains("showcase") === enabled) return;
+  document.body.classList.toggle("showcase", enabled);
+  for (const { node, destination, anchor } of slots) {
+    if (enabled) destination.append(node);
+    else anchor.after(node);
+  }
+  viewNav.hidden = toolsButton.hidden = !enabled;
+  el("fullscreen").hidden = !enabled || !document.fullscreenEnabled;
+  setTools(!enabled);
+  el("fit").textContent = enabled ? "Home" : "Fit view";
+  el("fit").title = enabled
+    ? "Return to the whole aircraft"
+    : "Fit the assembly";
+}
+toolsButton.onclick = () => setTools(toolsPanel.hidden);
+document.addEventListener("fullscreenchange", () => {
+  el("fullscreen").textContent = document.fullscreenElement
+    ? "Exit full screen"
+    : "Enter full screen";
+});
+el("fullscreen").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+    setTools(false);
+    toolsButton.focus();
+  } catch {
+    status("The browser could not change full-screen mode.");
+  }
+};
+document.addEventListener("keydown", (e) => {
+  if (
+    e.key === "Escape" &&
+    document.body.classList.contains("showcase") &&
+    !toolsPanel.hidden
+  ) {
+    setTools(false);
+    toolsButton.focus();
+  }
+});
+const feed = el("feed");
+feed.addEventListener("resize", () => {
+  if (feed.videoHeight)
+    el("camera-preview").style.setProperty(
+      "--feed-ratio",
+      feed.videoWidth / feed.videoHeight,
+    );
+});
 root.add(content);
 scene.add(root);
 scene.add(new T.HemisphereLight(0xedf9ff, 0x8caba4, 2.1));
@@ -101,7 +176,9 @@ function renderView() {
     const left = other && (p.x < other.x || (p.x === other.x && i === 0));
     m.button.hidden =
       Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || Math.abs(p.z) > 1;
-    m.button.style.transform = `translate(${(0.5 + p.x / 2) * width}px,${(0.5 - p.y / 2) * height}px) translate(${left ? "calc(-100% - 5px)" : "5px"},-50%)`;
+    const x = (0.5 + p.x / 2) * width;
+    const labelX = left ? `calc(${x - 5}px - 100%)` : `${x + 5}px`;
+    m.button.style.transform = `translate(clamp(4px,${labelX},calc(${width - 4}px - 100%)),${(0.5 - p.y / 2) * height}px) translateY(-50%)`;
   }
 }
 function reportHand(text) {
@@ -167,6 +244,12 @@ function screenHit(x, y) {
 }
 function aim(frame, grab, holding, slot, soleGrip, releasedIndex, oneVisible) {
   const cursor = el(slot ? "aim-other" : "aim");
+  const dot = el(slot ? "feed-right" : "feed-left");
+  dot.hidden = !frame;
+  if (frame) {
+    dot.style.left = frame.x * 100 + "%";
+    dot.style.top = frame.y * 100 + "%";
+  }
   cursor.hidden = !frame;
   delete cursor.dataset.part;
   cursor.classList.toggle("holding", Boolean(holding));
@@ -277,12 +360,15 @@ hand.fastNavigation = () =>
   !pointer && !xrSession && el("mode").value !== "Pick part";
 const handView = new HandView();
 const fingertipZoom = new FingertipZoom();
+let returnLatched = null;
 function inspectHand(gesture, time, side) {
   const cursor = el(side === "Right" ? "aim-other" : "aim");
-  for (const id of ["aim", "aim-other"]) el(id).classList.remove("pointing");
+  for (const id of ["aim", "aim-other"])
+    el(id).classList.remove("pointing", "returning");
   if (pointer || xrSession || !gesture?.point) {
     dwell = null;
     pointed = false;
+    returnLatched = null;
     if (gesture?.scale && gesture.scale !== 1) focusFlight = null;
     if (!pointer && !xrSession && gesture?.scale)
       fingertipZoom.add(zoom, gesture.scale, performance.now());
@@ -290,7 +376,7 @@ function inspectHand(gesture, time, side) {
     return;
   }
   fingertipZoom.cancel();
-  if (focusFlight) return;
+  if (focusFlight || returnLatched === side) return;
   if (
     pointed &&
     Math.hypot(gesture.point.x - pointed.x, gesture.point.y - pointed.y) < 0.08
@@ -300,17 +386,50 @@ function inspectHand(gesture, time, side) {
     pointed = false;
     dwell = null;
   }
-  const part = screenHit(gesture.point.x, gesture.point.y);
-  if (!part) {
+  const point = gesture.point;
+  const box = stage.getBoundingClientRect();
+  const surface = document.elementFromPoint(
+    box.left + point.x * box.width,
+    box.top + point.y * box.height,
+  );
+  const nav = surface?.closest("#view-nav button");
+  const badge = markers.find((m) => m.button === surface);
+  if (!nav && !badge && surface !== renderer.domElement) {
     dwell = null;
     return;
   }
+  const part = nav ? null : (badge?.shell ?? screenHit(point.x, point.y));
+  const action = nav || (!part && inspecting ? el("back") : null);
+  const target = action || part;
+  if (!target) {
+    dwell = null;
+    return;
+  }
+  const duration = action ? 800 : 380;
+  if (
+    target !== dwell?.target ||
+    side !== dwell.side ||
+    time - dwell.last > 200 ||
+    (action && Math.hypot(point.x - dwell.x, point.y - dwell.y) > 0.032)
+  )
+    dwell = { target, side, time, x: point.x, y: point.y };
+  dwell.last = time;
   cursor.classList.add("pointing");
-  cursor.dataset.part = part.name;
-  if (part !== dwell?.part || side !== dwell.side) dwell = { part, side, time };
-  else if (time - dwell.time >= 380) {
-    choosePart(part);
-    pointed = gesture.point;
+  cursor.dataset.part = action ? action.textContent : part.name;
+  if (action) {
+    cursor.classList.add("returning");
+    cursor.style.setProperty(
+      "--hold",
+      Math.min(100, (100 * (time - dwell.time)) / duration) + "%",
+    );
+  }
+  if (time - dwell.time >= duration) {
+    if (action) {
+      action.click();
+      returnLatched = side;
+    } else choosePart(part);
+    pointed = point;
+    dwell = null;
   }
 }
 hand.confirmedView = () => {
@@ -428,8 +547,7 @@ function fit(part, animate = false) {
     if (engine) {
       const winding = part?.name.startsWith("Display winding ");
       root.rotation.set(0.18, winding ? 0.85 : Math.PI / 2 - 0.12, -0.1);
-    }
-    else if (!part) root.rotation.set(-0.66, 0.32, -0.33);
+    } else if (!part) root.rotation.set(-0.66, 0.32, -0.33);
   } else if (lastMode === "file" || lastMode === "glider")
     root.rotation.set(0.82, -0.57, -0.12);
   else root.rotation.set(-0.35, 0.25, 0.05);
@@ -637,6 +755,7 @@ function install(parts, title, kind, newDrive = null) {
   el("model").querySelector('[value="file"]')?.remove();
   if (kind === "file") el("model").add(new Option(title, "file"));
   el("model").value = lastMode = kind;
+  layoutShowcase();
   hand.inspect = kind === "aircraft" ? inspectHand : null;
   inspecting = false;
   engine = null;
@@ -953,7 +1072,18 @@ async function init() {
   function resize() {
     if (renderer.xr.isPresenting || stage.clientHeight === 0) return;
     dirty = true;
+    const previousAspect = camera.aspect;
     camera.aspect = stage.clientWidth / stage.clientHeight;
+    if (
+      lastMode === "aircraft" &&
+      !inspecting &&
+      camera.aspect !== previousAspect
+    ) {
+      baseScale *=
+        Math.min(1.42, camera.aspect * 1.18) /
+        Math.min(1.42, previousAspect * 1.18);
+      applyZoom(zoom);
+    }
     camera.updateProjectionMatrix();
     renderer.setSize(stage.clientWidth, stage.clientHeight, false);
   }
@@ -976,12 +1106,14 @@ async function init() {
           domOverlay: { root: document.body },
         });
         xrSession = session;
+        layoutShowcase();
         shutdownCamera();
         session.addEventListener(
           "end",
           () => {
             grasp.clear();
             xrSession = null;
+            layoutShowcase();
             camera.position.set(0, 0, cameraHome);
             camera.quaternion.identity();
             el("xr").textContent = "Open in AR";

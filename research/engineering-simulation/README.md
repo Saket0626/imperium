@@ -13,6 +13,10 @@ Double-click **Open Spatial Workbench.cmd** in this folder on Windows, or run `p
 
 ### Aircraft showcase
 
+The aircraft fills the browser below the camera bar. For the entire display, choose **Controls → Enter full screen**. Select **Start camera** to see a larger mirrored preview directly on the scene. The whole incoming frame maps edge to edge to the viewing area. The dots on the preview show where each hand is aiming. **Controls** also opens the assembly picker and inspection tools.
+
+In a close-up, extend index and middle fingers together and hold over empty space for 0.8 seconds. The ring fills, then takes you back one level. Lower your fingers before repeating. You can also click **Back one level** or **Home**, or hold the same gesture over either button. **Home** returns directly to the entire aircraft.
+
 The local showcase uses the supplied Blender artwork from `f-22-raptor-fighter-jet-free.zip`. The export retains 40,696 triangles, UVs, corner normals and four 4096-pixel material maps. The viewer groups the exterior by surface for picking. Inside either engine view, the illustrative display insert has its own individually selectable meshes. The display insert is an interaction model with arbitrary dimensions. Its components and wiring do not document the actual aircraft.
 
 Click either engine directly on the jet or click its attached label. The view moves into that engine, with the airframe faded around it. Click a fan blade, a wire or a screw. Click the center hub to reveal the illustrative electric motor, then click a winding or bearing. Each engine has its own parts at a fixed position in the scene. **Back one level** retraces the selection and **Fit view** returns to the aircraft. Hold a display screw for about two-thirds of a second to remove it. **Restore display screw** puts it back on that side.

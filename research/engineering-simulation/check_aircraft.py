@@ -45,6 +45,7 @@ def check(chrome, output):
                     postMessage(m) {
                       if(m.kind==='init') { setTimeout(()=>this.onmessage?.({data:{kind:'ready'}}),0);return; }
                       const width=m.image.width,height=m.image.height;
+                      window.workerSize=[width,height];
                       m.image.close();
                       const h=Array.from({length:21},()=>({x:.5,y:.59,z:0}));
                       h[0].y=.78;h[9].y=.56;h[5].x=.43;h[17].x=.57;
@@ -86,6 +87,42 @@ def check(chrome, output):
                         + ").value;s.dispatchEvent(new Event('change'))})()"
                     )
                     js("new Promise(r=>setTimeout(r,500))")
+
+                def full_view():
+                    return js("""(()=>{
+                      const s=document.querySelector('#stage').getBoundingClientRect();
+                      const h=document.querySelector('header').getBoundingClientRect();
+                      return s.left===0 && s.width===innerWidth && Math.abs(s.top-h.bottom)<1 &&
+                        Math.abs(s.bottom-innerHeight)<1 && document.documentElement.scrollHeight===innerHeight &&
+                        document.querySelectorAll('header button').length===1 && !!document.querySelector('header #camera');
+                    })()""")
+
+                assert full_view()
+                click("#show-tools")
+                assert js("document.querySelector('#model').getBoundingClientRect().width>0")
+                # Native full screen needs an actual user-activated click.
+                rpc("Page.bringToFront")
+                rpc("Emulation.setFocusEmulationEnabled", enabled=True)
+                for entering in (True, False):
+                    if not entering:
+                        click("#show-tools")
+                    fx, fy = js("""(()=>{
+                      const b=document.querySelector('#fullscreen').getBoundingClientRect();
+                      return [b.left+b.width/2,b.top+b.height/2];
+                    })()""")
+                    for event, buttons in (("mousePressed", 1), ("mouseReleased", 0)):
+                        rpc(
+                            "Input.dispatchMouseEvent",
+                            type=event,
+                            x=fx,
+                            y=fy,
+                            button="left",
+                            buttons=buttons,
+                            clickCount=1,
+                        )
+                    until(lambda: js("!!document.fullscreenElement") == entering)
+                    until(lambda: js("document.querySelector('#tools').hidden"))
+                until(full_view)
 
                 def locate(prefix, engine_button=None):
                     # Locate a visible triangle through the user-facing hover
@@ -270,6 +307,27 @@ def check(chrome, output):
                 pose("open", delay=550, shiftX=0, shiftY=0)
                 js("window.pose='point'")
                 until(lambda: js("document.querySelector('#part').selectedOptions[0].text==='Fan hub'"))
+                # Point well clear of the hub. Break the hold, then finish a
+                # fresh one. Continuing the same pose must not pop two levels.
+                pose("open", delay=550)
+                pose("point", shiftX=0.29, shiftY=-0.21, delay=380)
+                until(lambda: js("document.querySelector('#aim-other').classList.contains('returning')"))
+                pose("open", delay=220)
+                assert js("document.querySelector('#name').textContent==='Fan hub'")
+                pose("point", delay=1050)
+                until(lambda: js("document.querySelector('#name').textContent==='Port engine exterior'"))
+                pose("point", delay=1100)
+                assert js("document.querySelector('#name').textContent==='Port engine exterior'")
+                pose("open", shiftX=0, shiftY=0)
+                home_x, home_y = js("""(()=>{
+                  const b=document.querySelector('#stage').getBoundingClientRect();
+                  const r=document.querySelector('#fit').getBoundingClientRect();
+                  return [(r.left+r.width/2-b.left)/b.width,(r.top+r.height/2-b.top)/b.height];
+                })()""")
+                pose("point", shiftX=0.5 - home_x, shiftY=home_y - 0.5, delay=1080)
+                until(lambda: js("document.querySelector('#name').textContent==='F-22 Raptor'"))
+                pose("open", shiftX=0, shiftY=0)
+                choose("Port engine exterior")
                 choose("Display screw 2")
                 js("window.pose='open';new Promise(r=>setTimeout(r,300))")
                 js(f"window.touchX={1 - (x - bounds['x']) / bounds['width']};window.pose='pinch'")
@@ -278,13 +336,70 @@ def check(chrome, output):
                     seconds=5,
                 )
                 click("#screw")
+                click("#fit")
+                assert js("document.querySelector('#name').textContent==='F-22 Raptor'")
+                # Change the incoming stream, independently of the stage shape.
+                for w, h in [(960, 540), (540, 960)]:
+                    js(f"testFeedCanvas.width={w};testFeedCanvas.height={h}")
+                    until(
+                        lambda: js(f"""(()=>{{
+                      const v=document.querySelector('#feed'),r=v.getBoundingClientRect();
+                      return v.videoWidth==={w} && v.videoHeight==={h} &&
+                        Math.abs(r.width/r.height-{w / h})<.015 && r.width>120 &&
+                        workerSize[0]==={round(w * 640 / max(w, h))} && workerSize[1]==={round(h * 640 / max(w, h))};
+                    }})()""")
+                    )
+                    pose("point", shiftX=0.23, shiftY=-0.16)
+                    assert js("""(()=>{
+                      const normalized=(id,box)=>{
+                        const r=document.querySelector(id).getBoundingClientRect();
+                        const b=document.querySelector(box).getBoundingClientRect();
+                        return [(r.left+r.width/2-b.left)/b.width,(r.top+r.height/2-b.top)/b.height];
+                      };
+                      return [normalized('#feed-right','#feed'),normalized('#aim-other','#stage')]
+                        .every(([x,y])=>Math.abs(x-.27)<.012 && Math.abs(y-.34)<.012);
+                    })()"""), "Preview and stage must track the same mirrored point"
+                screenshot("camera-preview")
                 click("#camera")
                 assert js("testStream.getTracks().every(t=>t.readyState==='ended')")
                 js("clearInterval(testTimer)")
+                rpc(
+                    "Emulation.setDeviceMetricsOverride",
+                    width=390,
+                    height=844,
+                    deviceScaleFactor=1,
+                    mobile=True,
+                )
+                until(full_view)
+                until(
+                    lambda: js("""[...document.querySelectorAll('#engine-targets button')].every(b=>{
+                  const r=b.getBoundingClientRect(); return r.width>0 && r.left>=0 && r.right<=innerWidth;
+                })""")
+                )
+                screenshot("phone-layout")
+
+                def switch_model(value):
+                    js(
+                        "(()=>{const s=document.querySelector('#model');s.value="
+                        + json.dumps(value)
+                        + ";s.dispatchEvent(new Event('change'))})()"
+                    )
+
+                click("#show-tools")
+                switch_model("module")
+                until(
+                    lambda: js(
+                        "!document.body.classList.contains('showcase') && !!document.querySelector('.bar #camera')"
+                    )
+                )
+                switch_model("aircraft")
+                until(full_view)
                 print(
                     "Canvas picks on both engines, isolated fan and hub drilldown, blade, winding, lead, "
                     "held screw removal and restore passed. Continuous orbit, pan, two-way 2.4x zoom, "
-                    "pinch-release selection and two-finger focus passed."
+                    "pinch-release selection and two-finger focus passed. Empty-space hold, cancellation, "
+                    "single-level latch, hands-free Home, landscape/portrait camera mapping, "
+                    "phone layout and workbench round-trip passed."
                 )
         finally:
             http.shutdown()

@@ -242,7 +242,14 @@ export class HandInput {
       }
     }
     if (!Number.isFinite(age) || age < 0 || data.time <= this.lastTime) return;
-    if (data.time - this.lastTime > MAX_SCREEN_SAMPLE_GAP_MS) this.clearHands();
+    if (
+      data.time - this.lastTime > MAX_SCREEN_SAMPLE_GAP_MS ||
+      data.width !== this.frameWidth ||
+      data.height !== this.frameHeight
+    )
+      this.clearHands();
+    this.frameWidth = data.width;
+    this.frameHeight = data.height;
     this.lastTime = data.time;
     const { landmarks = [], handedness = [] } = data.result ?? {};
     if (
@@ -482,8 +489,7 @@ export class HandInput {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          resizeMode: { ideal: "none" },
           frameRate: { ideal: 60 },
         },
         audio: false,
@@ -528,14 +534,13 @@ export class HandInput {
         const time = (submitted = latest);
         submittedPixels = latestPixels;
         try {
-          const width = this.video.videoWidth;
+          const { videoWidth: width, videoHeight: height } = this.video;
+          const scale = 640 / Math.max(width, height);
           const options =
-            width > 640
+            scale < 1
               ? {
-                  resizeWidth: 640,
-                  resizeHeight: Math.round(
-                    (640 * this.video.videoHeight) / width,
-                  ),
+                  resizeWidth: Math.max(1, Math.round(width * scale)),
+                  resizeHeight: Math.max(1, Math.round(height * scale)),
                 }
               : {};
           const image = await createImageBitmap(this.video, options);

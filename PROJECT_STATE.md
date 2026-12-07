@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Full-window aircraft and hands-free return
+
+The aircraft fills the viewport under a single camera control. A two-finger point held steadily on empty space for 800 ms returns one inspection level. A ring shows progress. Holding over Home returns to the full aircraft. Lowering the fingers re-arms the gesture. The larger mirrored preview preserves the incoming frame shape and shows both hand cursors. Camera capture requests native framing where supported, and tracker and optical-motion inputs downsample the complete frame proportionally.
+
+Chromium checks exercise an interrupted hold, a sustained hold that goes back exactly once, and a hands-free Home from an engine. Generated landscape and portrait streams verify the actual tracker input dimensions and cursor placement on the preview and stage. Desktop and phone-sized layouts fill the viewport. The optical field of view of the owner's physical webcam was not measured. [Showcase controls and browser checks](research/engineering-simulation/README.md)
+
 ## Click from the aircraft into either engine
 
 The viewer places a separate illustrative electric fan assembly inside each engine exterior. Clicking the rendered engine frames its fan in place. Clicking a blade frames that blade. Clicking the hub exposes its rotor, bearing and six windings. The surrounding aircraft remains visible through the transitions. Each side owns its wires and removable display screws. These are original visualization components with arbitrary dimensions.

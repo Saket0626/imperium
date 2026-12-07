@@ -96,13 +96,11 @@ export function motionSampler() {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
   return (video, time) => {
-    const height = Math.min(
-      192,
-      Math.max(
-        1,
-        Math.round((canvas.width * video.videoHeight) / video.videoWidth),
-      ),
-    );
+    if (!video.videoWidth || !video.videoHeight) return null;
+    const scale = Math.min(144 / video.videoWidth, 192 / video.videoHeight);
+    const width = Math.max(1, Math.round(video.videoWidth * scale));
+    const height = Math.max(1, Math.round(video.videoHeight * scale));
+    if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     ctx.drawImage(video, 0, 0, canvas.width, height);
     const rgba = ctx.getImageData(0, 0, canvas.width, height).data;
