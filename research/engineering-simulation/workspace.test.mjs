@@ -4,10 +4,34 @@ import { readFileSync } from "node:fs";
 import * as T from "./workspace/vendor/three/three.module.min.js";
 import { HandInput } from "./workspace/hand-control.mjs";
 import { HandView } from "./workspace/hand-view.mjs";
+import { InspectionGesture } from "./workspace/inspection-gesture.mjs";
 import { SpatialGrab } from "./workspace/xr-grab.mjs";
 import { pairTransform } from "./workspace/screen-transform.mjs";
 import { palmMotion } from "./workspace/palm-motion.mjs";
 import { parseOBJ } from "./workspace/mesh.mjs";
+
+test("five-finger zoom needs a deliberate gather and returns control after a partial opening", () => {
+  const gesture = new InspectionGesture();
+  const closed = { compact: true, spread: 0.28 },
+    partial = { compact: false, spread: 0.9 },
+    open = { compact: false, spread: 1.5 };
+  const update = (time, pose) => gesture.update("Left", pose, time);
+  assert.equal(update(0, open), null);
+  update(30, closed);
+  assert.equal(update(60, open), null);
+  update(100, closed);
+  update(200, closed);
+  update(260, closed);
+  assert(update(300, partial).scale > 1);
+  assert.equal(update(330, partial).scale, 1);
+  assert.equal(update(375, closed), null);
+  assert.equal(update(420, open), null);
+  update(450, closed);
+  update(570, closed);
+  update(610, closed);
+  assert.equal(update(650, null), null);
+  assert.equal(update(700, open), null);
+});
 
 test("OBJ names and triangles survive Blender-style slash and negative indices", () => {
   const parts = parseOBJ(

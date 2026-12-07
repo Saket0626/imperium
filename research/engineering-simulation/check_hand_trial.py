@@ -22,7 +22,7 @@ def check(chrome, output, cycle=False):
                 protocol = "&cycle=1" if cycle else ""
                 rpc(
                     "Page.navigate",
-                    url=f"http://127.0.0.1:{http.server_port}/?trial={http.token}{protocol}#glider",
+                    url=f"http://127.0.0.1:{http.server_port}/?trial={http.token}{protocol}#fixture",
                 )
                 until(lambda: js("document.querySelector('#trial')?.hidden===false"), seconds=20)
                 assert not list(Path(temp).iterdir())

@@ -1,4 +1,5 @@
 import { observation } from "./grip.mjs";
+import { InspectionGesture, inspectionPose } from "./inspection-gesture.mjs";
 import { motionSampler, palmMotion } from "./palm-motion.mjs";
 
 // Screen-only interaction; source cadence and prediction age are different clocks.
@@ -143,9 +144,12 @@ export class HandInput {
     this.generation = 0;
     this.transformPair = transformPair;
     this.tracks = new Map();
+    this.inspectionGesture = new InspectionGesture();
     this.lastTime = -Infinity;
   }
   clearHands() {
+    this.inspectionGesture.reset();
+    this.inspect?.(null);
     this.reference = this.preview = null;
     this.pairFingers = null;
     this.emptyPairSince = null;
@@ -268,6 +272,8 @@ export class HandInput {
         if (!frame) continue;
         frame.confidence = label?.score;
         frame.knuckles = [hand[5], hand[17]];
+        if (this.inspect && landmarks.length === 1 && label?.score >= 0.85)
+          frame.inspection = inspectionPose(hand, data.width, data.height);
         if (
           firstPalm &&
           Math.hypot(
@@ -375,18 +381,35 @@ export class HandInput {
       }
     }
     const paused = !!this.pairFingers && held.length < 2;
-    const control = paused
-      ? ""
-      : held.map((h) => h.side + h.track.held).join("+");
+    const [singleSide, singleFrame] =
+      observed.size === 1 ? observed.entries().next().value : [];
+    const inspection = this.inspectionGesture.update(
+      singleSide,
+      !paused && this.inspect && singleFrame?.inspection,
+      data.time,
+    );
+    const control =
+      paused || inspection
+        ? ""
+        : held.map((h) => h.side + h.track.held).join("+");
     for (const [slot, side] of ["Left", "Right"].entries()) {
       const track = observed.has(side) ? this.tracks.get(side) : null;
       const pick =
         !paused &&
+        !inspection &&
         held.length === 1 &&
         held[0].acquired &&
         held[0].side === side &&
         track.held === "index";
-      this.aim(track?.cursor ?? null, pick, Boolean(track?.held), slot);
+      this.aim(
+        inspection?.point && track
+          ? { ...inspection.point, aperture: 1 }
+          : (track?.cursor ?? null),
+        pick,
+        Boolean(track?.held) && !inspection,
+        slot,
+        held.length === 1 && !paused,
+      );
     }
     if (control && control === this.control) {
       if (
@@ -408,24 +431,29 @@ export class HandInput {
       }
     }
     this.control = control;
+    this.inspect?.(inspection, data.time, singleSide);
     this.onTrialFrame?.(data, now, observed);
     const tracks = [...this.tracks.values()].filter((t) => !t.missing);
     this.report(
-      paused
-        ? "Zoom paused · bring both hands back into view. Open and pinch again if needed."
-        : held.length === 2
-          ? "Two hands engaged · spread, slide or twist"
-          : held.length
-            ? held[0].track.held === "middle"
-              ? "Pan engaged · move your hand"
-              : "Pinch engaged · move your hand"
-            : tracks.some((t) => t.candidate)
-              ? "Pinch detected"
-              : tracks.some((t) => t.armed.index)
-                ? "Hand ready · pinch to grab"
-                : age > MAX_SCREEN_FRAME_AGE_MS
-                  ? "Late camera frame · open to resume"
-                  : "Show an open hand to begin",
+      inspection?.point
+        ? "Two fingers · hold steady over a part to focus"
+        : inspection?.scale
+          ? "Fingertip zoom · open your hand to enlarge"
+          : paused
+            ? "Zoom paused · bring both hands back into view. Open and pinch again if needed."
+            : held.length === 2
+              ? "Two hands engaged · spread, slide or twist"
+              : held.length
+                ? held[0].track.held === "middle"
+                  ? "Pan engaged · move your hand"
+                  : "Pinch engaged · move your hand"
+                : tracks.some((t) => t.candidate)
+                  ? "Pinch detected"
+                  : tracks.some((t) => t.armed.index)
+                    ? "Hand ready · pinch to grab"
+                    : age > MAX_SCREEN_FRAME_AGE_MS
+                      ? "Late camera frame · open to resume"
+                      : "Show an open hand to begin",
     );
   }
   async start() {

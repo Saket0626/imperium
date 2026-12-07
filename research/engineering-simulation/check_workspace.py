@@ -42,13 +42,13 @@ def run(chrome, output):
                 screenshot,
             ):
                 rpc("Page.addScriptToEvaluateOnNewDocument", source=SETUP)
-                rpc("Page.navigate", url=f"http://127.0.0.1:{http.server_port}/")
+                rpc("Page.navigate", url=f"http://127.0.0.1:{http.server_port}/#fixture")
 
                 def wait(expr, seconds=20):
                     return until(lambda: js(expr), seconds=seconds)
 
                 wait("document.querySelector('#part')?.options.length>2")
-                module_count = js("document.querySelector('#part').length-1")
+
 
                 def choose(id, value):
                     js(
@@ -59,6 +59,9 @@ def run(chrome, output):
                         + ";e.dispatchEvent(new Event('change'));})()"
                     )
 
+                choose("model", "module")
+                wait("document.querySelector('#name').textContent==='Finger module'")
+                module_count = js("document.querySelector('#part').length-1")
                 choose("model", "gear")
                 wait("document.querySelector('#name').textContent==='Planetary drive'")
                 click("#solve")

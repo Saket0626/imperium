@@ -78,7 +78,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     with trial_server(options.directory) as http:
         protocol = "&cycle=1" if options.cycle else ""
-        address = f"http://127.0.0.1:{http.server_port}/?trial={http.token}{protocol}#glider"
+        address = f"http://127.0.0.1:{http.server_port}/?trial={http.token}{protocol}#aircraft"
         print(address, flush=True)
         if not options.no_browser:
             webbrowser.open(address)

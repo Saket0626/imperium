@@ -130,8 +130,10 @@ def run(args):
                     "Page.addScriptToEvaluateOnNewDocument",
                     source=SETUP.replace("PHOTOS", json.dumps(photos)).replace("LANDMARKS_ONLY", json.dumps(args.landmarks_only)),
                 )
-                rpc("Page.navigate", url=f"http://127.0.0.1:{http.server_port}/#glider")
-                until(lambda: js("document.querySelector('#name')?.textContent==='Desk glider'"), seconds=25)
+                scene = "aircraft" if args.aircraft else "fixture"
+                rpc("Page.navigate", url=f"http://127.0.0.1:{http.server_port}/#{scene}")
+                until(lambda: js("document.querySelector('#part')?.options.length>2"), seconds=30)
+                assert js("document.querySelector('#name').textContent") == ("F-22 Raptor" if args.aircraft else "Desk glider")
                 click("#camera")
 
                 def expect(label):
@@ -288,6 +290,7 @@ if __name__ == "__main__":
     parser.add_argument("--pinch-photo", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--landmarks-only", action="store_true", help="Replay with the optional image preview unavailable")
+    parser.add_argument("--aircraft", action="store_true", help="Replay with aircraft inspection gestures enabled")
     parser.add_argument(
         "--chrome", type=Path, default=Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
     )

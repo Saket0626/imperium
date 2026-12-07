@@ -2,7 +2,7 @@ import { observation } from "./grip.mjs";
 
 const steps = [
   "Show one open hand. Then pinch and hold still.",
-  "Keep pinching. Turn the glider left, then right.",
+  "Keep pinching. Turn the model left, then right.",
   "Add your other hand. Pinch with both, spread, then squeeze.",
   "Release one hand. Move the other, then release it.",
   "Try the gesture that bothers you most.",
@@ -10,11 +10,11 @@ const steps = [
 const cycleSteps = [
   "Show both open hands to the camera.",
   "Pinch and hold with one hand.",
-  "Keep pinching and turn the glider left.",
-  "Reverse direction and turn the glider right.",
+  "Keep pinching and turn the model left.",
+  "Reverse direction and turn the model right.",
   "Keep your first grip and pinch with your other hand too.",
-  "Spread your hands to enlarge the glider.",
-  "Bring your hands closer to shrink the glider.",
+  "Spread your hands to enlarge the model.",
+  "Bring your hands closer to shrink the model.",
   "Open just one hand while the other stays pinched.",
 ];
 const round = (n) => (Number.isFinite(n) ? Math.round(n * 10000) / 10000 : -1);

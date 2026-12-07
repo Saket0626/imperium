@@ -4,11 +4,26 @@ Double-click **Open Spatial Workbench.cmd** in this folder on Windows, or run `p
 
 | In the workbench | Try it |
 | --- | --- |
+| F-22 Raptor | Click an exterior region or point at it with two extended fingers. The view frames the selection and fades the surrounding surfaces. Choose an engine exterior to explore an illustrative fan, blades, wiring and removable display screws in the same scene. |
 | Finger module | Inspect 19 exported A2 hardware meshes. Select the cell tray, focus it, isolate it, then use **Fit view** to return. |
-| Desk glider or your OBJ | Bring a virtual assembly onto the screen without a physical part present. Orbit, move, scale, and select named parts. For Blender export, enable **Triangulated Mesh** and preserve object names. File selection reads geometry into browser memory. Materials, textures, engineering units and boundary conditions are outside this importer. [Blender OBJ export](https://docs.blender.org/manual/en/4.4/files/import_export/obj.html) |
+| Your OBJ | Bring a virtual assembly onto the screen without a physical part present. Orbit, move, scale, and select named parts. For Blender export, enable **Triangulated Mesh** and preserve object names. File selection reads geometry into browser memory. Materials, textures, engineering units and boundary conditions are outside this importer. [Blender OBJ export](https://docs.blender.org/manual/en/4.4/files/import_export/obj.html) |
 | Planetary drive | Set the sun speed, run one second, and scrub the result. Changing the input retires the previous motion. The local Python solver supplies the scene frames and reported speeds. |
 | Camera motion | Show either open hand. Pinch thumb and index to use the selected tool. Keep your index extended and pinch thumb to middle finger for a one-hand pan. Open and pinch the other hand to use both together. Camera frames and landmarks stay transient on the device. |
 | Compatible AR headset | **Open in AR** appears as an enabled control when the browser reports immersive AR. The scene starts in front of the viewer. A tracked select on a part grabs it. A second tracked select scales around the midpoint. Physical headset acceptance and a secure delivery path for a standalone remote headset remain open. The launcher serves the local machine only. [WebXR session lifecycle](https://developer.mozilla.org/en-US/docs/Web/API/WebXR_Device_API/Lifecycle) |
+
+### Aircraft showcase
+
+The local showcase uses the supplied Blender artwork from `f-22-raptor-fighter-jet-free.zip`. The export retains 40,696 triangles, UVs, corner normals and four 4096-pixel material maps. The viewer groups the exterior by surface for picking. Inside either engine view, the illustrative display insert has its own individually selectable meshes. The display insert is an interaction model with arbitrary dimensions. Its components and wiring do not document the actual aircraft.
+
+Start the camera. Gather all five fingertips for a moment, then open the hand to enlarge the model. To focus, extend index and middle fingers together, curl the other two and aim until the ring highlights the target. Move to another part and hold steady to focus again. Mouse clicks and the **Parts** menu also focus. On a display screw, hold the mouse or a single index pinch for about two-thirds of a second to remove it. Use **Restore display screw**, **Back one level**, or **Fit view** to return. Removal is per engine and lasts for the current scene.
+
+The source archives and generated aircraft assets stay local. To reproduce on this machine from the repository root, run the following with the local Blender Python environment (Python 3.11, `bpy==4.3.0`, `numpy<2`). Without the artwork the launcher offers the finger module.
+
+```powershell
+& .vance/blender-workbench/Scripts/python.exe -B research/engineering-simulation/build_aircraft.py ../f-22-raptor-fighter-jet-free.zip
+$env:PYTHONPATH='prototype;ops'
+& .venv/Scripts/python.exe -B research/engineering-simulation/check_aircraft.py --output .vance/raptor-showcase
+```
 
 ### First hands-on test
 
@@ -36,7 +51,7 @@ To reproduce, download the [open-hand image](https://storage.googleapis.com/medi
 
 ![Local OBJ assembly open in the VANCE spatial workbench](evidence/desktop-import.png)
 
-Use your ordinary monitor, seated at normal working distance. Select **Desk glider**, acquire a wing in **Pick part**, turn the model in **Orbit**, and enlarge it in **Scale**. Open your hand, move it away, and verify the model stays put. Repeat with the hand briefly out of view. Report any missed grabs, jumps after release, and the frame-age p50, p95 and late-frame count shown while tracking. Those timings end at the browser callback. Physical motion-to-photon latency needs an external reference. Keep the physical headset and board trials separate.
+Use your ordinary monitor, seated at normal working distance. Select **F-22 Raptor**, acquire a wing in **Pick part**, turn the model in **Orbit**, and enlarge it in **Scale**. Open your hand, move it away, and verify the model stays put. Repeat with the hand briefly out of view. Report any missed grabs, jumps after release, and the frame-age p50, p95 and late-frame count shown while tracking. Those timings end at the browser callback. Physical motion-to-photon latency needs an external reference. Keep the physical headset and board trials separate.
 
 The Chromium check exercises 19 hardware meshes, six imported glider parts, part isolation, refitting, corrected solver output, and the local MediaPipe worker with a generated video stream. The JS tests exercise fresh pinch, loss and reacquisition using synthetic landmarks, Blender OBJ indices, and headset controller transforms using simulated poses. Human tracking comfort, physical glasses, and full VANCE chat integration remain open. Arbitrary imported meshes currently support inspection. The A5 fixture supports kinematic simulation.
 

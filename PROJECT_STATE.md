@@ -1,5 +1,11 @@
 # VANCE project state
 
+## F-22 exterior and interactive fan showcase
+
+The local workbench now opens the supplied F-22 Blender artwork with 40,696 source triangles, four 4K texture maps and 18 selectable exterior regions. Either engine exterior opens an illustrative fan in the same scene. Its 31 selectable components include 18 blades, three leads and four removable display screws. Their geometry and arrangement are original display elements. The source archives and derived exterior assets live on the owner's machine. The repository includes the reproducible Blender conversion and interactive viewer.
+
+Chromium exercised the exterior, wing, cockpit, engine, blade and lead selections, mouse and index-pinch screw removal, restoration, back navigation, five-fingertip zoom and two-finger pointing. The two new gestures used controlled landmark input. Browser photo replay separately exercised ordinary one-hand turning and two-hand zoom through the local tracker on the Raptor. All 18 workspace tests passed. Physical comfort and recognition of the new gestures on the owner's webcam are open. [Build and inspection controls](research/engineering-simulation/README.md)
+
 ## Pinch release and re-grab on the desk workbench
 
 The owner flagged “pinch and hold” and “release one hand” in the latest trial (1,268 tracker readings). Median thumb–index gaps while the tracker reported an index grip were 0.13 and 0.15 palm lengths for the two sides. The previous release threshold was 0.52. The recording measures projected fingertip gaps and recognized state. It cannot date the instant the owner intended to let go.
