@@ -255,6 +255,28 @@ class VoiceServiceTests(unittest.TestCase):
             f"/voice/turn?call={call_sid}&turn={sequence}", call_sid=call_sid, fields={"SpeechResult": text}
         )
 
+    def test_gather_reads_pending_review_without_speaking_identifiers(self):
+        self.authenticate()
+        task = self.store.enqueue(
+            "owner", "action", {"name": "calendar.create", "arguments": {"summary": "Private project"}},
+            "call-review", state="proposed",
+        )
+        self.assertEqual(self.turn("What needs my approval?")[0], "200 OK")
+        self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        self.assertIn("New calendar event", body)
+        self.assertNotIn(task, body)
+        self.assertNotIn("Private project", body)
+        self.assertEqual(self.store.task(task)["state"], "proposed")
+        self.assertEqual(self.turn("Show my pending reviews", sequence=2)[0], "200 OK")
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        self.assertTrue(self.store.cancel("owner", task))
+        _, refreshed = self.request(f"/voice/result?call={CALL}&turn=2")
+        self.assertIn("no pending", refreshed)
+        self.assertNotIn("New calendar event", refreshed)
+        self.assertEqual(self.model.contexts, [])
+
     def wait_turn(self, *, call_sid=CALL, sequence=1, runtime=None):
         runtime = runtime or self.runtime
         deadline = time.monotonic() + 3

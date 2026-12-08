@@ -89,6 +89,7 @@ class StudioListenHostTests(unittest.TestCase):
             ("Mm, just listen.", "Please resume conversation."),
             ("Actually, please just listen.", "Actually, you can answer now."),
             ("Just listen?", "Mm, can you please speak now?"),
+            ("Could you just listen for now?", "You can respond now."),
         )
         ignored = (
             "Actually, Friday.",

@@ -15,7 +15,7 @@ from . import company_guide
 from .contracts import ProviderError
 from .profiles import effective_profile, is_ending, render_event
 from .store import encode, expire_carrier_sessions, identity, utc
-from .work_status import HOME_CAPABILITIES, google_write_rate_limited
+from .work_status import HOME_CAPABILITIES, google_write_rate_limited, is_overview
 
 
 VERSION = "vance-presence-2026-11-22-v6"
@@ -55,7 +55,8 @@ _HUMAN_CONTACT_REQUEST = re.compile(
     r"(?:(?:i (?:want|need|would like) to|i'd (?:rather|like to)|(?:can|could|may) i|"
     r"(?:can|could) you (?:please )?help me|help me|please|let me) )?"
     r"(?:(?:talk|speak|connect) (?:to|with)|contact) "
-    r"(?:a (?:real person|person|human)|someone(?: i trust)?)(?: (?:now|instead|please))*"
+    r"(?:a (?:real person|person|human)|someone(?: i trust)?|(?P<professional>my (?:therapist|counselor|counsellor)))"
+    r"(?: (?:now|instead|please))*"
 )
 _LOCAL_FALLBACK = (
     "I can't continue the conversation right now. "
@@ -1013,13 +1014,17 @@ def browser_home_drafts(store, account_id, command, live):
         }
 
 
-def human_contact_reply(text):
+def human_contact_reply(text, context):
     """Explicit human-contact requests bypass inference; no contact is dispatched."""
     normalized = text.strip().casefold().replace("’", "'").rstrip(".!? ")
-    if _HUMAN_CONTACT_REQUEST.fullmatch(normalized):
-        return (
-            "You can call or text someone you trust. If you're with a crew, use your separate human channel."
-        )
+    match = _HUMAN_CONTACT_REQUEST.fullmatch(normalized)
+    if match:
+        if professional := match["professional"]:
+            role = professional.removeprefix("my ")
+            return f"Use your usual number or patient portal to reach your {role}. I'll leave you space to do that."
+        if context in {"habitat", "drycrew"}:
+            return "You can call or text someone you trust, or use your crew's separate human channel."
+        return "You can call or text someone you trust. We can pause here."
     return None
 
 
@@ -1133,7 +1138,8 @@ def respond(
     if (
         parse_preference_command(text, account["preferences"], channel=channel) is not None
         or re.fullmatch(r"(?i)(approve|cancel|status)\s+[a-f0-9]{32}", text.strip())
-        or text.upper() in {"HELP", "STATUS", "START", "STOP"}
+        or is_overview(text)
+        or text.upper() in {"START", "STOP"}
     ):
         return None  # Keep the existing authenticated controls and exact approval path.
     if binding["command"] == "off":
@@ -1477,7 +1483,7 @@ def respond(
             "robotic": "I'll pause here.",
             "friend": "Okay. I'll leave you some space.",
         }[profile], None
-    human_reply = human_contact_reply(text)
+    human_reply = human_contact_reply(text, context)
     if human_reply:
         return human_reply, None
     if state["muted"]:

@@ -388,7 +388,7 @@ class VoiceRuntime:
 
     def refresh_reply(self, call_sid, sequence):
         """Load the bound assistant reply or refresh its selected task status."""
-        from .work_status import refresh, UNAVAILABLE
+        from .work_status import PENDING_REVIEWS_TARGET, VERSION, refresh, UNAVAILABLE
 
         event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
         with self.store.db() as db:
@@ -413,9 +413,16 @@ class VoiceRuntime:
             ):
                 return row["content"]  # A prepared clarification has no outcome to refresh.
             target_id = snapshot.get("home_draft_id", snapshot.get("task_id"))
+            pending_reviews = (
+                target_id is None and snapshot.get("version") == VERSION
+                and snapshot.get("resolution") == "overview"
+                and snapshot.get("status_target") == PENDING_REVIEWS_TARGET
+            )
         except (AttributeError, KeyError, TypeError, ValueError):
             return UNAVAILABLE
-        if type(target_id) is not str or not _OPERATION.fullmatch(target_id):
+        if pending_reviews:
+            target_id = PENDING_REVIEWS_TARGET
+        elif type(target_id) is not str or not _OPERATION.fullmatch(target_id):
             return UNAVAILABLE
 
         self.pilot.sync_google_disconnect(self.account_id)

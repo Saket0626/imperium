@@ -90,6 +90,18 @@ class OfflineOwnerTests(unittest.TestCase):
             self.assertEqual(len(http.calls), 5)
         return task["id"]
 
+    def test_private_human_contact_works_without_model_or_connection(self):
+        self.build_offline()
+        self.turn("Company on personal")
+        self.pilot.reasoner = None
+        for request, expected in (("Could I speak to my therapist?", "your therapist"),
+                                  ("I want to talk to a real person", "someone you trust")):
+            answer = self.turn(request)
+            self.assertIn(expected, answer["text"])
+            self.assertNotIn("crew", answer["text"])
+            self.assertIsNone(answer["action_id"])
+        self.assertFalse(self.model.calls)
+
     def old_local_approved(self):
         online = LocalVoiceSession(self.f.pilot, self.owner)
         self.addCleanup(online.close)

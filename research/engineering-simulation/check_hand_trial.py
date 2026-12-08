@@ -8,11 +8,17 @@ from threading import Thread
 
 from check_workspace import SETUP
 from hand_trial import trial_server
-from review_hand_trial import review
+from review_hand_trial import review, zoom_readings
 from test_voice_studio_workflow import browser, until
 
 
 def check(chrome, output, cycle=False):
+    trace = []
+    for mask, left, right in ((3, 1, 1), (3, 1, 2), (3, 0, 1), (1, 1, 1), (0, 0, 0)):
+        row = [0] * 21
+        row[5], row[13], row[20] = mask, left, right
+        trace.append(row)
+    assert zoom_readings(trace) == (1, 2, 2)
     with TemporaryDirectory() as temp, trial_server(Path(temp)) as http:
         thread = Thread(target=http.serve_forever, daemon=True)
         thread.start()

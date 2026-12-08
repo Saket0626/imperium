@@ -16,17 +16,22 @@ from .profiles import effective_profile, timezone_label
 
 VERSION = "vance-quick-replies-v2"
 CLOCK_VERSION = "vance-host-clock-v3"
-TIP_VERSION = "vance-host-tip-v1"
+TIP_VERSION = "vance-host-tip-v2"
 _UNSIGNED_NUMBER = r"(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?"
 _NUMBER = rf"-?{_UNSIGNED_NUMBER}"
 # A quoted bill and tip rate are arithmetic, not a payment authorization.
 # Accept only a standalone tip calculation with an exact nonnegative rate
 # and at most two decimal places in the bill. No implicit currency conversion.
+_TIP_RATE = r"(?P<rate>(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,2})?)\s*(?:%|percent)"
+_TIP_BILL = r"(?P<currency>\$)?(?P<bill>(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?)"
+_DINERS = r"(?P<diners>[2-9]|[1-9][0-9])"
 _TIP = re.compile(
     r"(?:(?:what is|what's|whats|calculate|how much is) (?:a )?)?"
-    r"(?P<rate>(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,2})?)\s*(?:%|percent) tip (?:on|for) "
-    r"(?P<currency>\$)?(?P<bill>(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?)"
-    r"(?:,? (?:and (?:the )?total|total too|including total))?"
+    rf"{_TIP_RATE} tip (?:on|for) {_TIP_BILL}"
+    rf"(?:,? (?:and (?:the )?total|total too|including total|split {_DINERS} ways))?"
+)
+_SPLIT_TIP = re.compile(
+    rf"split {_TIP_BILL} with (?:an? )?{_TIP_RATE} tip (?:between|among) {_DINERS} people"
 )
 _MATH = re.compile(
     rf"(?:(?:what is|what's|calculate)\s+)?({_NUMBER})\s*"
@@ -44,7 +49,21 @@ _WORD_VALUES = {word: value for value, word in enumerate(_SMALL_NUMBERS)} | dict
 )
 _SINGLE_DIGIT = "|".join(_SMALL_NUMBERS[1:10])
 _WORD_NUMBER = rf"(?:{'|'.join(_SMALL_NUMBERS)}|(?:{'|'.join(_TENS)})(?:[- ](?:{_SINGLE_DIGIT}))?)"
+_SPOKEN_SPLIT_TIP = re.compile(
+    rf"split (?P<bill>{_WORD_NUMBER}|(?:0|[1-9][0-9]{{0,8}})(?:\.[0-9]{{1,2}})?) (?P<currency>dollars?) "
+    rf"with (?:an? )?(?P<rate>{_WORD_NUMBER}|0|[1-9][0-9]{{0,2}}) percent tip "
+    rf"(?:between|among) (?P<diners>{_WORD_NUMBER}|[1-9][0-9]?) people"
+)
 _SPOKEN_OPERAND = rf"(?:{_NUMBER}|(?:negative |minus )?{_WORD_NUMBER})"
+_A5 = r"(?:a[- ]?5|a five)"
+_A5_SPEEDS = re.compile(
+    rf"(?:(?:calculate|show me|what are) (?:the )?)?{_A5} gear speeds at "
+    rf"(?P<rpm>{_SPOKEN_OPERAND}) (?:sun rpm|rpm (?:at|on) the sun(?: gear)?)"
+)
+_A5_CARRIER = re.compile(
+    rf"how fast (?:does|will) the {_A5} carrier (?:turn|spin) (?:if|when) the sun(?: gear)? "
+    rf"(?:turns|spins) at (?P<rpm>{_SPOKEN_OPERAND}) (?:rpm|r p m|revolutions per minute)"
+)
 _SPOKEN_MATH = re.compile(
     rf"(?:(?:what is|what's|calculate)\s+)?({_SPOKEN_OPERAND})\s+"
     rf"(plus|minus|times|multiplied by|divided by)\s+({_SPOKEN_OPERAND})"
@@ -265,20 +284,23 @@ def _clock_answer(normalized, profile, now, timezone_name):
 
 
 def _tip_answer(normalized, profile):
-    match = _TIP.fullmatch(normalized)
+    match = _TIP.fullmatch(normalized) or _SPLIT_TIP.fullmatch(normalized) or _SPOKEN_SPLIT_TIP.fullmatch(normalized)
     if match is None:
         return None
-    rate = Fraction(match["rate"])
+    rate = _spoken_operand(match["rate"])
     if rate > 100:
         # Could be intentional but requires clarification rather than a guess.
         return None
-    bill = Fraction(match["bill"])
+    diners = int(_spoken_operand(match["diners"])) if match["diners"] else None
+    if diners is not None and not 2 <= diners <= 99:
+        return None
+    bill = _spoken_operand(match["bill"])
     # Round the actual tip to cents half-up, then add it to the exact bill.
     # Fraction avoids binary-float rounding at e.g. 10% of 12.35.
     raw_cents = bill * rate
     tip_cents = (raw_cents + Fraction(1, 2)) // 1
     total_cents = bill * 100 + tip_cents
-    currency = match["currency"] or ""
+    currency = "$" if match["currency"] else ""
     def amount(cents):
         units, remainder = divmod(int(cents), 100)
         return f"{currency}{units}.{remainder:02d}"
@@ -289,6 +311,13 @@ def _tip_answer(normalized, profile):
         text = f"Tip: {tip}. Total: {total}."
     else:
         text = f"{tip} tip, so {total} total."
+    if diners is not None:
+        share, extra = divmod(int(total_cents), diners)
+        if extra:
+            # Assign whole cents so the shares always add up to the quoted total.
+            text += f" {extra} at {amount(share + 1)} and {diners - extra} at {amount(share)}."
+        else:
+            text += f" {amount(share)} per person."
     return QuickReply(text, "tip")
 
 
@@ -305,6 +334,19 @@ def answer(text, preferences, *, channel, now, timezone_name):
     tip = _tip_answer(normalized.replace("’", "'"), profile)
     if tip is not None:
         return tip
+    if gear := _A5_SPEEDS.fullmatch(normalized) or _A5_CARRIER.fullmatch(normalized):
+        from ..planetary import A5_TEETH, planetary_rates
+
+        sun = _spoken_operand(gear["rpm"])
+        if abs(sun) > 600:
+            return QuickReply("The A5 reference accepts sun speeds from -600 to 600 rpm.", "a5-range")
+        carrier, planet, _, _ = planetary_rates(*A5_TEETH, sun, 0)
+        return QuickReply(
+            f"In the ideal A5 model with the ring fixed and the sun at {_number(sun)} rpm, "
+            f"the carrier turns at {_number(carrier)} rpm and the planet spins at {_number(planet)} rpm.",
+            "a5-gear-speeds",
+            ({"kind": "analytical-reference", "version": "a5-fixed-ring-v1", "sun_rpm": str(sun)},),
+        )
     from .informal_language import VERSION as informal_version, definition
 
     if (sense := definition(normalized)) is not None:

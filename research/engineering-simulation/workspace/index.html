@@ -126,6 +126,15 @@
               value="0"
               disabled /></label
           ><small>Fixed ring · ideal rigid gearing</small>
+          <div class="pair">
+            <button id="pin-run" disabled>Pin baseline</button>
+            <button id="clear-baseline" hidden>Clear baseline</button>
+          </div>
+          <table id="run-comparison" hidden>
+            <caption>Speed comparison (rpm)</caption>
+            <thead><tr><th scope="col">Part</th><th scope="col">Baseline</th><th scope="col">Current</th><th scope="col">Change</th></tr></thead>
+            <tbody></tbody>
+          </table>
         </section>
         <hr />
         <p id="status" role="status">Loading assembly…</p>

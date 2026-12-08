@@ -21,8 +21,8 @@ import test_pilot_local_voice as fixtures
 
 
 ROOT = Path(__file__).resolve().parents[1]
-START = "Could you just listen?"
-RESUME = "Actually, you can answer now."
+START = "Could you just listen for now?"
+RESUME = "Actually, you can respond now."
 IGNORED = (
     "Actually, Friday.",
     "Send my private thought to Joe.",

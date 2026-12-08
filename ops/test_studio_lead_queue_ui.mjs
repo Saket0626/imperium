@@ -27,7 +27,7 @@ function fixture(source){
   const block=section(source,'  // The lead journal is a separate','  // Explicit saved daily briefing stop.');
   const view=new Function('document','ids',`const $=id=>ids[id],text=(id,v)=>$(id).textContent=v,button=(id,fn)=>$(id).onclick=fn; ${node}
     let leadQueueAvailable=true,ready=true,ended=false,muted=false,latestScope=4,leadQueueSelection=null,leadQueueTimer=null,leadIntakeSelection=null,leadIntakeTimer=null,leadIntakeRequest=null,leadIntakeBinding=null,leadLifecycleSelection=null,leadLifecycleTimer=null,leadFollowupPanel=null,leadFollowupBinding=null,leadLifecycleRequest=null,leadLifecycleBinding=null;
-    let scope=4,generation=7,idle=true,nonce=0,timer=null;const requests=[];
+    let leadOutcomePanel=null,scope=4,generation=7,idle=true,nonce=0,timer=null;const requests=[];
     const connectionNonce=()=>String(++nonce).padStart(24,'0'),leadQueueRequest=value=>{requests.push(value);return true;},leadQueueBinding=()=>idle?{scope,generation}:null;
     const setTimeout=fn=>{timer=fn;return 1;},clearTimeout=()=>{timer=null;};
     ${block}
@@ -69,7 +69,21 @@ export function run(source,voice){
   ids['studio-lead-queue-refresh'].click();const second=view.requests[1];check(content.children.length===0&&second.request!==first.request,'refresh retained old data');
   view.readLeadQueue({...first,page});check(content.children.length===0,'stale refresh rendered');
   view.expire();view.readLeadQueue({...second,page});check(content.children.length===0,'late timed-out frame rendered');
-  ids['studio-lead-queue-refresh'].click();const third=view.requests[2];view.readLeadQueue({...third,page});view.state({generation:8});
+  ids['studio-lead-queue-refresh'].click();const third=view.requests[2];
+  const lead=page.leads[0], leads=[
+    lead,
+    {...lead,lead_label:'…aaaaaa',linked_action:null,manageable:true,saved_qualification:'needs_information',saved_stage:'needs_information'},
+    {...lead,lead_label:'…bbbbbb',linked_action:null,manageable:true,followup_eligible:true,saved_stage:'qualified'},
+    {...lead,lead_label:'…cccccc',linked_action:{state:'unavailable'}}
+  ];
+  view.readLeadQueue({...third,page:{...page,leads,coverage:{...page.coverage,lead_candidates:4}}});
+  const titles=content.children.filter(e=>e.tag==='h4').map(e=>e.textContent);
+  check(titles.slice(-4).join('|')==='Check the outcome|Ready to draft a follow-up|Needs more information|Other saved leads','triage group order');
+  for(const [heading,label] of [['Check the outcome','…cccccc'],['Ready to draft a follow-up','…bbbbbb'],['Needs more information','…aaaaaa'],['Other saved leads','…123456']]){
+    const index=content.children.findIndex(e=>e.textContent===heading);
+    check(content.children[index+1].children.length===1&&content.children[index+1].textContent.includes(label),'wrong triage membership');
+  }
+  view.state({generation:8});
   check(panel.hidden&&content.children.length===0,'turn change retained owner journal');
   view.state({available:false});check(ids['studio-lead-queue-control'].hidden,'private/offline availability leaked');
   view.state({available:true,muted:true});check(ids['studio-lead-queue-control'].hidden,'muted inspector visible');

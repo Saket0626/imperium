@@ -75,6 +75,10 @@ The mesh data, pinch estimator, local vision worker, Three.js 0.180.0 and MediaP
 
 ## Offline solver examples
 
+For the A5 assembly, run the model and choose **Pin baseline**. Adjust the sun speed and rerun to see the two sets of signed speeds and their differences. Editing an input clears the current result until a fresh run finishes. In VANCE Studio, the **Compare gear speeds** quick action opens an editable question that uses the same local speed calculation, including in Offline mode.
+
+When reviewing an existing guided two-hand trial, `review_hand_trial.py` now reports three counts during spread and squeeze prompts. These count observations with two accepted index grips, two accepted hands without both grips, and fewer than two accepted hands. Paired with the user's account of the movement, they help distinguish tracking loss from a grip transition.
+
 Run a rigid planetary gear calculation using the A5 tooth geometry, or a small-deflection cantilever calculation using a rectangular beam and a downward tip force. Each run emits the input, its canonical JSON digest, solver schema, assumptions, numerical results and local scene coordinates. Use the CLI below for either model.
 
 From the repo root on the Windows development machine, choose a fresh output filename for each run.

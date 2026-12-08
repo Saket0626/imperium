@@ -76,6 +76,7 @@ HOME_UNAVAILABLE = "That home draft isn't available in this context."
 HOME_STATUS_TOOL = "company.home_status"
 LATEST_BRIEFING_TOOL = "briefing.latest"
 BRIEFING_SCHEDULE_TARGET = "briefing-schedule-current"
+PENDING_REVIEWS_TARGET = "pending-reviews-current"
 _BRIEFING_NOUN = r"(?:(?:my|the) )?(?:(?:daily|morning) )?briefing"
 _BRIEFING_SCHEDULE_QUESTION = re.compile(
     r"(?:(?:at )?what time|when) (?:is|does|will) "
@@ -418,8 +419,29 @@ def is_followup(text):
     )
 
 
+_REVIEW_QUESTION = re.compile(
+    r"(?:what(?: is|'s) (?:waiting for|pending) my approval|what (?:needs|requires) my approval|"
+    r"what do i (?:still )?need to approve|anything waiting for my approval|"
+    r"do (?:i|you) have anything (?:to approve|waiting for (?:my )?approval)|"
+    r"(?:show|list) (?:me )?my pending (?:approvals|reviews))"
+)
+_REVIEW_LABELS = {
+    "gmail.send": "Outgoing email", "gmail.reply": "Email reply",
+    "calendar.create": "New calendar event", "calendar.update": "Calendar change",
+    "calendar.cancel": "Calendar cancellation", "reminder.create": "Reminder",
+    "briefing.schedule": "Briefing schedule",
+}
+
+
+def _review_question(text):
+    if not isinstance(text, str) or len(text) > 120 or not text.isprintable():
+        return False
+    normalized = " ".join(text.casefold().replace("’", "'").split()).rstrip(".!?")
+    return _REVIEW_QUESTION.fullmatch(normalized) is not None
+
+
 def is_overview(text):
-    return isinstance(text, str) and text.strip().upper() in {"HELP", "STATUS"}
+    return isinstance(text, str) and (text.strip().upper() in {"HELP", "STATUS"} or _review_question(text))
 
 
 def is_briefing_schedule_query(text):
@@ -430,7 +452,7 @@ def is_briefing_schedule_query(text):
     return _BRIEFING_SCHEDULE_QUESTION.fullmatch(normalized) is not None
 
 
-def _overview(db, account, current, now):
+def _overview(db, account, current, now, channel):
     evidence = {"version": VERSION, "resolution": "overview", "as_of": utc(now)}
     if current["content"].strip().upper() == "HELP":
         return (
@@ -440,12 +462,19 @@ def _overview(db, account, current, now):
             "To save a fact, text Remember name: fact. To remove it, text Forget name.",
             evidence,
         )
+    review_only = _review_question(current["content"])
+    if review_only and channel == "voice":
+        evidence["status_target"] = PENDING_REVIEWS_TARGET
     if current["company_context"] is not None:
+        if review_only:
+            return "Work reviews stay in your normal assistant conversation.", evidence
         return "For a saved home draft, text HOME STATUS followed by its draft ID.", evidence
+    state_filter = "AND state='proposed' AND stage='ready' AND expires>? " if review_only else ""
+    parameters = (account["id"], account["epoch"], now) if review_only else (account["id"], account["epoch"])
     candidates = db.execute(
         "SELECT id FROM tasks WHERE account_id=? AND epoch=? AND kind='action' "
-        "ORDER BY created DESC,rowid DESC",
-        (account["id"], account["epoch"]),
+        + state_filter + "ORDER BY created DESC,rowid DESC",
+        parameters,
     )
     lines = []
     for row in candidates:
@@ -472,9 +501,20 @@ def _overview(db, account, current, now):
             state = "review delivery " + delivery
         if task["held_for_revision"] and state in {"unconfirmed", "result recorded"}:
             state += " with a correction pending"
-        lines.append(f"{task['id']} is {state}.")
+        if review_only:
+            label = _REVIEW_LABELS.get(task["args"]["name"], "Task")
+            reference = f" ({task['id']})" if channel == "sms" else ""
+            lines.append(f"{label}{reference}, {state}.")
+        else:
+            lines.append(f"{task['id']} is {state}.")
         if len(lines) == 4:
             break
+    if review_only:
+        if not lines:
+            return "I found no pending work reviews.", evidence
+        if len(lines) == 1:
+            return lines[0], evidence
+        return "\n".join(["Your latest pending reviews, newest first.", *lines]), evidence
     if not lines:
         return "There is no recent work in this context.", evidence
     return "\n".join(["Recent saved work", *lines, "Text STATUS with a task ID for details."]), evidence
@@ -492,7 +532,7 @@ def respond(store, account, text, event_id, *, channel, followup=None, bound_tar
         with store.db() as db:
             db.execute("BEGIN")
             current = _owner_turn(db, account, event_id, include_company=True)
-            return _overview(db, account, current, store.clock())
+            return _overview(db, account, current, store.clock(), channel)
     if text.strip().rstrip(".!?").upper() == "LATEST BRIEFING":
         return resolve_briefing(store, account, {}, event_id)
     target = explicit_task_id(text)
@@ -1172,12 +1212,16 @@ def refresh(store, db, account, event_id, target_id, *, channel):
     """Render saved status for the task or home draft selected by the host."""
     current = _owner_turn(db, account, event_id, include_company=True)
     now = store.clock()
+    if target_id == PENDING_REVIEWS_TARGET:
+        if channel != "voice" or not _review_question(current["content"]):
+            raise ProviderError("work-status-context-changed")
+        return _overview(db, account, current, now, channel)
     if target_id == BRIEFING_SCHEDULE_TARGET:
         if current["company_context"] is not None or not is_briefing_schedule_query(current["content"]):
             raise ProviderError("work-status-context-changed")
         return _briefing_schedule_status(db, account, now)
     if target_id is None and is_overview(current["content"]):
-        return _overview(db, account, current, now)
+        return _overview(db, account, current, now, channel)
     if current["company_context"] is not None:
         return _home_status(db, account, current, target_id, now, channel)
     if home_recheck_id(current["content"]) is not None:

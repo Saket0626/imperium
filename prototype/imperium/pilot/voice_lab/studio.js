@@ -255,6 +255,7 @@
       const work=$('studio-work-heading');nav('activity','Recent work & Activity','Go to current-scope recorded work.',work,work?.closest('.side-panel'),false,'receipts history status');
       draft('draft-message','Draft a message','Copy an editable wording-only request.','Help me draft a message. Do not send anything.','write email text');
       draft('time','Check the time','Copy a local-time question.','What time is it?','clock');
+      draft('gear-speeds','Compare gear speeds','Edit the A5 sun speed before asking.','How fast does the A5 carrier turn if the sun gear spins at 60 rpm?','engineering planetary simulation workbench');
       draft('personal-company','Start personal Company','Copy the opt-in request. Send only when ready.','Company on personal','companion conversation');
     }else{
       nav('letter','Write to someone','Go to the available temporary local note.',$('studio-company-letter-start'),undefined,false,'home letter family');
@@ -3449,7 +3450,10 @@
     }
     if(workflows.children.length)content.append(node('h4','','Workflow configuration'),workflows);
     else content.append(node('p','note','No available workflow configuration was found in this page.'));
-    const leads=node('ul','lead-workflow-list');
+    const groups=new Map([
+      ['Check the outcome',[]],['Ready to draft a follow-up',[]],
+      ['Needs more information',[]],['Other saved leads',[]]
+    ]);
     for(const item of page.leads){
       const row=node('li');row.append(node('strong','',`Lead ${item.lead_label}`),node('p','task-meta',item.workflow_id),node('p','task-meta',`Saved qualification: ${leadQueueQualifications[item.saved_qualification]}`),node('p','task-meta',`Last saved stage: ${leadQueueStages[item.saved_stage]}`),node('p','task-meta',`Updated ${item.updated_at} (UTC)`));
       if(item.manageable&&typeof leadLifecycleRequest==='function'&&typeof leadLifecycleBinding==='function'&&leadLifecycleBinding()){
@@ -3467,10 +3471,19 @@
         }
         if(!action.current_workflow_revision)row.append(node('p','task-meta lead-queue-stale','Older workflow revision; no current authority is implied.'));
       }else row.append(node('p','task-meta','No current linked action is shown.'));
-      leads.append(row);
+      let group='Other saved leads';
+      if(action?.state==='unavailable'||action?.state==='uncertain'||action?.state==='failed')group='Check the outcome';
+      else if(item.followup_eligible)group='Ready to draft a follow-up';
+      else if(item.manageable&&item.saved_qualification==='needs_information')group='Needs more information';
+      groups.get(group).push(row);
     }
-    if(leads.children.length)content.append(node('h4','','Owner-entered lead journal'),leads);
-    else content.append(node('p','note','No owner-entered leads were shown in this page.'));
+    for(const [title,rows] of groups){
+      if(!rows.length)continue;
+      const list=node('ul','lead-workflow-list');
+      list.append(...rows);
+      content.append(node('h4','',title),list);
+    }
+    if(!page.leads.length)content.append(node('p','note','No owner-entered leads were shown in this page.'));
     content.append(node('p','note','Saved qualification and stage are not re-evaluated here. Journal state is not a new delivery or provider verification. Estimates are not revenue.'));
     content.append(node('p','note','The journal projection is read-only. Eligible records have separate intake, management, draft and saved-outcome review controls. Inspecting or recording a saved outcome does not send a message.'));
   }

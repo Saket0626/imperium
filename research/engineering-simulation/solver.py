@@ -11,6 +11,14 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import sys
+
+# The standalone research launcher also runs from a plain Python installation.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "prototype"))
+try:
+    from imperium.planetary import planetary_rates
+finally:
+    sys.path.pop(0)
 
 
 VERSION = "vance-engineering-sandbox-v1"
@@ -65,13 +73,7 @@ def planetary(scenario):
     ring = _number(drive["ring_rpm"], -600, 600)
     duration = _number(scenario["duration_s"], 0.1, 15)
     frames = _integer(scenario["frames"], 2, 121)
-    carrier = (ns * sun + nr * ring) / (ns + nr)
-    planet = carrier - Fraction(ns, np_) * (sun - carrier)
-    # Independent mesh constraints in the carrier-relative reference frame.
-    external = ns * (sun - carrier) + np_ * (planet - carrier)
-    internal = nr * (ring - carrier) - np_ * (planet - carrier)
-    if external or internal:
-        raise ArithmeticError("kinematic reference constraint failed")
+    carrier, planet, external, internal = planetary_rates(ns, np_, nr, sun, ring)
     scene = []
     for i in range(frames):
         t = duration * Fraction(i, frames - 1)

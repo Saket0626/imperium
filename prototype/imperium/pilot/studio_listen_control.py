@@ -12,9 +12,9 @@ import re
 
 _POLITE = r"(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))?"
 _SUFFIX = r"(?:,? please)?"
-_START = re.compile(_POLITE + r"just listen" + _SUFFIX)
+_START = re.compile(_POLITE + r"just listen(?: for now)?" + _SUFFIX)
 _RESUME = re.compile(
-    r"(?:(?:please )?you can (?:answer|speak) now|"
+    r"(?:(?:please )?you can (?:answer|speak|respond) now|"
     + _POLITE
     + r"resume conversation|(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))(?:answer|speak) now)"
     + _SUFFIX

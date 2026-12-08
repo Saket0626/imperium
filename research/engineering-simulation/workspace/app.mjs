@@ -106,6 +106,8 @@ let renderer,
   revision = 0,
   request = 0,
   drive = null,
+  currentRun = null,
+  baselineRun = null,
   frames = null,
   started = null,
   isolated = false,
@@ -796,11 +798,42 @@ function select(index) {
     ? "Restore display screw"
     : "Remove display screw";
 }
+const runRates = [["Sun", "sun"], ["Carrier", "carrier"], ["Planet spin", "planet_absolute"]];
+const rpmFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
+function renderComparison() {
+  const table = el("run-comparison"), body = table.tBodies[0];
+  el("pin-run").disabled = !currentRun || baselineRun === currentRun;
+  el("clear-baseline").hidden = !baselineRun;
+  table.hidden = !baselineRun;
+  body.replaceChildren();
+  if (!baselineRun) return;
+  for (const [label, field] of runRates) {
+    const row = body.insertRow(), name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = label;
+    row.append(name);
+    const baseline = baselineRun[field].rpm;
+    row.insertCell().textContent = rpmFormat.format(baseline);
+    row.insertCell().textContent = currentRun ? rpmFormat.format(currentRun[field].rpm) : "—";
+    const delta = currentRun ? currentRun[field].rpm - baseline : null;
+    row.insertCell().textContent = delta === null ? "—" : (delta > 0 ? "+" : "") + rpmFormat.format(delta);
+  }
+}
+el("pin-run").onclick = () => {
+  if (currentRun) baselineRun = currentRun;
+  renderComparison();
+};
+el("clear-baseline").onclick = () => {
+  baselineRun = null;
+  renderComparison();
+};
 function clearSimulation() {
   dirty = true;
   request++;
   started = null;
   frames = null;
+  currentRun = null;
+  renderComparison();
   drive?.reset();
   el("time").disabled = true;
   el("time").value = "0";
@@ -844,6 +877,7 @@ function updatePartOptions() {
 }
 function install(parts, title, kind, newDrive = null) {
   if (!parts.length) throw Error("Assembly is empty.");
+  baselineRun = null;
   clearSimulation();
   drive = newDrive;
   hand.release();
@@ -1018,10 +1052,15 @@ el("solve").onclick = async () => {
     if (
       receipt.kind !== "planetary-kinematics" ||
       receipt.scenario.drive.sun_rpm !== rpm ||
-      receipt.physical_validation !== false
+      receipt.physical_validation !== false ||
+      receipt.scenario.drive.ring_rpm !== 0 ||
+      receipt.result.rates?.sun?.rpm !== rpm ||
+      !runRates.every(([, field]) => Number.isFinite(receipt.result.rates?.[field]?.rpm))
     )
       throw Error("Unexpected simulation receipt.");
     frames = receipt.result.scene.frames;
+    currentRun = receipt.result.rates;
+    renderComparison();
     el("time").disabled = false;
     started = performance.now();
     status(

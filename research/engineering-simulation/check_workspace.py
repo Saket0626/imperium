@@ -67,16 +67,46 @@ def run(chrome, output):
                 wait("document.querySelector('#name').textContent==='Planetary drive'")
                 click("#solve")
                 wait("document.querySelector('#status').textContent.includes('Carrier 15 rpm')")
+                click("#pin-run")
+                comparison = "Array.from(document.querySelectorAll('#run-comparison tbody tr'), r => Array.from(r.cells,c=>c.textContent))"
+                assert js(comparison)[1] == ["Carrier", "15", "15", "0"]
                 js(
                     "document.querySelector('#rpm').value=-36;document.querySelector('#rpm').dispatchEvent(new Event('input'))"
                 )
                 assert js("document.querySelector('#time').disabled")
+                assert js(comparison)[1] == ["Carrier", "15", "—", "—"]
+                assert js("document.querySelector('#pin-run').disabled")
                 click("#solve")
                 wait("document.querySelector('#status').textContent.includes('Carrier -9 rpm')")
                 wait("document.querySelector('#time').value==='60'")
+                assert js(comparison) == [
+                    ["Sun", "60", "-36", "-96"], ["Carrier", "15", "-9", "-24"], ["Planet spin", "-30", "18", "+48"]
+                ]
+                js("document.querySelector('#run-comparison').scrollIntoView({block:'center'})")
+                screenshot("gear-comparison")
+                # Hold one completed loopback response until after the user's next edit.
+                js("""window.fetch = ((original) => async (...args) => {
+                    window.fetch = original;
+                    const response = await original(...args);
+                    await new Promise(resolve => { window.releaseRun = resolve; });
+                    return response;
+                })(window.fetch.bind(window))""")
+                click("#solve")
+                wait("typeof window.releaseRun === 'function'")
+                js("document.querySelector('#rpm').value='0';document.querySelector('#rpm').dispatchEvent(new Event('input'))")
+                js("window.releaseRun();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+                assert js(comparison)[1] == ["Carrier", "15", "—", "—"]
+                assert js("document.querySelector('#time').disabled")
+                click("#solve")
+                wait("document.querySelector('#status').textContent.includes('Carrier 0 rpm')")
+                assert js(comparison)[1] == ["Carrier", "15", "0", "-15"]
+                click("#clear-baseline")
+                assert js("document.querySelector('#run-comparison').hidden")
+                click("#pin-run")
                 choose("model", "glider")
                 wait("document.querySelector('#name').textContent==='Desk glider'")
                 assert js("document.querySelector('#sim').hidden")
+                assert js("document.querySelector('#run-comparison').hidden && document.querySelector('#pin-run').disabled")
                 choose("part", "1")
                 click("#focus")
                 click("#isolate")

@@ -406,6 +406,32 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.assertEqual(self.model.calls, calls)
         self.assertEqual(self.store.task(later)["state"], "proposed")
 
+    def test_pending_reviews_are_scoped_read_only_and_speakable(self):
+        task = self.proposal()
+        calls = self.model.calls
+        for question in ("What needs my approval?", "What's waiting for my approval?"):
+            text = self.sms(question)["result"]["reply"]
+            self.assertIn(task, text)
+            self.assertIn("Outgoing email", text)
+            self.assertNotIn(PAYLOAD["to"], text)
+            spoken = self.voice(question)["text"]
+            self.assertIn("Outgoing email, awaiting approval", spoken)
+            self.assertNotIn(task, spoken)
+        self.assertEqual(self.model.calls, calls)
+        self.assertEqual(self.store.task(task)["state"], "proposed")
+        self.assertNotIn(task, self.sms("List my pending reviews", account="other")["result"]["reply"])
+        question = "List my pending approvals"
+        turn = self.session.begin(question)
+        self.session.request_id = "pending-reviews"
+        frame = self.session.generate(question, *turn, defer_status_playback=True)
+        self.assertEqual(frame["type"], "playback-pending")
+        self.assertTrue(self.store.cancel("owner", task))
+        playback = self.session.prepare_playback(turn[0], "pending-reviews", include_binding=True)
+        self.assertIn("no pending", playback["text"])
+        self.assertEqual(playback["status_target"], work_status.PENDING_REVIEWS_TARGET)
+        self.assertFalse(work_status.is_overview("Show my pending reviews and approve the first one"))
+        self.assertFalse(work_status.is_overview("Send Maya 'what needs my approval?'"))
+
     def test_status_overview_distinguishes_local_failure_from_unverified_dispatch(self):
         task_id = self.proposal()
         self.change(task_id, state="failed", stage="issuing")

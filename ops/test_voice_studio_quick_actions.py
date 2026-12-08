@@ -199,6 +199,7 @@ def run(chrome, output):
                         "style",
                         "company",
                         "draft-message",
+                        "gear-speeds",
                         "time",
                         "personal-company",
                     } <= set(ids())
@@ -228,6 +229,11 @@ def run(chrome, output):
                     choose("connections", "studio-connection-search")
                     assert js("el('studio-read-connections').open&&el('studio-connection-search').value===''")
                     choose("activity", "studio-work-heading")
+                    choose("gear-speeds", "text")
+                    assert js(
+                        "el('text').value==='How fast does the A5 carrier turn if the sun gear spins at 60 rpm?'&&el('thread').childElementCount===0"
+                    )
+                    composer("")
                     choose("draft-message", "text")
                     assert js(
                         "el('text').value==='Help me draft a message. Do not send anything.'&&el('thread').childElementCount===0"
@@ -236,7 +242,7 @@ def run(chrome, output):
                     js("el('text').focus();el('text').setSelectionRange(5,10)")
                     key("k", "KeyK", 75, modifiers=2)
                     until(opened)
-                    assert not {"draft-message", "time", "personal-company"} & set(ids())
+                    assert not {"draft-message", "gear-speeds", "time", "personal-company"} & set(ids())
                     filter_text("not a real action <img src=x>")
                     assert not ids() and js(
                         "!el('studio-quick-actions-empty').hidden&&!el('studio-quick-actions-list').querySelector('img,script')"
@@ -348,12 +354,14 @@ def run(chrome, output):
                     assert js("studioOwnerOffline===true")
                     before = journal(offline_store)
                     launch()
-                    assert {"checklist", "reminder", "activity", "personal-company", "time"} <= set(
+                    assert {"checklist", "reminder", "activity", "personal-company", "time", "gear-speeds"} <= set(
                         ids()
                     ) and not {"connections", "calendar", "tasks", "todo", "lead", "briefing"} & set(ids())
                     screenshot("quick-actions-offline")
                     choose("checklist", "studio-local-checklist-open")
                     assert journal(offline_store) == before
+                    choose("gear-speeds", "text")
+                    send(lab, js("el('text').value"), "carrier turns at 15 rpm")
                     send(lab, "Company on personal", "Company is on in personal")
                     until(lambda: js("!el('studio-quick-actions').disabled"), seconds=20)
                     launch()
@@ -363,6 +371,7 @@ def run(chrome, output):
                         "checklist",
                         "reminder",
                         "time",
+                        "gear-speeds",
                         "personal-company",
                     } & set(ids())
                     screenshot("quick-actions-private-company")

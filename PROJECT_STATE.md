@@ -1,5 +1,15 @@
 # VANCE project state
 
+## December 7, 2026 — engineering calculations inside the assistant
+
+VANCE chat, Studio voice, credential-free Offline and the civil A5 gear workbench now share the same exact planetary speed calculation. Chromium sent the editable engineering question from Offline Studio and received the calculated result with zero provider or model calls. The workbench compared a pinned 60 rpm run with a −36 rpm run. The corresponding carrier speeds were 15 and −9 rpm, and the planet spin speeds were −30 and 18 rpm. A delayed result from an edited run could not replace the current one. This is a rigid, ideal kinematic reference. [Try the calculation](docs/owner-current-quickstart.md) · [Simulation scope](research/engineering-simulation/README.md)
+
+For everyday use, the host splits a tipped bill down to the cent. For business, the local lead view groups uncertain outcomes before ready follow-ups. The authenticated owner can ask which reviews need approval in SMS, Studio or a signed phone callback. Status is read again before reply handoff so a cancelled task drops out. Private Company supports requests to reach a real person in the appropriate context, including Offline. Studio accepts “Just listen for now” and “You can respond now” while preserving unrelated work.
+
+Verification used 452 pilot tests across 15 suites, 12 solver tests, 23 workbench JavaScript tests and separate Chromium runs for gear comparison, quick actions, business leads and listen-only behavior. Reproduce the channel checks with `python -m unittest test_pilot_bandwidth_integration test_pilot_voice_service test_pilot_reply_evidence` with `prototype`, `prototype/tests` and `ops` on the Python import path. Browser entry points are `ops/test_voice_studio_quick_actions.py`, `ops/test_voice_studio_lead_queue.py`, `ops/test_voice_studio_listen_controls.py` and `research/engineering-simulation/check_workspace.py`. The pilot wheel also passed the engineering and offline human-contact tests when imported directly from the wheel.
+
+A previous webcam trial with the owner supplied 282 observations during the two-hand spread and squeeze prompts. Both hands and index grips were accepted in 171, both hands were accepted without both grips in 88, and fewer than two hands were accepted in 23. The next physical check is to repeat the two-minute guided cycle and compare these counts with the owner's account of the movement. The carrier checks used local signed fixtures. The live handset reply, a call heard by the owner and human voice-quality ratings remain open. Spend was $0.
+
 ## Build on established components
 
 Use maintained open implementations or official APIs where they fit. For proprietary products, use published research and observable interaction patterns as benchmarks. Compare candidates on the same VANCE task, hardware and budget before replacing a working component. Keep continuity between channels, permissions, exact action receipts and the offline path under VANCE control.

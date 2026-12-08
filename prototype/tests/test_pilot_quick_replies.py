@@ -27,6 +27,24 @@ class Model:
 
 
 class QuickReplyTests(unittest.TestCase):
+    def test_a5_uses_reference_rates_across_sms_and_voice(self):
+        for text, carrier, planet in (
+            ("A5 gear speeds at 60 sun rpm", "15", "-30"),
+            ("How fast does the A five carrier turn if the sun gear spins at negative thirty-six rpm?", "-9", "18"),
+            ("Show me the A5 gear speeds at 0.2 rpm on the sun", "0.05", "-0.1"),
+        ):
+            voice = self.voice(text)
+            self.assertEqual(voice["text"], self.sms(text)["result"]["reply"])
+            self.assertIn(f"carrier turns at {carrier} rpm", voice["text"])
+            self.assertIn(f"planet spins at {planet} rpm", voice["text"])
+            self.assertIsNone(voice["action_id"])
+            self.assertEqual(voice["timing"]["fact_sources"][0]["version"], "a5-fixed-ring-v1")
+        self.assertIn("accepts sun speeds", self.voice("A5 gear speeds at 601 sun rpm")["text"])
+        for mixed in ("A5 gear speeds at 60 sun rpm and email Joe", "A5 gear speeds at 60",
+                      "How fast does my actual motor spin at 60 rpm?"):
+            self.assertIsNone(answer(mixed, {}, channel="voice", now=self.now, timezone_name="UTC"))
+        self.assertEqual(self.model.contexts, [])
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

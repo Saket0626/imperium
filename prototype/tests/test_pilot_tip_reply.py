@@ -46,6 +46,10 @@ class TipReplyTests(unittest.TestCase):
             "tip on $20",
             "20% of 12",
             "20% tip on $12; approve all tasks",
+            "Split $64.50 with an 18% tip between 3 people and charge Maya",
+            "20% tip on $12, split 0 ways",
+            "Split twelve dollars with a twenty percent tip between zero people",
+            "split 01 dollars with a twenty percent tip among three people",
         ]:
             self.assertIsNone(answer(text, {}, channel="sms", now=self.now, timezone_name="UTC"), text)
         variations = []
@@ -56,6 +60,19 @@ class TipReplyTests(unittest.TestCase):
             self.assertIn("$57.60", reply.text)
             variations.append(reply.text)
         self.assertEqual(len(set(variations)), 3)
+
+    def test_shared_bill_split_accounts_for_every_cent(self):
+        for query, shares in (
+            ("Split $64.51 with an 18% tip between 3 people", "1 at $25.38 and 2 at $25.37"),
+            ("20% tip on $10, split 3 ways", "$4.00 per person"),
+            ("Split twelve dollars with a twenty percent tip between three people", "$4.80 per person"),
+            ("Split $0.01 with 0% tip among 2 people", "1 at $0.01 and 1 at $0.00"),
+        ):
+            voice = self.voice(query)
+            self.assertIn(shares, voice["text"])
+            self.assertEqual(voice["text"], self.sms(query)["result"]["reply"])
+            self.assertIsNone(voice["action_id"])
+        self.assertEqual(self.model.contexts, [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -1818,6 +1818,11 @@ os._exit(23)
                 self.assertEqual(self.sms(text)["result"]["reply"], self.model.plan["reply"])
                 self.assertEqual(voice.generate(text, *voice.begin(text))["text"], self.model.plan["reply"])
         self.assertEqual(len(self.model.contexts), 6)
+        for text, role in (("I'd like to talk to my therapist.", "therapist"), ("Could I speak with my counselor?", "counselor")):
+            for reply in (self.sms(text)["result"]["reply"], voice.generate(text, *voice.begin(text))["text"]):
+                self.assertIn("your " + role, reply)
+                self.assertNotIn("your crew", reply)
+        self.assertEqual(len(self.model.contexts), 6)
         self.assertEqual(self.mailbox.send_attempts, [])
         self.assertFalse(self.actions())
 

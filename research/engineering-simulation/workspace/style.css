@@ -194,6 +194,11 @@ input[type="range"] {
   display: block;
   font-size: 13px;
 }
+#sim .pair { margin: 12px 0; }
+#run-comparison { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+#run-comparison caption { text-align: left; margin-bottom: 6px; }
+#run-comparison th, #run-comparison td { text-align: right; padding: 4px 2px; }
+#run-comparison th:first-child { text-align: left; }
 #rpm {
   margin-top: 5px;
 }

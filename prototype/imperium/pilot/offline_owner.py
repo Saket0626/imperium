@@ -385,6 +385,11 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
         return "Media controls are available again. This session remains offline.", None
     if muted:
         return "I'm paused for human communication. Say Resume company when you're ready.", None
+    if context:
+        from .presence import human_contact_reply
+
+        if contact := human_contact_reply(text, context):
+            return contact, None
     from .studio_reminder_entry import respond_exact
 
     exact_reminder = respond_exact(session, account, text, event_id, current, timings=timings)

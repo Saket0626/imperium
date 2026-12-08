@@ -23,6 +23,9 @@ class PlanetaryTests(unittest.TestCase):
         self.data = example("a5-fixed-ring")
 
     def test_reference_motion(self):
+        from imperium.planetary import A5_TEETH
+
+        self.assertEqual(A5_TEETH, tuple(self.data["geometry"][part + "_teeth"] for part in ("sun", "planet", "ring")))
         result = solve(self.data)["result"]
         self.assertEqual(result["rates"]["carrier"]["exact_ratio"], [15, 1])
         self.assertEqual(result["rates"]["planet_absolute"]["exact_ratio"], [-30, 1])

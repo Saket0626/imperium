@@ -768,6 +768,24 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.post([self.terminal(updated["tag"], receipt="message2")]), "200 OK")
         self.assertEqual(self.store.task(updated["tag"])["state"], "delivered")
 
+    def test_pending_review_query_is_refreshed_after_cancellation_before_delivery(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        args = {"name": "calendar.create", "arguments": {"summary": "Private project"}}
+        task = self.store.enqueue("owner", "action", args, "pending-review", state="proposed")
+        self.assertEqual(self.post([self.event("What needs my approval?", "review-ask")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        self.assertTrue(self.store.cancel("owner", task))
+        while self.pilot.run_once():
+            pass
+        (result,) = self.payloads
+        self.assertIn("no pending", result["text"])
+        self.assertNotIn(task, result["text"])
+        self.assertNotIn("Private project", result["text"])
+
     def test_two_text_contact_pauses_preserve_their_independent_scopes(self):
         self.now = datetime.fromisoformat("2026-11-19T21:00:00+00:00").timestamp()
         self.store.receive("owner", "link", self.store.begin_link("owner"))
