@@ -171,6 +171,79 @@ def check(chrome, output):
                     return label
 
                 screenshot("exterior")
+
+                def drawn_view():
+                    return js("[...drawPose,lastScale,parseInt(document.querySelector('#zoom').textContent)]")
+
+                def wheel(x, y, dy):
+                    rpc("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y, deltaX=0, deltaY=dy)
+                    js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+
+                def check_restored(expected):
+                    until(lambda: all(abs(a - b) < 0.0001 for a, b in zip(drawn_view(), expected)), seconds=4)
+
+                # Anchor an off-centre engine surface, then drill down from
+                # this magnified overview. Back must return the rendered pose.
+                ex, ey, label = locate("Port engine exterior", "Port engine")
+                start_view = drawn_view()
+                wheel(ex, ey, -170)
+                assert drawn_view()[-1] > 120
+                assert (
+                    js(f"""(()=>{{const c=document.querySelector('canvas');c.dispatchEvent(new PointerEvent(
+                  'pointermove',{{clientX:{ex},clientY:{ey}}}));return document.querySelector('#under-pointer').textContent;
+                }})()""")
+                    == label
+                )
+                zoomed_view = drawn_view()
+                mesh_click("Port engine exterior", "Port engine")
+                click("#back")
+                check_restored(zoomed_view)
+                wheel(ex, ey, 170)
+                check_restored(start_view)
+                rpc("Input.dispatchMouseEvent", type="mousePressed", x=ex, y=ey, button="right", buttons=2)
+                rpc("Input.dispatchMouseEvent", type="mouseMoved", x=ex + 25, y=ey, button="right", buttons=2)
+                rpc(
+                    "Input.dispatchMouseEvent",
+                    type="mouseReleased",
+                    x=ex + 25,
+                    y=ey,
+                    button="right",
+                    buttons=0,
+                )
+                until(lambda: abs(drawn_view()[3] - start_view[3]) > 0.01)
+                assert max(abs(a - b) for a, b in zip(drawn_view()[:3], start_view[:3])) < 0.0001
+                assert js("document.querySelector('#back').hidden")
+                click("#fit")
+                check_restored(start_view)
+
+                # Use native browser touch input. A physical pinch is 1:1
+                # even for a wide spread; neither release may pick a part.
+                rpc("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+                b = js("document.querySelector('canvas').getBoundingClientRect().toJSON()")
+
+                def touch(kind, coords):
+                    rpc(
+                        "Input.dispatchTouchEvent",
+                        type=kind,
+                        touchPoints=[
+                            {"x": b["x"] + x * b["width"], "y": b["y"] + y * b["height"], "id": i + 1}
+                            for i, (x, y) in enumerate(coords)
+                        ],
+                    )
+                    js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+
+                touch("touchStart", [(0.26, 0.55), (0.74, 0.55)])
+                touch("touchMove", [(0.20, 0.50), (0.80, 0.50)])
+                assert drawn_view()[-1] == 125, drawn_view()
+                touch("touchMove", [(0.22, 0.43), (0.78, 0.58)])
+                assert max(abs(a - b) for a, b in zip(drawn_view()[:3], start_view[:3])) > 0.01, (
+                    "touch twist did not rotate"
+                )
+                touch("touchMove", [(0.26, 0.55), (0.74, 0.55)])
+                touch("touchEnd", [])
+                check_restored(start_view)
+                assert js("document.querySelector('#back').hidden")
+                rpc("Emulation.setTouchEmulationEnabled", enabled=False)
                 mesh_click("Starboard engine exterior", "Starboard engine")
                 click("#isolate")
                 mesh_click("Fan blade ")
@@ -180,10 +253,14 @@ def check(chrome, output):
                 screenshot("engine-from-canvas")
                 mesh_click("Fan hub")
                 click("#isolate")
+                js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                hub_view = drawn_view()
                 mesh_click("Display winding ")
                 screenshot("winding-from-canvas")
                 click("#back")
                 assert js("document.querySelector('#name').textContent==='Fan hub'")
+                check_restored(hub_view)
+                assert js("document.querySelector('#isolate').textContent==='Show all'")
                 click("#fit")
                 choose("Port wing")
                 assert "Port wing" in js("document.querySelector('#status').textContent")
@@ -278,11 +355,18 @@ def check(chrome, output):
                 assert abs(start[3] - panned[3]) > 0.04, "middle pinch did not pan"
                 pose("open")
                 assert js("document.querySelector('#zoom').textContent==='100%'")
+                pose("open", shiftX=0.15)
+                offcentre = drawn_view()
                 js("window.pose='compact'")
                 until(lambda: js("document.querySelector('#zoom').textContent==='42%'"))
+                assert abs(drawn_view()[3] - offcentre[3] * (1 / 2.4)) > 0.05, (
+                    "one-hand zoom stayed centred on the assembly"
+                )
                 js("window.pose='open'")
                 until(lambda: js("document.querySelector('#zoom').textContent==='100%'"))
                 js("new Promise(r=>setTimeout(r,300))")
+                check_restored(offcentre)
+                pose("open", shiftX=0)
                 for inward in (True, False):
                     js(
                         "window.recordScale=[lastScale];window.rampStart=performance.now();"

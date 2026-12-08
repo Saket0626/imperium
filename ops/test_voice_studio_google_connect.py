@@ -50,7 +50,7 @@ def run(chrome, output, *, reconnect=False):
             starter = "#studio-starter-list button[aria-label='Copy example to message field: Connect my Google account']"
             if reconnect:
                 assert not js(f"!!document.querySelector({json.dumps(starter)})")
-                js("document.getElementById('text').value='Connect my Google account';document.getElementById('text').dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('form').requestSubmit()")
+                js("document.getElementById('text').value='Reconnect my Gmail and calendar';document.getElementById('text').dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('form').requestSubmit()")
             else:
                 until(lambda: js(f"!!document.querySelector({json.dumps(starter)})"), seconds=8)
                 shot("00-first-turn")

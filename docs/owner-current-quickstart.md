@@ -1,5 +1,7 @@
 # Use VANCE now — owner pilot
 
+In a configured owner Studio chat, type **Connect my Gmail and calendar** to bring up the Google sign-in card. Choose the sign-in button and review the account and permissions with Google. The same request works when reconnecting. A chat request alone grants no access.
+
 ### Record a real follow-up receipt and discard an unused home draft
 
 - After a separately verified lead Gmail fixture send, **Activity → Lead workflows** can offer **Record verified follow-up**. Check the exact independently stored sent receipt and approve only the local status change. It never sends again or claims recipient delivery; real access remains separate.

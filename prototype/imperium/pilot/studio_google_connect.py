@@ -5,10 +5,16 @@ from pathlib import Path
 from .contracts import ProviderError
 from .google import authorize_google, publish_google_connection
 
+_GMAIL = r"(?:my )?gmail(?: account| inbox)?"
+_CALENDAR = r"(?:my )?(?:google )?calendar"
+_GOOGLE_TARGET = (
+    rf"(?:{_GMAIL} (?:and|&) {_CALENDAR}|{_CALENDAR} (?:and|&) {_GMAIL}|"
+    rf"{_GMAIL}|(?:my )?google(?: account| calendar)?)"
+)
 _INTENT = re.compile(
     r"(?:please\s+)?(?:(?:can|could|would) you\s+)?"
     r"(?:connect|link|reconnect|set up|sign in to)\s+"
-    r"(?:to\s+)?(?:my\s+)?(?:google(?: account| calendar)?|gmail)"
+    rf"(?:to\s+)?{_GOOGLE_TARGET}"
     r"(?:\s+(?:to|with) vance)?(?:\s+please)?[.!?]*",
     re.I,
 )

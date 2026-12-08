@@ -1,5 +1,13 @@
 # VANCE project state
 
+## Build on established components
+
+Use maintained open implementations or official APIs where they fit. For proprietary products, use published research and observable interaction patterns as benchmarks. Compare candidates on the same VANCE task, hardware and budget before replacing a working component. Keep continuity between channels, permissions, exact action receipts and the offline path under VANCE control.
+
+The showcase already runs Google's local MediaPipe hand model and Three.js. This update keeps both. One-hand zoom anchors at the palm, wheel zoom at the cursor, and Back restores the previous inspection angle, scale, pan and isolation. Chromium also exercised two-finger touchscreen zoom, twist and release. The photographic replay passed grab, release, reacquisition and two-hand zoom. Across 16 reversals each, median / p95 source-to-render times were 87 / 118 ms for orbit and 77 / 136 ms for two-hand zoom. The earlier recorded run below was faster. Physical camera-to-display latency remains unmeasured. [Replay and browser checks](research/engineering-simulation/README.md)
+
+Studio accepts “reconnect my Gmail and calendar” through its existing Google consent flow. The disposable browser exercised consent cancellation, retry and verified fixture reads. The ten focused Studio, privacy, receipt and voice suites passed 248 tests. This run used no live Google account. [Owner setup](docs/owner-current-quickstart.md)
+
 ## Gesture response on the aircraft showcase
 
 On the same Raptor photographic replay, the median from a direction change in the source image to a visible orbit change went from 113.4 to 68.9 ms. The p95 went from 145.0 to 86.0 ms. For two-hand zoom the median time to a 4% scale change went from 107.8 to 67.3 ms, with p95 moving from 142.0 to 87.2 ms. Each measurement used 16 reversals. The final run had zero reverse draws above 0.25° across four continuous orbit sweeps and one reverse draw above 0.2% across four zoom sweeps. The earlier baseline had zero on both. The physical webcam and monitor add latency outside these measurements.

@@ -124,6 +124,8 @@ let dirty = true,
   placeInXR = false;
 let trialDraw;
 let focusFlight = null;
+const parentViews = new Map();
+const touches = new Map();
 let handTap = null;
 let lastHandMove = -Infinity;
 const hubOpen = () =>
@@ -382,9 +384,11 @@ const hand = new HandInput(
 );
 hand.fastNavigation = () =>
   !pointer && !xrSession && el("mode").value !== "Pick part";
-hand.canResumeNavigation = () => hand.fastNavigation() && !handTap && !pinchHold;
+hand.canResumeNavigation = () =>
+  hand.fastNavigation() && !handTap && !pinchHold;
 const handView = new HandView();
 const fingertipZoom = new FingertipZoom();
+let zoomAnchor = null;
 let returnLatched = null;
 function inspectHand(gesture, time, side) {
   const cursor = el(side === "Right" ? "aim-other" : "aim");
@@ -395,12 +399,21 @@ function inspectHand(gesture, time, side) {
     pointed = false;
     returnLatched = null;
     if (gesture?.scale && gesture.scale !== 1) focusFlight = null;
-    if (!pointer && !xrSession && gesture?.scale)
+    if (!pointer && !xrSession && gesture?.scale) {
+      if (zoomAnchor && zoomAnchor.side !== side) {
+        fingertipZoom.cancel();
+        zoomAnchor = null;
+      }
+      if (gesture.scale !== 1) zoomAnchor ??= { ...gesture.anchor, side };
       fingertipZoom.add(zoom, gesture.scale, performance.now());
-    else fingertipZoom.cancel();
+    } else {
+      fingertipZoom.cancel();
+      zoomAnchor = null;
+    }
     return;
   }
   fingertipZoom.cancel();
+  zoomAnchor = null;
   if (focusFlight || returnLatched === side) return;
   if (
     pointed &&
@@ -442,13 +455,11 @@ function inspectHand(gesture, time, side) {
   dwell.last = time;
   cursor.classList.add("pointing");
   cursor.dataset.part = action ? action.textContent : part.name;
-  if (action) {
-    cursor.classList.add("returning");
-    cursor.style.setProperty(
-      "--hold",
-      Math.min(100, (100 * (time - dwell.time)) / duration) + "%",
-    );
-  }
+  if (action) cursor.classList.add("returning");
+  cursor.style.setProperty(
+    "--hold",
+    Math.min(100, (100 * (time - dwell.time)) / duration) + "%",
+  );
   if (time - dwell.time >= duration && dwell.samples >= 3) {
     if (action) {
       action.click();
@@ -484,8 +495,8 @@ function handMotion(dx, dy, finger) {
   if (!renderingPreview) lastHandMove = performance.now();
   motion(dx * gain, dy * gain, mode);
 }
-function transformPair(before, after) {
-  if (pointer || xrSession) return;
+function transformPair(before, after, touch = false) {
+  if ((pointer && !touch) || xrSession) return;
   focusFlight = null;
   const height =
     2 *
@@ -498,13 +509,25 @@ function transformPair(before, after) {
     height,
     root.position,
     zoom,
+    touch,
   );
   if (!next) return;
-  if (!renderingPreview) lastHandMove = performance.now();
+  if (!renderingPreview && !touch) lastHandMove = performance.now();
   setZoom(next.zoom);
-  root.position.x = T.MathUtils.clamp(next.x, -2, 2);
-  root.position.y = T.MathUtils.clamp(next.y, -2, 2);
+  root.position.x = limitPan(next.x, root.position.x);
+  root.position.y = limitPan(next.y, root.position.y);
   root.rotateOnWorldAxis(new T.Vector3(0, 0, 1), next.angle);
+}
+function limitPan(value, current) {
+  const limit =
+    lastMode === "aircraft"
+      ? 2 * Math.max(1, zoom) * Math.max(1, camera.aspect)
+      : 2;
+  return T.MathUtils.clamp(
+    value,
+    Math.min(-limit, current),
+    Math.max(limit, current),
+  );
 }
 function motion(dx, dy, mode = el("mode").value) {
   if (mode === "Pick part") return;
@@ -516,12 +539,11 @@ function motion(dx, dy, mode = el("mode").value) {
       2 *
       (camera.position.z - root.position.z) *
       Math.tan(T.MathUtils.degToRad(camera.fov / 2));
-    root.position.x = T.MathUtils.clamp(
+    root.position.x = limitPan(
       root.position.x + dx * height * camera.aspect,
-      -2,
-      2,
+      root.position.x,
     );
-    root.position.y = T.MathUtils.clamp(root.position.y - dy * height, -2, 2);
+    root.position.y = limitPan(root.position.y - dy * height, root.position.y);
   } else {
     root.rotateOnWorldAxis(new T.Vector3(0, 1, 0), dx * 4);
     root.rotateOnWorldAxis(new T.Vector3(1, 0, 0), dy * 4);
@@ -529,7 +551,23 @@ function motion(dx, dy, mode = el("mode").value) {
 }
 function setZoom(value) {
   fingertipZoom.cancel();
+  zoomAnchor = null;
   applyZoom(value);
+}
+function zoomAt(value, point) {
+  const before = zoom;
+  applyZoom(value);
+  if (!point || zoom === before) return;
+  // Any point on the cursor ray has the same projected position. Scale
+  // around its intersection with the assembly's pan plane.
+  const height =
+    2 *
+    (camera.position.z - root.position.z) *
+    Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+  const x = (point.x - 0.5) * height * camera.aspect,
+    y = (0.5 - point.y) * height;
+  root.position.x = x + ((root.position.x - x) * zoom) / before;
+  root.position.y = y + ((root.position.y - y) * zoom) / before;
 }
 function applyZoom(value) {
   dirty = true;
@@ -541,17 +579,30 @@ function applyZoom(value) {
     baseScale * zoom * (renderer?.xr.isPresenting ? 0.32 : 1),
   );
 }
-function fit(part, animate = false) {
-  focusFlight = null;
-  const from = animate &&
+function currentView() {
+  return {
+    pivot: content.position.clone(),
+    rotation: root.quaternion.clone(),
+    scale: root.scale.x,
+    position: root.position.clone(),
+    zoom,
+    isolated,
+    aspect: camera.aspect,
+  };
+}
+function flightStart(animate) {
+  return (
+    animate &&
     !xrSession &&
     !matchMedia("(prefers-reduced-motion: reduce)").matches && {
+      ...currentView(),
       start: performance.now(),
-      pivot: content.position.clone(),
-      rotation: root.quaternion.clone(),
-      scale: root.scale.x,
-      position: root.position.clone(),
-    };
+    }
+  );
+}
+function fit(part, animate = false) {
+  const from = flightStart(animate);
+  focusFlight = null;
   grasp?.clear();
   // Measure in assembly coordinates so edits to view scale never change the geometry or solver.
   content.position.set(0, 0, 0);
@@ -580,36 +631,64 @@ function fit(part, animate = false) {
     root.rotation.set(0.82, -0.57, -0.12);
   else root.rotation.set(-0.35, 0.25, 0.05);
   setZoom(1);
-  if (from) {
-    focusFlight = {
-      ...from,
-      endPivot: content.position.clone(),
-      endRotation: root.quaternion.clone(),
-      endScale: baseScale,
-    };
-    flyToPart(from.start);
-  }
+  if (from) startFlight(from);
   if (!part || lastMode !== "aircraft") hand.release();
+}
+function startFlight(from) {
+  focusFlight = { ...from, to: currentView() };
+  flyToPart(from.start);
+}
+function restoreView(view) {
+  const from = flightStart(true);
+  focusFlight = null;
+  content.position.copy(view.pivot);
+  root.position.copy(view.position);
+  root.quaternion.copy(view.rotation);
+  baseScale = view.scale / view.zoom;
+  if (!inspecting && view.aspect !== camera.aspect) {
+    baseScale *=
+      Math.min(1.42, camera.aspect * 1.18) / Math.min(1.42, view.aspect * 1.18);
+    root.position.x *= camera.aspect / view.aspect;
+  }
+  setZoom(view.zoom);
+  if (from) startFlight(from);
 }
 function flyToPart(time) {
   const f = focusFlight;
   if (!f) return;
   const t = T.MathUtils.smootherstep((time - f.start) / 420, 0, 1);
-  baseScale = f.scale * Math.pow(f.endScale / f.scale, t);
-  const ratio = f.scale / f.endScale;
+  const scale = f.scale * Math.pow(f.to.scale / f.scale, t);
+  baseScale = scale / zoom;
+  const ratio = f.scale / f.to.scale;
   const pan =
-    Math.abs(1 - ratio) < 0.001 ? t : (1 - f.scale / baseScale) / (1 - ratio);
-  content.position.lerpVectors(f.pivot, f.endPivot, pan);
-  root.position.copy(f.position).multiplyScalar(1 - t);
-  root.quaternion.slerpQuaternions(f.rotation, f.endRotation, t);
-  root.scale.setScalar(baseScale);
+    Math.abs(1 - ratio) < 0.001 ? t : (1 - f.scale / scale) / (1 - ratio);
+  content.position.lerpVectors(f.pivot, f.to.pivot, pan);
+  root.position.lerpVectors(f.position, f.to.position, t);
+  root.quaternion.slerpQuaternions(f.rotation, f.to.rotation, t);
+  root.scale.setScalar(scale);
   dirty = true;
   if (t === 1) focusFlight = null;
 }
-function choosePart(part) {
+function parentPart(part) {
+  if (!part?.userData.insert) return null;
+  return content.children.find((p) =>
+    part.userData.inHub
+      ? p.name === "Fan hub" &&
+        p.userData.engineName === part.userData.engineName
+      : p.name === part.userData.engineName,
+  );
+}
+function choosePart(part, restore = null) {
   const i = content.children.indexOf(part);
   if (lastMode === "aircraft" && !xrSession) {
-    isolated = false;
+    const previous = content.children[selected] ?? null;
+    const parents = new Set([null]);
+    for (let p = parentPart(part); p; p = parentPart(p)) parents.add(p);
+    if (parents.has(previous) && previous !== part)
+      parentViews.set(previous, focusFlight?.to ?? currentView());
+    for (const p of parentViews.keys())
+      if (!parents.has(p)) parentViews.delete(p);
+    isolated = restore?.isolated ?? false;
     inspecting = true;
     if (part.userData.engineShell) engine = part;
     else if (!part.userData.insert) engine = null;
@@ -619,7 +698,8 @@ function choosePart(part) {
       );
     updatePartOptions();
     select(i);
-    fit(framingPart(part), true);
+    if (restore) restoreView(restore);
+    else fit(framingPart(part), true);
     status(
       engine
         ? "Illustrative cutaway · " +
@@ -793,6 +873,10 @@ function install(parts, title, kind, newDrive = null) {
   pointed = false;
   pinchHold = null;
   removed.clear();
+  parentViews.clear();
+  clearTimeout(pointer?.timer);
+  pointer = null;
+  touches.clear();
   isolated = false;
   select(-1);
   fit();
@@ -873,22 +957,19 @@ el("focus").onclick = () =>
     : fit(content.children[selected]);
 el("screw").onclick = () => toggleScrew(content.children[selected]);
 el("back").onclick = () => {
-  if (content.children[selected]?.userData.inHub)
-    choosePart(
-      content.children.find(
-        (p) => p.userData.engineName === engine.name && p.name === "Fan hub",
-      ),
-    );
-  else if (engine && content.children[selected]?.userData.insert)
-    choosePart(engine);
-  else el("fit").click();
+  const parent = parentPart(content.children[selected]);
+  const saved = parentViews.get(parent);
+  if (parent) choosePart(parent, saved);
+  else showOverview(saved);
 };
 el("isolate").onclick = () => {
   isolated = !isolated;
   select(selected);
   fit(isolated || inspecting ? framingPart(content.children[selected]) : null);
 };
-el("fit").onclick = () => {
+el("fit").onclick = () => showOverview();
+function showOverview(saved) {
+  parentViews.clear();
   engine = null;
   updatePartOptions();
   inspecting = false;
@@ -899,8 +980,11 @@ el("fit").onclick = () => {
     );
   isolated = false;
   select(-1);
-  fit();
-};
+  if (saved) {
+    hand.release();
+    restoreView(saved);
+  } else fit();
+}
 el("mode").onchange = () => {
   hand.release();
   const hints = {
@@ -970,6 +1054,7 @@ el("camera").onclick = () => {
 function shutdownCamera() {
   clearTimeout(pointer?.timer);
   pointer = null;
+  touches.clear();
   hand.stop();
   reportHand("Camera off. Mouse control available.");
 }
@@ -978,19 +1063,56 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", shutdownCamera);
 function controls(canvas) {
+  canvas.oncontextmenu = (e) => {
+    if (lastMode === "aircraft") e.preventDefault();
+  };
+  const touchPoint = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) / rect.width,
+      y: (e.clientY - rect.top) / rect.height,
+      clientX: e.clientX,
+      clientY: e.clientY,
+    };
+  };
   canvas.onpointerdown = (e) => {
+    if (
+      e.pointerType === "touch" &&
+      lastMode === "aircraft" &&
+      (!pointer || touches.size)
+    ) {
+      touches.set(e.pointerId, touchPoint(e));
+      canvas.setPointerCapture(e.pointerId);
+      if (touches.size >= 2) {
+        clearTimeout(pointer?.timer);
+        pointer = { pair: true };
+        focusFlight = null;
+        hand.release();
+        return;
+      }
+    }
     if (pointer) return;
     focusFlight = null;
     hand.release();
     pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, travel: 0 };
+    pointer.originX = e.clientX;
+    pointer.originY = e.clientY;
+    if (
+      lastMode === "aircraft" &&
+      e.pointerType === "mouse" &&
+      (e.button === 1 || e.button === 2)
+    ) {
+      pointer.dragOnly = true;
+      pointer.mode = "Move";
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const part = screenHit(
       (e.clientX - rect.left) / rect.width,
       (e.clientY - rect.top) / rect.height,
     );
     pointer.part = part;
-    pointer.originX = e.clientX;
-    pointer.originY = e.clientY;
     if (part?.userData.fastener) {
       const press = pointer;
       press.screw = true;
@@ -1009,6 +1131,15 @@ function controls(canvas) {
     canvas.setPointerCapture(e.pointerId);
   };
   canvas.onpointermove = (e) => {
+    if (touches.has(e.pointerId)) {
+      const before = [...touches.values()];
+      touches.set(e.pointerId, touchPoint(e));
+      if (pointer?.pair) {
+        if (touches.size === 2)
+          transformPair(before, [...touches.values()], true);
+        return;
+      }
+    }
     if (pointer?.id !== e.pointerId) {
       if (
         !pointer &&
@@ -1033,10 +1164,11 @@ function controls(canvas) {
       pointer.travel,
       Math.hypot(e.clientX - pointer.originX, e.clientY - pointer.originY),
     );
-    if (pointer.travel < 4 || pointer.handled) return;
+    if ((!pointer.dragOnly && pointer.travel < 4) || pointer.handled) return;
     motion(
       (e.clientX - pointer.x) / canvas.clientWidth,
       (e.clientY - pointer.y) / canvas.clientHeight,
+      pointer.mode,
     );
     pointer.x = e.clientX;
     pointer.y = e.clientY;
@@ -1044,7 +1176,24 @@ function controls(canvas) {
   canvas.onpointerleave = () => {
     el("under-pointer").hidden = true;
   };
+  function endTouch(id) {
+    if (!touches.delete(id) || !pointer?.pair) return false;
+    if (touches.size === 1) {
+      const [[remaining, p]] = touches;
+      pointer = {
+        id: remaining,
+        x: p.clientX,
+        y: p.clientY,
+        originX: p.clientX,
+        originY: p.clientY,
+        travel: 0,
+        dragOnly: true,
+      };
+    } else if (!touches.size) pointer = null;
+    return true;
+  }
   canvas.onpointerup = (e) => {
+    if (endTouch(e.pointerId)) return;
     if (pointer?.id !== e.pointerId) return;
     clearTimeout(pointer.timer);
     if (
@@ -1057,7 +1206,8 @@ function controls(canvas) {
     pointer = null;
     hand.release();
   };
-  canvas.onpointercancel = canvas.onlostpointercapture = () => {
+  canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+    if (endTouch(e.pointerId) || pointer?.id !== e.pointerId) return;
     clearTimeout(pointer?.timer);
     pointer = null;
     hand.release();
@@ -1067,7 +1217,19 @@ function controls(canvas) {
     (e) => {
       e.preventDefault();
       focusFlight = null;
-      setZoom(zoom * Math.exp(-e.deltaY * 0.0015));
+      const rect = canvas.getBoundingClientRect();
+      const pixels =
+        e.deltaY *
+        (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1);
+      const next = zoom * Math.exp(-pixels * 0.0015);
+      if (lastMode === "aircraft" && !xrSession) {
+        fingertipZoom.cancel();
+        zoomAnchor = null;
+        zoomAt(next, {
+          x: (e.clientX - rect.left) / rect.width,
+          y: (e.clientY - rect.top) / rect.height,
+        });
+      } else setZoom(next);
     },
     { passive: false },
   );
@@ -1142,6 +1304,7 @@ async function init() {
           domOverlay: { root: document.body },
         });
         xrSession = session;
+        parentViews.clear();
         layoutShowcase();
         shutdownCamera();
         session.addEventListener(
@@ -1173,7 +1336,7 @@ async function init() {
   renderer.setAnimationLoop((_time, frame) => {
     flyToPart(_time);
     const nextZoom = fingertipZoom.step(zoom, _time);
-    if (nextZoom !== zoom) applyZoom(nextZoom);
+    if (nextZoom !== zoom) zoomAt(nextZoom, zoomAnchor);
     if (frame && xrSession && placeInXR) {
       const pose = frame.getViewerPose(renderer.xr.getReferenceSpace());
       if (pose) {

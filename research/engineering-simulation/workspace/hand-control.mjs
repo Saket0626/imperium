@@ -478,6 +478,8 @@ export class HandInput {
       inspection.point = this.pointCursor;
     } else this.pointCursor = null;
     this.pointSide = singleSide;
+    if (inspection?.scale)
+      inspection.anchor = { x: singleFrame.palmX, y: singleFrame.palmY };
     if (grip && !inspection && singleFrame?.inspection?.pinch)
       this.dragOwner = grip;
     const control =

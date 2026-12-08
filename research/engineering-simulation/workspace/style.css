@@ -324,7 +324,7 @@ body.showcase {
 .showcase details { margin: 12px 0; }
 .showcase #fullscreen { margin-bottom: 14px; }
 .showcase .bar select { width: auto; }
-.hand-cursor.returning::before {
+.hand-cursor.pointing::before {
   content: ""; position: absolute; inset: -6px; border-radius: 50%;
   background: conic-gradient(#f7d68f var(--hold), transparent 0);
   mask: radial-gradient(closest-side, transparent 75%, black 78%);

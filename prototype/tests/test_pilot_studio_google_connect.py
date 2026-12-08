@@ -35,6 +35,16 @@ class GoogleChatConsentTests(unittest.TestCase):
         for text in ["Don't connect Google", "Email Joe saying connect Google", "How do I connect Google?", "Google"]:
             self.assertFalse(requested(text), text)
 
+    def test_combined_mail_and_calendar_setup_is_an_offer_only(self):
+        for text in ("connect my Gmail and calendar", "Link Google Calendar & my Gmail inbox to VANCE",
+                     "Could you reconnect my Gmail account?", "set up my calendar and my Gmail"):
+            self.assertTrue(requested(text), text)
+        for text in ("connect my calendar", "connect my Gmail and Outlook calendar", "connect my Gmail and send mail",
+                     "don't link my Gmail and calendar", "tell Joe to link Gmail and calendar", "connect her Gmail"):
+            self.assertFalse(requested(text), text)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.fresh.revision("owner"), 0)
+
     def test_first_connection_is_staged_then_published(self):
         job = self.job()
         job.collect()
