@@ -1,6 +1,6 @@
 # What everyday VANCE is for
 
-An everyday assistant helps you figure out what matters today, decide what to do and carry your decision through. You can start with half a thought, correct yourself and pick it up later by text or voice. You should also be able to ask a small question, get a small answer and go back to your day.
+Everyday VANCE is the free, text-only entry to the full digital assistant. You can ask a math question, catch up on important mail, run a business project or have it use its own computer to build a website. A project can outlive the conversation that started it. You can return by text to inspect the result, correct a detail or keep working. The [launch roadmap](launch-roadmap.md) covers the shared intelligence, training, voice, calling and physical systems.
 
 In a study of consumer ChatGPT conversations, practical guidance, seeking information and writing together accounted for three quarters of use. That supports investing in ordinary questions and good writing from day one. It leaves open which recurring jobs VANCE users will actually delegate. [How people are using ChatGPT](https://openai.com/index/how-people-are-using-chatgpt/)
 
@@ -18,9 +18,9 @@ In a study of consumer ChatGPT conversations, practical guidance, seeking inform
 
 ## What makes it feel like one assistant
 
-The practical launch test is a single interrupted afternoon. Ask by voice what changed, pick one thing to handle, correct a detail and finish by text. Reopen the thread later and ask “Did that go through?” VANCE should remember which task you meant, check its state, and give an honest answer. Personal and work contexts each retain their own permissions, people and memory.
+The practical launch test starts and finishes in messages. Ask about the day, plan a small event, correct the date, create a registration page and send an approved invitation. Return later to revise the page or ask “Did that go through?” VANCE should identify the project, check the relevant external state and give an honest answer. Personal and work contexts each retain their own permissions, people and memory.
 
-For the first everyday release, prioritize quick answers, inbox and calendar catch-up, scheduling with another person, drafts, reminders and opt-in company. A commuter should be able to hear two sentences about a changed plan. A caregiver should be able to ask which appointment moved. A student should be able to reschedule a study block between classes. The common requirement is a dependable answer about *their* day.
+For the first everyday release, prioritize quick answers, inbox and calendar catch-up, scheduling, drafts, reminders, opt-in text company and an isolated computer workspace with files and previews. A commuter should be able to read two sentences about a changed plan. A club organizer should be able to open a working signup page and revise it from the same thread. These are representative jobs for an open-ended assistant.
 
 Then extend the same pattern to errands, bookings, travel changes and household purchases. A haircut appointment needs a location and a confirmed slot. A grocery order also needs the exact items, substitutions, destination and final price. A dinner suggestion can be useful even when VANCE has no booking access. Each additional capability should earn its place by finishing a recurring job well.
 

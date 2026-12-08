@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Revised launch direction after voice auditions
+
+Everyday VANCE launches free and text-only, with the full digital scope including research, computer use and persistent editable websites and files. The owner has finished the voice checks. The first product proof now starts and ends in text. Voice R&D precedes Business calling, while clinical and physical deployments have separate acceptance decisions. The [launch roadmap](docs/launch-roadmap.md) records the first ten working days, model training criteria, rollout assumptions and full product sequence. Its dates and performance gates are proposals. The project evidence below describes earlier runs.
+
 ## December 8, 2026 — everyday assistant scope and voice casting
 
 The everyday product brief in `docs/everyday-assistant-and-voice.md` defines a launch test that starts in speech, survives a correction, ends in text and checks the actual outcome later. Quick answers, communication, schedule changes, reminders and optional company are the proposed first jobs. Real account and carrier evidence must be collected for the channels used in that test.
