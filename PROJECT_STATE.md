@@ -1,5 +1,15 @@
 # VANCE project state
 
+## December 8, 2026 — everyday assistant scope and voice casting
+
+The everyday product brief in `docs/everyday-assistant-and-voice.md` defines a launch test that starts in speech, survives a correction, ends in text and checks the actual outcome later. Quick answers, communication, schedule changes, reminders and optional company are the proposed first jobs. Real account and carrier evidence must be collected for the channels used in that test.
+
+The standalone voice room has three Friend male, three Friend female, three Butler male, three Butler female, three variations of one neutral Robotic identity and three Balanced candidates per male and female group. Each has five synthetic scenes. The extra blind room reuses nine verified Pocket and Tontaube clips. The production wording policies remain Friend, Butler and Robotic. Balanced is a proposed voice choice. The studio renderer and saved owner settings are independent of the shortlist.
+
+Render locally with `ops/build_voice_casting.py` using the installed Kokoro environment. Run `ops/verify_voice_casting.py` with the Studio environment and a fresh evidence directory. Check the extra room with `ops/verify_voice_context_audition.py`. The next human decision is to shortlist a voice in each desired group, then compare those finalists in the interactive Studio under equivalent playback and interruption conditions. File playback alone cannot establish conversational naturalness or live latency.
+
+The final browser run read all 105 unique casting WAVs (477.7 seconds), advanced playback, switched players without overlap and recovered the shortlist after reload. Its results and screenshots are in `.vance/casting-final-dec8`. The blind engine room passed all nine direct WAV checks in `.vance/casting-comparison-dec8`. The portable archive `../VANCE Voice Auditions.zip` passed its integrity check with 114 recordings. The initial explicit British language tag was rejected by the installed phonemizer. The final British takes use its installed `en` voice for Great Britain. Spend was $0. Human preference and performance in an actual call remain open.
+
 ## December 7, 2026 — actual conversations on the installed model
 
 Both Windows Quick start shortcuts selected Vulkan. Its pinned native executable exited before readiness in the disposable Studio test. The CPU build started with the same verified Qwen3-4B weights. Both installed Quick start links now use CPU. Only their device argument changed and copies of the original links are in the ignored local evidence folder. The Windows background task was disabled throughout the check.

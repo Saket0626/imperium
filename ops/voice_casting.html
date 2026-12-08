@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light"><title>The voice room · VANCE Studio</title>
+<style>
+:root{--ink:#192e29;--muted:#53675f;--paper:#faf9f3;--line:#cbd2c8;--accent:#ae402e;--serif:Georgia,'Times New Roman',serif;font-family:'Segoe UI',system-ui,sans-serif;color:var(--ink);background:var(--paper)}
+*{box-sizing:border-box}body{margin:0}main,header,footer{max-width:1180px;margin:auto;padding-inline:clamp(18px,5vw,70px)}header{height:64px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-weight:650;letter-spacing:.03em}header span:first-child{letter-spacing:.22em}header a,a{color:var(--ink);text-underline-offset:.22em}h1,h2,h3,p{margin:0}h1,h2,h3{font-family:var(--serif);font-weight:400}h1{font-size:clamp(50px,7.8vw,100px);line-height:1.03;letter-spacing:-.064em}.intro{display:flex;align-items:end;justify-content:space-between;gap:28px;padding:clamp(28px,5vw,64px) 0 34px}.intro p{max-width:34ch;color:var(--muted);line-height:1.55}.groupbar{display:flex;flex-wrap:wrap;gap:7px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+button,select,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);background:transparent;border-radius:7px;padding:8px 13px}button:hover,select:hover{border-color:var(--muted)}button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}:focus-visible{outline:3px solid #b55332;outline-offset:3px}
+.session{padding:24px 0;display:flex;justify-content:space-between;align-items:center;gap:20px}h2{font-size:clamp(32px,4.6vw,53px);line-height:1.1;letter-spacing:-.045em}.session label,small,.muted{color:var(--muted)}.session label{display:grid;gap:4px;font-size:.82rem;font-weight:600}select{padding:8px 26px 8px 10px;background:var(--paper);border:1px solid var(--line);border-radius:5px}
+blockquote{margin:0 0 25px;padding:12px 18px;border-left:3px solid var(--accent);font-family:var(--serif);font-size:clamp(19px,2.3vw,27px);line-height:1.4;max-width:72ch}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.card{min-width:0;background:#fffefb;border:1px solid var(--line);border-top:3px solid #648678;border-radius:6px;padding:clamp(14px,2vw,24px);display:grid;gap:10px}.card h3{font-size:clamp(30px,3.1vw,42px);letter-spacing:-.04em}.card p{font-size:.94rem;line-height:1.45;color:var(--muted)}audio{width:100%;min-width:0;height:40px;margin-block:8px 0}.controls{display:flex;align-items:center;justify-content:space-between;gap:10px}.controls a{font-size:.85rem}.review{display:grid;grid-template-columns:1fr 1fr;gap:28px;border-top:1px solid var(--line);margin-top:27px;padding-top:23px}.review label{display:block;margin-bottom:6px}.review textarea{resize:vertical;width:100%;min-height:67px;border:1px solid var(--line);background:white;border-radius:5px;padding:8px}.actions{display:flex;gap:8px;flex-wrap:wrap;align-content:start}.actions button:first-child{border-color:var(--ink)}footer{padding-block:22px 40px;color:var(--muted)}#status{min-height:24px;margin-top:12px;line-height:1.5}details{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:740px){.intro{align-items:start;flex-direction:column;gap:12px}.intro p{max-width:none}.cards{grid-template-columns:1fr}.card{gap:5px}.review{grid-template-columns:1fr;gap:12px}.session{align-items:start;flex-direction:column;gap:9px}.groupbar{gap:5px}header{height:50px}}
+</style></head><body><header><span>VANCE</span><span>Studio / Voice casting</span></header>
+<main><div class="intro"><h1>The voice room.</h1><p>Listen to the same scene in three deliveries. Pick the voice you would want to hear again tomorrow.</p></div>
+<nav aria-label="Voice groups" class="groupbar" id="groups"></nav>
+<section aria-labelledby="group"><div class="session"><h2 id="group"></h2><label>Audition scene<select id="scene"></select></label></div>
+<blockquote id="line"></blockquote><div class="cards" id="cards"></div></section>
+<div class="review"><div><label for="note">What would you change about this group?</label><textarea id="note" placeholder="Too formal? A little rushed?"></textarea></div><div><div class="actions">
+<button id="none">Pass on this group</button><button id="copy">Copy shortlist</button><button id="download">Download shortlist</button></div><p id="status" role="status"></p></div></div>
+<details><summary>View my shortlist</summary><pre id="list"></pre></details>
+__COMPARISON__
+</main><footer>21 auditions · 105 recordings · Fictional scenes. Your picks stay on this device.</footer>
+<script type="application/json" id="catalog">__CATALOG__</script>
+<script>
+const catalog=JSON.parse(document.querySelector('#catalog').textContent);
+const get=id=>document.getElementById(id);
+const storeKey='vance.voice-casting.v1';
+let saved={};
+try{saved=JSON.parse(localStorage.getItem(storeKey))||{};}catch{}
+let group=catalog.groups[0];
+let scene='match';
+function state(){return saved[group.id]||(saved[group.id]={});}
+function summary(){
+  return ['VANCE voice shortlist',...catalog.groups.map(g=>{
+    const s=saved[g.id]||{};
+    const v=g.voices.find(v=>v.id===s.pick);
+    return g.style+' / '+g.register+' — '+(v?v.name+' ('+v.id+')':s.pick==='pass'?'Pass':'Undecided')+(s.note?' | '+s.note:'');
+  })].join('\n');
+}
+function persist(message){
+  try{localStorage.setItem(storeKey,JSON.stringify(saved));}catch{message='Browser storage unavailable. Download your shortlist to keep it.';}
+  get('status').textContent=message;
+  get('list').textContent=summary();
+}
+function syncPicks(){
+  for(const b of document.querySelectorAll('[data-pick]')){
+    const selected=b.dataset.pick===state().pick;
+    b.setAttribute('aria-pressed',String(selected));b.textContent=selected?'Shortlisted':'Shortlist';
+  }
+  get('none').setAttribute('aria-pressed',String(state().pick==='pass'));
+}
+function stopAll(except){for(const a of document.querySelectorAll('audio')){if(a!==except)a.pause();}}
+function draw(){
+  stopAll();
+  for(const b of get('groups').children)b.setAttribute('aria-pressed',String(b.dataset.id===group.id));
+  get('group').textContent=group.style+' / '+group.register;
+  get('line').textContent=group.voices[0].takes[scene].text;
+  get('cards').replaceChildren();
+  for(const v of group.voices){
+    const card=document.createElement('article');card.className='card';
+    card.innerHTML='<h3></h3><p></p><audio controls preload="metadata"></audio><div class="controls"><button></button><a>Open WAV</a></div>';
+    card.querySelector('h3').textContent=v.name;
+    card.querySelector('p').textContent=v.direction;
+    const a=card.querySelector('audio'),take=v.takes[scene];
+    a.src=take.file;a.setAttribute('aria-label',v.name+' / '+catalog.scenes[scene]);
+    a.addEventListener('play',()=>stopAll(a));
+    a.addEventListener('error',()=>{get('status').textContent='Playback failed. Try Open WAV, and keep the audio folder beside this page.';});
+    const link=card.querySelector('a');link.href=take.file;link.target='_blank';link.rel='noopener';link.setAttribute('aria-label','Open '+v.name+' WAV');
+    const b=card.querySelector('button');b.dataset.pick=v.id;b.setAttribute('aria-label','Shortlist '+v.name);
+    b.onclick=()=>{state().pick=state().pick===v.id?null:v.id;syncPicks();persist(state().pick?v.name+' shortlisted.':'Selection cleared.');};
+    get('cards').append(card);
+  }
+  get('note').value=state().note||'';get('status').textContent='';get('list').textContent=summary();syncPicks();
+}
+for(const g of catalog.groups){const b=document.createElement('button');b.textContent=g.style+' · '+g.register;b.dataset.id=g.id;b.onclick=()=>{group=g;draw();};get('groups').append(b);}
+for(const [id,label] of Object.entries(catalog.scenes)){get('scene').add(new Option(label,id));}
+get('scene').onchange=e=>{scene=e.target.value;draw();};
+get('none').onclick=()=>{state().pick=state().pick==='pass'?null:'pass';syncPicks();persist('Selection updated.');};
+get('note').oninput=e=>{state().note=e.target.value;persist('Note saved for this visit.');};
+get('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(summary());get('status').textContent='Shortlist copied.';}
+  catch{document.querySelector('details').open=true;get('status').textContent='Select the shortlist below to copy it, or use Download shortlist.';}
+};
+get('download').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([summary()],{type:'text/plain;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download='VANCE-voice-shortlist.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+draw();
+</script></body></html>
