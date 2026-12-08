@@ -189,6 +189,17 @@ class PronunciationMediaTests(TestCase):
             new = self.turn(request="b")
             self.assertEqual(new["pronunciation_aliases"][0]["guide"], "new guide")
 
+    def test_studio_renders_spoken_amounts_from_exact_display_spans(self):
+        with self.room():
+            value = self.turn("18% tip on $64.51, split 4 ways")
+            text, generation = value["text"], value["generation"]
+            self.assertEqual(self.fetch(generation, 0, len(text)), wav())
+            self.assertIn("seventy six dollars and twelve cents", self.calls[-1]["text"][0])
+            share = value["pronunciation_aliases"][-1]
+            self.assertEqual(text[share["start"]:share["end"]], "$19.03")
+            self.stream(generation, share["start"], share["end"])
+            self.assertEqual(self.calls[-1]["text"], ["nineteen dollars and three cents"])
+
     def test_render_bound_conflict_no_match_and_exact_control_do_not_invent_audio(self):
         self.preferences({"Zoë": "a" * 160})
         self.model.reply = "Look at " + "x " * 65 + "Zoë."

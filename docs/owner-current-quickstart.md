@@ -2,6 +2,8 @@
 
 ### Try these in Studio
 
+- Both installed **Quick start** shortcuts on the owner machine now select CPU. The configured local Qwen model answered through this path in a disposable Studio session. The Vulkan model process exited before becoming ready on this machine during the December 7 check.
+- After a calculation, you can change an input without restating the problem. Try “What if there are four of us instead?” after the bill split, or “Now reverse the sun” after the A5 calculation. Studio uses the immediately preceding completed exchange in the same conversation. “Now double that” also works after an exact arithmetic answer.
 - In **Quick actions**, choose **Compare gear speeds**. Edit the sun speed and send. With the A5 ring fixed and the sun at 60 rpm, the carrier turns at 15 rpm and the planet spins at −30 rpm. This also works in **Quick start Offline**. In the 3D workbench, run the A5 model, choose **Pin baseline**, change the input and run again to compare.
 - Ask “What do I still need to approve?” in a connected owner conversation. VANCE reads the most recent pending reviews in that context. Open **Activity** to inspect the exact proposal. In **Lead workflows**, start with **Check the outcome** for a follow-up whose result needs attention.
 - Ask “Split $64.51 with an 18% tip between 3 people.” VANCE gives individual shares that add up to the total, including the extra cent.

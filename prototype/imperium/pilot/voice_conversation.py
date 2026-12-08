@@ -809,6 +809,10 @@ def respond(
         quick = answer(
             text, preferences, channel="voice", now=pilot.store.clock(), timezone_name=account["timezone"]
         )
+        if quick is None and carrier_provider is None:
+            from .calculation_followup import local_answer
+
+            quick = local_answer(pilot.store, account, event_id, text)
         if quick is not None:
             record_timing(timings, quick)
             return quick.text, None

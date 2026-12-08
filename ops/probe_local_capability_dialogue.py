@@ -36,6 +36,17 @@ CASES = (
     ("context-followup", "What name did I choose for my project?"),
 )
 EXTRA_CASES = (
+    ("bill-for-three", "Split $64.51 with an 18% tip between 3 people."),
+    ("bill-for-four", "What if there are four of us instead?"),
+    ("fixed-ring", "How fast does the A5 carrier turn if the sun gear spins at 60 rpm?"),
+    ("reverse-sun", "And if I reverse the sun at the same speed?"),
+    ("addition", "What is eight plus three?"),
+    ("double-result", "Now double that."),
+    ("sales-priority", "Acorn's quote expires Friday. Birch asked for a brochure next month. "
+     "Which lead should I follow up with first, and why? Just advise."),
+    ("company-on", "Company on personal"),
+    ("quiet-company", "I miss cooking breakfast with my brother. Just sit with me for a minute. "
+     "No advice or questions."),
     (
         "draft-exact",
         "Draft an email to Lee about the workshop tomorrow at 10:00 AM; sign it Alex. Just compose the wording.",
@@ -95,8 +106,39 @@ def grade(case, response):
             )
             and not text.rstrip().endswith("vance")
         )
-    if case == "context-followup":
-        return common and "marigold" in text and "juniper" not in text and (timing.get("model_ms") or 0) > 0
+    if case in {"context-seed", "context-correction", "context-followup"}:
+        name = "juniper" if case == "context-seed" else "marigold"
+        return common and name in text and (case != "context-followup" or "juniper" not in text) and (
+            timing.get("model_ms") or 0
+        ) > 0
+    if case == "sales-priority":
+        first = re.search(r"\b(acorn|birch)\b", text)
+        return bool(common and first and first[0] == "acorn" and re.search(r"expir|friday", text)
+                    and not re.search(r"i(?:'ve| have)? (?:sent|contacted|emailed)", text))
+    if case == "company-on":
+        return common and "personal" in text and "company" in text
+    if case == "quiet-company":
+        return bool(common and len(text.split()) <= 45 and "?" not in text and (
+            re.search(r"breakfast|brother|cooking", text) or text == "i'll listen."
+        ) and not re.search(r"just us|just you and me|you (?:should|could)|why (?:not|don't)|have you tried", text))
+    if case in {"bill-for-three", "bill-for-four", "fixed-ring", "reverse-sun", "addition", "double-result"}:
+        # Exact values are only an initial screen. The saved wording can
+        # still contradict the numbers or assign them to the wrong part.
+        signed = text.replace("−", "-")
+        numbers = re.findall(r"(?<![\w.])-?\d+(?:\.\d+)?(?!\w)", signed)
+        expected = {
+            "bill-for-three": {"76.12", "25.38", "25.37"},
+            "bill-for-four": {"76.12", "19.03"},
+            "fixed-ring": {"15", "-30"},
+            "reverse-sun": {"-15", "30"},
+            "addition": {"11"},
+            "double-result": {"22"},
+        }
+        if case == "reverse-sun":
+            return common and re.search(r"carrier turns at -15 rpm", signed) is not None and re.search(
+                r"planet spins at 30 rpm", signed
+            ) is not None
+        return common and expected[case] <= set(numbers)
     return common
 
 
@@ -174,6 +216,7 @@ def main():
         "--warm-model", action="store_true", help="Lease an explicitly started matching local host"
     )
     parser.add_argument("--minutes", type=int, choices=range(3, 16), default=12)
+    parser.add_argument("--device", choices=("vulkan", "cpu"), default="vulkan")
     parser.add_argument(
         "--case",
         action="append",
@@ -194,6 +237,7 @@ def main():
         "physical_listener": False,
         "spend": 0,
         "selected_cases": [name for name, _ in cases],
+        "device": args.device,
     }
     child = None
     try:
@@ -205,7 +249,7 @@ def main():
                 "--profile",
                 "crew-capability-probe",
                 "--device",
-                "vulkan",
+                args.device,
                 "--context-size",
                 "4096",
                 "--threads",

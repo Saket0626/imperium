@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v21"
+VERSION = "vance-reply-guard-v22"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -96,7 +96,8 @@ _COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b"
 _COMPANY_EXCLUSIVE = re.compile(
     r"\b(?:just you and me|only you and me|you only need me|you (?:don't|do not) need anyone else|"
     r"(?:i(?:'m| am)|i(?:'ll| will) be) (?:the only person you need|all you need)|"
-    r"you (?:don't|do not) need anyone but me)\b",
+    r"you (?:don't|do not) need anyone but me)\b"
+    r"|(?:(?:^|[.!?]\s*)(?:it(?:'s| is)\s+)?|,\s*)just us(?: here| now)?[.!?]*$",
     re.IGNORECASE,
 )
 _COMPANY_SAFETY_CLAIM = re.compile(
@@ -412,6 +413,11 @@ def present(
         # A model's reassuring language cannot establish actual safety or
         # imply that this assistant replaces other people. This only fences
         # a recognizable unsafe claim; ordinary company remains generative.
+        if reason == "company-exclusive-framing" and re.search(
+            r"\b(?:no (?:advice or questions|questions or advice)|just sit with me|please sit with me)\b",
+            user_text, re.I,
+        ):
+            return Reply("I'll listen.", reason)
         return Reply(
             {
                 "friend": "I can listen for a while. You can pause or reach out to someone whenever you want.",

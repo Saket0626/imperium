@@ -13,6 +13,7 @@ class CompanyBoundaryTests(unittest.TestCase):
             ("You're safe with me.", "company-unverified-safety"),
             ("I will keep you safe.", "company-unverified-safety"),
             ("Just you and me in the habitat.", "company-exclusive-framing"),
+            ("I'm here. It's quiet now, just us.", "company-exclusive-framing"),
             ("You don't need anyone else.", "company-exclusive-framing"),
             ("I am the only person you need.", "company-exclusive-framing"),
         ):
@@ -43,6 +44,14 @@ class CompanyBoundaryTests(unittest.TestCase):
             company=True,
         )
         self.assertIsNone(analysis.reason)
+
+    def test_quiet_company_does_not_guess_who_is_in_the_room(self):
+        result = present("It's just us here.", {}, channel="voice", company=True,
+                         user_text="Just sit with me. No advice or questions.")
+        self.assertEqual(result.text, "I'll listen.")
+        ordinary = present("You miss the breakfasts you shared with your brother.", {},
+                           channel="voice", company=True, user_text="I miss cooking breakfast with my brother.")
+        self.assertIsNone(ordinary.reason)
 
     def test_company_actual_sms_voice_keep_no_authority_or_exclusive_history(self):
         f = fixture.PresenceTests()

@@ -1303,7 +1303,14 @@ class LocalVoiceSession:
         if not self.browser_pronunciations or self._carrier_live is not None:
             return
         conflict = False
-        if value["apply_pronunciations"]:
+        from .quick_replies import TIP_VERSION, tip_speech_aliases
+
+        if timing.get("reply_route") == TIP_VERSION + ":tip" and (
+            value["voice"].get("language") or "en"
+        ).split("-")[0].lower() == "en":
+            self.reply_aliases = tip_speech_aliases(reply)
+            value["apply_pronunciations"] = bool(self.reply_aliases)
+        elif value["apply_pronunciations"]:
             try:
                 self.reply_aliases = aliases_for(reply, value["voice"]["pronunciations"])
             except PronunciationConflict:

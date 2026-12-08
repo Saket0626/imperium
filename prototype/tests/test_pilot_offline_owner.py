@@ -102,6 +102,53 @@ class OfflineOwnerTests(unittest.TestCase):
             self.assertIsNone(answer["action_id"])
         self.assertFalse(self.model.calls)
 
+    def test_change_one_input_in_a_completed_offline_calculation(self):
+        self.build_offline()
+        self.pilot.reasoner = None
+        for prompt, expected in (
+            ("Split $64.51 with an 18% tip between 3 people.", "$76.12 total"),
+            ("What if there are four of us instead?", "$19.03 per person"),
+            ("Actually, make the tip twenty percent.", "$77.41 total. 1 at $19.36 and 3 at $19.35"),
+            ("A5 gear speeds at 60 sun rpm", "planet spins at -30 rpm"),
+            ("And if I reverse the sun at the same speed?", "carrier turns at -15 rpm"),
+            ("Now reverse the sun.", "planet spins at -30 rpm"),
+            ("What if the sun spins at 96 rpm instead?", "carrier turns at 24 rpm"),
+            ("What is eight plus three?", "is 11."),
+            ("Now double that.", "= 22."),
+            ("Then halve it.", "= 11."),
+            ("1 divided by 3", "= 1/3."),
+            ("Triple the result", "= 1."),
+        ):
+            result = self.turn(prompt)
+            self.assertIn(expected, result["text"], prompt)
+            self.assertIsNone(result["action_id"])
+        self.assertFalse(self.model.calls)
+
+    def test_calculation_continuation_requires_the_immediate_complete_same_scope_answer(self):
+        self.build_offline()
+        self.pilot.reasoner = None
+        bill = "Split $64.51 with an 18% tip between 3 people."
+        revise = "What if there are four of us instead?"
+        self.turn(bill, hear=False)
+        self.assertNotIn("$19.03", self.turn(revise)["text"])
+        self.turn(bill)
+        self.turn("What time is it?")
+        self.assertNotIn("$19.03", self.turn(revise)["text"])
+        self.turn(bill)
+        self.assertNotIn("$19.03", self.turn(revise.rstrip("?") + " and send them money")["text"])
+        self.turn(bill)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE messages SET content='A different displayed answer' "
+                "WHERE account_id=? AND event_id=? AND role='assistant'",
+                (self.owner, self.session.event_id),
+            )
+        self.assertNotIn("$19.03", self.turn(revise)["text"])
+        self.turn(bill)
+        self.turn("Company on personal")
+        self.assertNotIn("$19.03", self.turn(revise)["text"])
+        self.assertFalse(self.model.calls)
+
     def old_local_approved(self):
         online = LocalVoiceSession(self.f.pilot, self.owner)
         self.addCleanup(online.close)

@@ -18,7 +18,7 @@ from .store import encode, expire_carrier_sessions, identity, utc
 from .work_status import HOME_CAPABILITIES, google_write_rate_limited, is_overview
 
 
-VERSION = "vance-presence-2026-11-22-v6"
+VERSION = "vance-presence-2026-12-07-v7"
 CONDITIONS_TOOL = "company.conditions"
 _CONDITION_SCOPES = ("link", "environment")
 COMPANY_CAPABILITIES = {
@@ -131,7 +131,10 @@ INSTRUCTION = (
     "and let the host give the answer. Do not cite tool names in text for the owner. "
     "Company off returns to normal reviewed tasks. "
     "Recall only the supplied context/facts. Explicit Remember commands control durable facts. "
-    "Do not infer wellbeing from time spent. Silence and ending are valid choices."
+    "Do not infer wellbeing from time spent. Silence and ending are valid choices. "
+    "If someone shares a memory and asks for quiet, acknowledge a detail they actually mentioned "
+    "in one short sentence, then let the turn end. Respect a request for no questions or advice. "
+    "You cannot tell who else is present or whether the room is quiet."
 )
 
 

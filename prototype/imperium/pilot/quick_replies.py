@@ -121,6 +121,9 @@ class QuickReply:
     text: str
     route: str
     sources: tuple[dict, ...] = ()
+    # An exact arithmetic result can be reused by an acknowledged Studio
+    # follow-up. It is internal and never added to the user's stored profile.
+    value: Fraction | None = None
 
 
 def _number(value: Fraction) -> str:
@@ -140,6 +143,34 @@ def _number(value: Fraction) -> str:
     scaled = abs(value.numerator) * (10**places // value.denominator)
     digits = str(scaled).zfill(places + 1)
     return ("-" if value < 0 else "") + digits[:-places] + "." + digits[-places:]
+
+
+def _cardinal(value):
+    if value < 20:
+        return _SMALL_NUMBERS[value]
+    for scale, word in ((10**9, "billion"), (10**6, "million"), (1000, "thousand"), (100, "hundred")):
+        if value >= scale:
+            whole, rest = divmod(value, scale)
+            prefix = f"{_cardinal(whole)} {word}"
+            return prefix + (" " + _cardinal(rest) if rest else "")
+    tens, ones = divmod(value, 10)
+    return _TENS[tens - 2] + (" " + _SMALL_NUMBERS[ones] if ones else "")
+
+
+def tip_speech_aliases(reply):
+    """Literal dollar amounts in a host-calculated English reply, in original offsets."""
+    from .pronunciation_aliases import Alias
+
+    aliases = []
+    for match in re.finditer(r"\$(\d{1,10})\.(\d{2})(?!\d)", reply):
+        dollars, cents = map(int, match.groups())
+        parts = []
+        if dollars or not cents:
+            parts.append(_cardinal(dollars) + (" dollar" if dollars == 1 else " dollars"))
+        if cents:
+            parts.append(_cardinal(cents) + (" cent" if cents == 1 else " cents"))
+        aliases.append(Alias(match.start(), match.end(), " and ".join(parts)))
+    return tuple(aliases)
 
 
 def _spoken_operand(text):
@@ -283,8 +314,16 @@ def _clock_answer(normalized, profile, now, timezone_name):
     return QuickReply(reply, "local-time", (source,))
 
 
+def tip_inputs(normalized):
+    return _TIP.fullmatch(normalized) or _SPLIT_TIP.fullmatch(normalized) or _SPOKEN_SPLIT_TIP.fullmatch(normalized)
+
+
+def gear_inputs(normalized):
+    return _A5_SPEEDS.fullmatch(normalized) or _A5_CARRIER.fullmatch(normalized)
+
+
 def _tip_answer(normalized, profile):
-    match = _TIP.fullmatch(normalized) or _SPLIT_TIP.fullmatch(normalized) or _SPOKEN_SPLIT_TIP.fullmatch(normalized)
+    match = tip_inputs(normalized)
     if match is None:
         return None
     rate = _spoken_operand(match["rate"])
@@ -334,7 +373,7 @@ def answer(text, preferences, *, channel, now, timezone_name):
     tip = _tip_answer(normalized.replace("’", "'"), profile)
     if tip is not None:
         return tip
-    if gear := _A5_SPEEDS.fullmatch(normalized) or _A5_CARRIER.fullmatch(normalized):
+    if gear := gear_inputs(normalized):
         from ..planetary import A5_TEETH, planetary_rates
 
         sun = _spoken_operand(gear["rpm"])
@@ -385,7 +424,7 @@ def answer(text, preferences, *, channel, now, timezone_name):
         if spoken_match
         else f"{_number(a)} {symbol} {_number(b)} = {_number(result)}."
     )
-    return QuickReply(expression, "arithmetic")
+    return QuickReply(expression, "arithmetic", value=result)
 
 
 def record_timing(timings, reply):

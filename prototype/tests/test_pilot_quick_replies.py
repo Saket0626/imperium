@@ -27,6 +27,21 @@ class Model:
 
 
 class QuickReplyTests(unittest.TestCase):
+    def test_tip_speech_preserves_every_cent_and_original_display_offsets(self):
+        from imperium.pilot.quick_replies import tip_speech_aliases
+
+        self.session.browser_pronunciations = True
+        result = self.voice("18% tip on $64.51, split 4 ways")
+        self.assertTrue(result["apply_pronunciations"])
+        self.assertEqual(
+            [(result["text"][a["start"]:a["end"]], a["guide"]) for a in result["pronunciation_aliases"]],
+            [("$11.61", "eleven dollars and sixty one cents"), ("$76.12", "seventy six dollars and twelve cents"),
+             ("$19.03", "nineteen dollars and three cents")],
+        )
+        self.assertEqual([a.guide for a in tip_speech_aliases("$1.01 $0.01 $0.00 $1001.00")],
+                         ["one dollar and one cent", "one cent", "zero dollars", "one thousand one dollars"])
+        self.assertFalse(self.voice("8 plus 3")["pronunciation_aliases"])
+
     def test_a5_uses_reference_rates_across_sms_and_voice(self):
         for text, carrier, planet in (
             ("A5 gear speeds at 60 sun rpm", "15", "-30"),

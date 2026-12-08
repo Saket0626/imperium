@@ -533,6 +533,10 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     from .quick_replies import answer, record_timing
 
     quick = answer(text, prefs, channel="voice", now=store.clock(), timezone_name=account["timezone"])
+    if quick is None and context is None and not reminder_intent:
+        from .calculation_followup import local_answer
+
+        quick = local_answer(store, account, event_id, text)
     if quick is not None:
         record_timing(timings, quick)
         return quick.text, None
