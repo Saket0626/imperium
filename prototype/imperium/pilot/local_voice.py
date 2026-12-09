@@ -242,6 +242,8 @@ class LocalVoiceSession:
         self._reply_wait = ReplyWait()
         self._reply_wait_origin = None
         self.local_review_enabled = False
+        from .site_chat import SiteChat
+        self.site_chat = SiteChat(self)
         self.studio_presentation_enabled = False
         self._studio_presentation_turn = None
         self._tasks_draft_preview = None
@@ -1034,6 +1036,7 @@ class LocalVoiceSession:
         defer_status_playback=False,
         analysis_delivery=None,
         background_recheck=False,
+        site_input=False,
     ):
         if event_id is None:
             if not self.current(generation):
@@ -1052,7 +1055,15 @@ class LocalVoiceSession:
                 else None
             )
             presentation = self._studio_presentation_turn
-            if presentation is not None and presentation[:2] == (event_id, generation):
+            site = None
+            if site_input and self.local_review_enabled and not self.owner_offline and not self.crew_profile:
+                site = self.site_chat.handle(text, generation, self.context_generation())
+            else:
+                self.site_chat.clear()
+            if site is not None:
+                reply, action_id = site[0], None
+                timings.update(suppress_work_progress=True, planning_path="studio-site-project")
+            elif presentation is not None and presentation[:2] == (event_id, generation):
                 from .studio_presentation import acknowledgment
 
                 reply, action_id = acknowledgment(presentation[3]), None
@@ -1162,6 +1173,8 @@ class LocalVoiceSession:
                     from .studio_presentation import presentation_frame
 
                     value["studio_presentation"] = presentation_frame(presentation[3], presentation[2])
+                if site and site[1]:
+                    value["site_preview"] = site[1]
                 question = self._tasks_draft_question
                 if question is not None and action_id is None:
                     from .studio_tasks_draft import DATE_QUESTION
@@ -2471,6 +2484,18 @@ class BrowserVoiceLab:
             if request.path not in paths or request.headers.get("Origin") != self.origin:
                 return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
             return None
+        if request.path.startswith("/site-preview/"):
+            session = self.session
+            body = session.site_chat.preview(request.path) if session else None
+            if body is None:
+                return connection.respond(HTTPStatus.NOT_FOUND, "This private preview is unavailable.")
+            response = connection.respond(HTTPStatus.OK, body)
+            del response.headers["Content-Type"]
+            response.headers["Content-Type"] = "text/html; charset=utf-8"
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Content-Security-Policy"] = "sandbox allow-scripts allow-downloads; frame-ancestors 'none'"
+            return response
         if urlsplit(request.path).path == "/speech":
             return self._speech_request(connection, request)
         if urlsplit(request.path).path == "/stock-preview":
@@ -3826,7 +3851,7 @@ class BrowserVoiceLab:
                 }
             )
 
-        def turn(text, capture=None, request_id=None, *, intake=None, expected_context=None):
+        def turn(text, capture=None, request_id=None, *, intake=None, expected_context=None, site_input=False):
             nonlocal pending_text, worker_busy
             if not session:
                 return
@@ -3852,6 +3877,7 @@ class BrowserVoiceLab:
                     received_at,
                     intake_context,
                     cleared_priority if session.crew_profile else _PRIORITY_UNBOUND,
+                    site_input,
                 )
                 if worker_busy:
                     session.interrupt()
@@ -3882,6 +3908,7 @@ class BrowserVoiceLab:
                                 received_at,
                                 intake_context,
                                 expected_priority,
+                                site_input,
                             ) = pending
                             if studio and repeat_requested(current_text):
                                 # This exact presentation control is not a
@@ -4027,6 +4054,7 @@ class BrowserVoiceLab:
                                 # check runs under the current cancellable turn;
                                 # otherwise the queued check could never execute.
                                 background_recheck=work_results and not studio,
+                                site_input=site_input,
                             )
                             if reply["type"] == "playback-pending" and not status_playback:
                                 reply = session.prepare_playback(generation, request_id)
@@ -8398,7 +8426,8 @@ class BrowserVoiceLab:
                                 frame["purpose"] = "gmail-unread"
                             send(frame)
                             continue
-                    turn(value["text"], capture, request_id, expected_context=expected_context)
+                    turn(value["text"], capture, request_id, expected_context=expected_context,
+                         site_input=studio and capture is None and "review" not in value)
                 elif kind == "interrupt" and set(value) in (
                     interrupt_fields,
                     interrupt_fields | {"capture"},

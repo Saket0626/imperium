@@ -13,9 +13,9 @@ from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
 from site_studio_model import session
-from site_studio_design import brief_theme, describe, fetch_palette, validate_design
-from site_studio_project import Projects, parse_catalog, validate
-from site_studio_render import ASSETS, export
+from imperium.pilot.site_studio_design import brief_theme, describe, fetch_palette, validate_design
+from imperium.pilot.site_studio_project import Projects, parse_catalog, validate
+from imperium.pilot.site_studio_render import ASSETS, export
 
 ROOT = Path(__file__).resolve().parents[1]
 COVER = ROOT / "prototype/imperium/pilot/voice_lab/assets/sound-study.jpg"

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from open_site_studio import ROOT, Studio
 from verify_site_studio import draft
-from site_studio_design import THEMES
+from imperium.pilot.site_studio_design import THEMES
 from test_voice_studio_ui import until
 from test_voice_studio_workflow import browser
 
@@ -64,6 +64,8 @@ def verify(output, chrome):
             assert js("getComputedStyle(document.documentElement).colorScheme")==mode
             assert js("document.querySelector('.hero img').naturalWidth>0")
             click(".gear input")
+            until(lambda:js("!!document.querySelector('number-flow')?.shadowRoot"))
+            assert js("document.querySelector('number-flow').value") == 32.5
             assert js("document.querySelector('output').textContent")=="1 selected · $32.50 · $62.50 remaining"
             if layout=="Index":
                 click(".contents a:last-child")

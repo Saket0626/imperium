@@ -12,7 +12,9 @@ def respond(store, task):
     named = NAMED.fullmatch(text)
     create = CREATE.fullmatch(text)
     pairing = re.fullmatch(r"link workspace ([0-9a-f]{16})", text, re.I)
-    if not create and not pairing:
+    from . import site_phone
+    chat_page = site_phone.OPEN.fullmatch(text) or site_phone.COMMAND.fullmatch(text)
+    if not create and not pairing and not chat_page:
         if not named:
             return None
         instruction = named[2].casefold()
@@ -76,8 +78,10 @@ def respond(store, task):
             store.finish(task, "verified", result={"reply": msg}, reply=msg, _db=db)
             return True
 
-        def finish(reply):
+        def finish(reply, grant=None):
             presentation = {"signup_source": source["id"]}
+            if grant:
+                presentation["site_phone_grant"] = grant
             if not store.finish(
                 task, "verified", result={"reply": reply, "presentation": presentation}, reply=reply, _db=db
             ):
@@ -91,6 +95,8 @@ def respond(store, task):
             "SELECT reply FROM signup_processed WHERE scope=? AND message_id=?", (scope, source["id"])
         ).fetchone()
         if prior:
+            if chat_page:
+                return finish("That page request was already handled. Send a fresh request for its current version.")
             return finish(prior[0])
         newer = db.execute(
             "SELECT 1 FROM signup_processed WHERE scope=? AND "
@@ -101,6 +107,14 @@ def respond(store, task):
             return finish(
                 "A newer workspace text has already been handled. Send a fresh request for the current page."
             )
+        if chat_page:
+            answer = site_phone.apply(db,account,owner[0],text,source["sent"],store.clock())
+            if answer is not None:
+                reply,grant = answer
+                db.execute("INSERT INTO signup_processed VALUES(?,?,?,?)",(scope, source["id"],source["sent"],reply))
+                return finish(reply,grant)
+            if not named:
+                return None
         workspace = Workspace(store.path, account=account, scope=scope)
         resolved = None
         if named:

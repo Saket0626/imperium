@@ -88,6 +88,10 @@ def review_delivery_parts(db, account_id, task_id):
 
 
 def _handoff_question_current(db, account_id, args, now):
+    if "site_phone_grant" in args:
+        from .site_phone import active
+        if not active(db,account_id,args["site_phone_grant"],now):
+            return False
     if "signup_source" in args:
         return db.execute(
             "SELECT 1 FROM signup_link l JOIN accounts a ON a.id=l.account_id AND a.epoch=l.epoch "
@@ -5940,6 +5944,8 @@ class Store:
                 metadata = {}
                 if task["kind"] == "conversation" and "signup_source" in presentation:
                     metadata["signup_source"] = presentation["signup_source"]
+                    if "site_phone_grant" in presentation:
+                        metadata["site_phone_grant"] = presentation["site_phone_grant"]
                 if task["kind"] == "conversation" and "approval_for" in presentation:
                     metadata["approval_for"] = presentation["approval_for"]
                 if task["kind"] == "conversation" and "calendar_refresh_job" in presentation:

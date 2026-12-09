@@ -1,13 +1,14 @@
 """Build a self-contained offline page from validated text and trusted controls."""
 import base64
+from datetime import date
 from hashlib import sha256
 from html import escape
 import os
 from pathlib import Path
 import tempfile
 
-from site_studio_project import validate
-from site_studio_design import display_colors
+from imperium.pilot.site_studio_project import validate
+from imperium.pilot.site_studio_design import display_colors
 
 ASSETS = Path(__file__).with_name("site_studio_assets")
 
@@ -49,7 +50,7 @@ def catalog_markup(rows, budget):
             '<button id="download" disabled>Download selection</button></div></section>')
 
 
-def render(doc, rows, cover):
+def render(doc, rows, cover, *, event=None):
     validate(doc)
     css = (ASSETS / "site.css").read_text("utf8")
     design = doc.get("design", {"layout": "Editorial", "palette": None})
@@ -64,7 +65,16 @@ def render(doc, rows, cover):
         credit = f'<a rel="noreferrer" href="{escape(source)}">{name} palette · 21st.dev</a>'
     script = (ASSETS / "site.js").read_text("utf8")
     digest = base64.b64encode(sha256(script.encode()).digest()).decode()
-    policy = f"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-{digest}'; base-uri 'none'; form-action 'none'"
+    scripts = f"'sha256-{digest}'"
+    component = ""
+    if rows:
+        # Ship the published vanilla NumberFlow component only where a total actually changes.
+        licenses = "\n".join((ASSETS / name).read_text("utf8") for name in
+                             ("number-flow-LICENSE.txt","esm-env-LICENSE.txt"))
+        module = "/*\n"+licenses+"\n*/\n"+(ASSETS / "number-flow-0.6.2.mjs").read_text("utf8")
+        scripts += " 'sha256-"+base64.b64encode(sha256(module.encode()).digest()).decode()+"'"
+        component = f'<script type="module">{module}</script>'
+    policy = f"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src {scripts}; base-uri 'none'; form-action 'none'"
     title, intro = escape(doc["title"]), escape(doc["intro"])
     img = ""
     if cover:
@@ -76,16 +86,27 @@ def render(doc, rows, cover):
     if layout == "index":
         links = "".join(f'<a href="#s{i}">{escape(s["title"])} ↘</a>' for i,s in enumerate(doc["sections"]))
         contents = f'<nav class="contents" aria-label="Contents">{links}</nav>'
+    hero = (f'<div class="hero {"" if cover else "plain"}"><div><h1>{title}</h1><p>{intro}</p>'
+            f'<a class="cta" href="#{target}">{label} ↓</a></div>{img}</div>')
+    page_nav = nav + '<a href="#s0">Field guide</a>'
+    if event:
+        day = date.fromisoformat(event["date"])
+        page_nav = '<button type="button" id="save-event">Download details</button>'
+        hero = (f'<div class="event-cover"><div class="date-block" aria-hidden="true"><span>{day:%b}</span>'
+                f'<strong>{day.day:02}</strong><span>{day:%Y}</span></div>'
+                f'<div><p class="event-when"><time datetime="{day}">{day:%A, %B} {day.day}, {day.year}</time></p>'
+                f'<h1>{title}</h1><p class="event-place">{escape(event["time"])} local time · {escape(event["venue"])}</p>'
+                f'{contents}</div></div>')
+        contents = ""
     return f"""<!doctype html>
 <html lang="en" data-theme="{doc['theme']}" data-layout="{layout}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{policy}"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{css}</style></head><body>
-<header id="top"><strong>{title}</strong><nav>{nav}<a href="#s0">Field guide</a></nav></header>
-<main><div class="hero {'' if cover else 'plain'}"><div><h1>{title}</h1><p>{intro}</p>
-<a class="cta" href="#{target}">{label} ↓</a></div>{img}</div>
+<header id="top"><strong>{title}</strong><nav>{page_nav}</nav></header>
+<main>{hero}
 {contents}{catalog_markup(rows, doc['budget'])}{sections}</main>
 <footer><span>Made with VANCE</span>{credit}<a href="#top">Back to top ↑</a></footer>
-<script>{script}</script></body></html>"""
+<script>{script}</script>{component}</body></html>"""
 
 
 def export(path, doc, rows, cover):

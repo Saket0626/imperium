@@ -9,8 +9,8 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
-from site_studio_project import Projects, parse_catalog, validate
-from site_studio_render import ASSETS, render
+from imperium.pilot.site_studio_project import Projects, parse_catalog, validate
+from imperium.pilot.site_studio_render import ASSETS, render
 
 
 class SiteProjectsTest(unittest.TestCase):

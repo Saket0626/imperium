@@ -1200,7 +1200,7 @@ function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false,discloseInte
   status('Paused. Pending work has not been cancelled.');
   return active;
 }
-function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false,allowDisplay=true,aliasSpans=null,pronunciationConflict=false,replayed=false,taskDateQuestion=null){
+function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false,allowDisplay=true,aliasSpans=null,pronunciationConflict=false,replayed=false,taskDateQuestion=null,sitePreview=null){
   stopWaitAudio();
   retireReplyCopy();
   stopStockPreview();
@@ -1228,6 +1228,15 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});
   const replyLabel=replayed?(canSpeak?'VANCE · repeated reply':'VANCE · repeated text'):(canSpeak?'VANCE · generated reply':'VANCE · text only');
   const line=entry(replyLabel,text);
+  if(studioLocalReview && !studioOwnerOffline && !companyMuted && !document.hidden &&
+     typeof sitePreview==='string' && /^\/site-preview\/\d{1,12}\/[a-f0-9]{32}\/[a-f0-9]{64}(?:\/draft\/[a-f0-9]{32})?$/.test(sitePreview)){
+    const link=document.createElement('a');
+    link.href=sitePreview;link.target='_blank';link.rel='noopener noreferrer';
+    link.className='site-preview-link';
+    // The receipt and deletion controls compare the exact reply text on this line.
+    link.setAttribute('aria-label',sitePreview.includes('/draft/')?'Preview proposed edit':'Open private site');
+    line.append(link);
+  }
   presentedReply={request,line,dialogueGeneration:generation,dialogueScope:companyScope,dialogueLabel:replyLabel,dialogueOrdinaryCandidate:allowDisplay&&!replayed,...(taskDateQuestion?{taskDateQuestion:{...taskDateQuestion,complete:false,expected:line.textContent,epoch}}:{}),...(allowDisplay&&!replayed&&replyCopyProtocol?{copyText:text,copyLabel:replyLabel,copyEpoch:epoch,copyScope:companyScope}:{})};
   if(canSpeak)presentedReply.speechPlayback={text,label:replyLabel,generation,scope:companyScope,epoch,replayed,complete:false,marked:false};
   if(!canSpeak){
@@ -2748,7 +2757,7 @@ ws.onmessage=({data})=>{
     if(studioLocalReview&&typeof value.action_id==='string'&&/^[a-f0-9]{32}$/.test(value.action_id)){
       studioActionId=value.action_id;studioActionReview=null;send({type:'local-review-prepare',action_id:studioActionId});
     }
-    const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true,value.action_id==null&&value.work_action_id==null,value.pronunciation_aliases??null,value.pronunciation_conflict===true,value.replayed===true,taskDateQuestionMarker(value));showOfflineReference(value);showTasksCreateDraft(value);studioListenPanel?.sync();return;
+    const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true,value.action_id==null&&value.work_action_id==null,value.pronunciation_aliases??null,value.pronunciation_conflict===true,value.replayed===true,taskDateQuestionMarker(value),value.site_preview);showOfflineReference(value);showTasksCreateDraft(value);studioListenPanel?.sync();return;
   }
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;stopWaitAudio();if(value.context_changed===true){clearPrivateMedia();companyPreference(value.company);generation=value.live_generation;}clearPendingReply();pending=false;syncMariusControls();status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;pendingReplyFrame(value,'waiting');status(value.message);}

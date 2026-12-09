@@ -8,7 +8,7 @@ from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
-from site_studio_design import validate_design
+from imperium.pilot.site_studio_design import validate_design
 
 
 def literal(value, limit):

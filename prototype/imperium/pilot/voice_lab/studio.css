@@ -908,3 +908,6 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .google-connect-card .google-connect-button:hover { background: #f4f3f0; }
 .google-connect-card .google-connect-button span { font-weight: 800; color: #4285f4; font-size: 20px; }
 .google-connect-card small { display: block; font-size: 11px; line-height: 1.5; color: #77736c; margin-top: 10px; }
+.entry .site-preview-link { display: table; color: inherit; margin-top: .6rem; text-underline-offset: .2em; }
+.entry .site-preview-link::after { content: attr(aria-label) " ↗"; }
+.entry .site-preview-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

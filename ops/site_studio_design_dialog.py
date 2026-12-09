@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 import webbrowser
 
-from site_studio_design import LAYOUTS, MODES, THEMES, fetch_palette
+from imperium.pilot.site_studio_design import LAYOUTS, MODES, THEMES, fetch_palette
 
 
 def choose(root, current, stage):

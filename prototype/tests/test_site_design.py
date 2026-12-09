@@ -8,9 +8,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
-from site_studio_design import ROLES, THEMES, Swatches, brief_theme, display_colors, fetch_palette, validate_design
-from site_studio_project import validate
-from site_studio_render import ASSETS, render
+from imperium.pilot.site_studio_design import ROLES, THEMES, Swatches, brief_theme, display_colors, fetch_palette, validate_design
+from imperium.pilot.site_studio_project import validate
+from imperium.pilot.site_studio_render import ASSETS, render
 
 
 def palette():
@@ -31,7 +31,7 @@ class SiteDesignTest(unittest.TestCase):
     def test_only_exact_public_theme_host(self):
         for url in ("http://21st.dev/@me/themes/test", THEMES[0]+"?q=x",
                     "https://21st.dev.bad/@me/themes/test", THEMES[0]+"/../other"):
-            with self.subTest(url=url), patch("site_studio_design.HTTPSConnection") as conn:
+            with self.subTest(url=url), patch("imperium.pilot.site_studio_design.HTTPSConnection") as conn:
                 with self.assertRaises(ValueError):
                     fetch_palette(url,"light")
                 conn.assert_not_called()

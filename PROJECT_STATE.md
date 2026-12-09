@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Everyday Studio · build and revise a website in chat
+
+Personal typed Studio chat can collect an event brief, generate a private site, revise it at the same URL, undo the revision and reopen the named project in a later session. Event details stay literal. For an open-ended brief the existing local Qwen runtime authors structured pages and stages revisions for review. Both use the same renderer as the standalone editor. A catalog export bundles the MIT-licensed NumberFlow component and its dependency notice for offline totals. [Usage, upstream sources and verification commands](docs/site-chat.md)
+
+Chromium exercised the normal chat UI, saved the car meet, moved it from Saturday to Sunday, reordered parking, and restored the original HTML byte for byte. The local model separately authored Signal Garden, proposed a rename to Signal Atlas, and updated the saved page only after confirmation. The integrated provider-fixture trial checked unread Gmail and Calendar availability between creating and reopening a site in one session. The existing signup registration and desktop/SMS handoff regression also passed.
+
+A paired owner phone can read a shared project and correct an event, with an expiring project-specific grant and a dispatch recheck. A fixture exposed a split URL in the first implementation. The corrected callback sends the link as one ASCII message. The local reader returned the current revision and denied revoked and expired links. Actual handset receipt and opening the page over cellular remain unverified. The pilot has no public preview origin configured and its Windows worker is disabled. The next live check requires the admitted Bandwidth route, a dedicated HTTPS preview origin and a handset readback. No public endpoint was opened.
+
+The final focused run passed 173 tests. The browser downloaded the event details and verified the 360 px layout. A separate carrier test prepared an outgoing link, revoked the grant before dispatch and verified zero additional sends. The portable wheel includes the renderer, assets and component license.
+
 ## Everyday desktop · 21st.dev design integration
 
 Site Studio reads the displayed light or dark palette from a selected public 21st.dev theme detail page. A URL in a new brief or a selection in **Design…** pins seven color roles and the source in the reviewed revision. Saved palettes work offline. Text-on-surface and button contrast are checked before use. The model can choose Editorial, Sleeve or Index. Sleeve changes the hero and section grid. Index adds a contents navigation and a catalog in rows. A theme-only follow-up skips inference. The provider sees the selected theme path only. Account-gated React component retrieval and Higgsfield image generation remain separate, unimplemented integrations. [21st themes](https://21st.dev/community/themes) · [21st MCP](https://21st.dev/mcp) · [Higgsfield API](https://higgsfield.ai/creator-hub/help-center/integrations/what-is-the-higgsfield-api)
