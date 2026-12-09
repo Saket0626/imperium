@@ -88,6 +88,12 @@ def review_delivery_parts(db, account_id, task_id):
 
 
 def _handoff_question_current(db, account_id, args, now):
+    if "signup_source" in args:
+        return db.execute(
+            "SELECT 1 FROM signup_link l JOIN accounts a ON a.id=l.account_id AND a.epoch=l.epoch "
+            "WHERE a.id=? AND a.enabled=1 AND a.provisioned=1 AND l.sms_enabled=1 AND l.floor<? "
+            "AND NOT EXISTS(SELECT 1 FROM company_state WHERE account_id=a.id AND enabled=1)",
+            (account_id, args["signup_source"])).fetchone() is not None
     if proof := args.get("mail_handoff"):
         from .contacts import mail_handoff_current
 
@@ -5932,6 +5938,8 @@ class Store:
                     (task["account_id"], task["id"], reply, self.clock(), journal_reply),
                 )
                 metadata = {}
+                if task["kind"] == "conversation" and "signup_source" in presentation:
+                    metadata["signup_source"] = presentation["signup_source"]
                 if task["kind"] == "conversation" and "approval_for" in presentation:
                     metadata["approval_for"] = presentation["approval_for"]
                 if task["kind"] == "conversation" and "calendar_refresh_job" in presentation:

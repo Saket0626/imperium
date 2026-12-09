@@ -1382,6 +1382,10 @@ class Pilot:
                 result["presentation"] = presentation_evidence
             self.store.finish(task, "verified", result=result, reply=reply)
             return
+        from .signup_sms import respond as signup_respond
+
+        if signup_respond(self.store, task):
+            return
         status = work_status(
             self.store,
             account,

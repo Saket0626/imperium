@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Everyday project continuity across owner text and desktop
+
+An explicitly paired desktop and the Bandwidth SMS conversation handler now use the same owner-scoped project in the pilot database. A short-lived pairing challenge must come back through the authenticated owner text route and be claimed by the requesting desktop. Older standalone Windows projects migrate in place and stay separate. Users can change a date, venue, capacity and theme together, inspect revision differences, undo an edit while retaining registrations, and export the private guest list as CSV. A stale edit from the other channel requires a fresh look at the revision. An account epoch change invalidates the old desktop scope. Disconnect blocks a queued project reply at the SMS dispatch check.
+
+The combined acceptance run drove the authenticated callback with synthetic carrier events, the actual desktop controls, the Chromium registration form, SMS readback and a newly opened desktop. It verified the corrected date and venue on the page, a rejected stale edit, the latest registration count, the exact exported row, undo and disconnect. Reproduce with Studio Python, `PYTHONPATH=prototype;prototype/tests;ops` and `ops/verify_signup_handoff.py --output .vance/signup-handoff-repeat`. The original desktop browser probe also passed. The Bandwidth integration, pilot service and project storage suites passed 181 tests. No live number or provider credentials were used. Actual handset delivery, public hosting and remote multi-user deployment remain open. No demo was opened on the owner's screen.
+
 ## Everyday owner proof — first Windows signup workspace
 
 The [Windows launcher](Open%20VANCE%20Signup%20Workspace.cmd) opens a local desktop window with text controls for creating a signup page, revising its capacity or light/dark theme, and reading its registration count. Each preview is a loopback URL scoped to the current app session. Pages, settings and test registrations persist in the Windows user's local app data. This is a single-user prototype with a bounded command vocabulary. Account-bound phone handoff, multi-user hosting, invitations and public sharing remain open.

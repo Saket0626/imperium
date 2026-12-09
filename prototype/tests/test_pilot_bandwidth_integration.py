@@ -169,6 +169,105 @@ class BandwidthIntegrationTests(unittest.TestCase):
             providers = {r[0] for r in db.execute("SELECT DISTINCT provider FROM usage")}
         self.assertEqual(providers, {"bandwidth-attempt", "bandwidth"})
 
+    def pair_signup_desktop(self):
+        from unittest.mock import patch
+        from imperium.pilot.signup_workspace import Workspace
+
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        with patch("imperium.pilot.signup_workspace.time.time", return_value=self.now):
+            pending, command = Workspace.request_pairing(self.path, "owner")
+            self.assertIsNone(Workspace.claim_pairing(pending))
+            self.assertTrue(self.post([self.event(command, "pair-denied")], auth=False).startswith("403"))
+            self.assertIsNone(Workspace.claim_pairing(pending))
+            self.assertTrue(self.post([self.event(command, "pair-approved")]).startswith("200"))
+            while self.pilot.run_once():
+                self.now += 12
+            return Workspace.claim_pairing(pending)
+
+    def test_signup_project_survives_sms_desktop_correction_and_duplicate_callback(self):
+        desktop = self.pair_signup_desktop()
+
+        def send(text, event_id, *, sent=None):
+            self.now += 12
+            self.assertTrue(self.post([self.event(text, event_id, created=sent)]).startswith("200"))
+            while self.pilot.run_once():
+                self.now += 12
+
+        create = self.event("Build a signup page for Night Shift", "signup1")
+        self.assertTrue(self.post([create], auth=False).startswith("403"))
+        self.assertEqual(desktop.projects(), [])
+        self.assertTrue(self.post([create]).startswith("200"))
+        while self.pilot.run_once():
+            self.now += 12
+        self.assertEqual(len(desktop.projects()), 1)
+        pid = desktop.projects()[0]["id"]
+        self.assertTrue(self.post([create]).startswith("200"))
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(desktop.projects()), 1)
+        send("For Night Shift, move it to 2027-05-14, set the venue to East Hall and cap it at 2", "signup2")
+        row = desktop.get(pid)
+        self.assertEqual((row["event_date"], row["venue"], row["capacity"], row["revision"]),
+                         ("2027-05-14", "East Hall", 2, 2))
+        desktop.register(pid, "a"*32, "Test guest")
+        desktop.command(pid, "Move it to 2027-05-15 and make it darker", expected_revision=2)
+        send("For Night Shift, cap it at 1", "signup3")
+        self.assertEqual(desktop.get(pid)["capacity"], 2)
+        self.assertIn("page has changed", self.payloads[-1]["text"])
+        send("For Night Shift, show details", "signup4")
+        self.assertIn("2027-05-15", self.payloads[-1]["text"])
+        send("For Night Shift, cap it at 3", "signup5")
+        self.assertEqual(desktop.get(pid)["capacity"], 3)
+        send("For Night Shift, cap it at 4", "signup6", sent=self.now-35)
+        self.assertEqual(desktop.get(pid)["capacity"], 3)
+        send("For Night Shift, undo last edit", "signup7")
+        self.assertEqual(desktop.get(pid)["capacity"], 2)
+        send("For Night Shift, how many signed up?", "signup8")
+        self.assertIn("1 person has signed up", self.payloads[-1]["text"])
+        self.assertEqual(desktop.guest_list(pid), ["Test guest"])
+
+    def test_signup_disconnect_blocks_queued_reply_and_epoch_revokes_desktop(self):
+        from imperium.pilot.signup_workspace import WorkspaceUnavailable
+        desktop = self.pair_signup_desktop()
+        sent = len(self.payloads)
+        self.assertTrue(self.post([self.event("Make a signup page for Private Book Club")]).startswith("200"))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(desktop.projects()), 1)
+        desktop.pause_text_access()
+        while self.pilot.run_once():
+            self.now += 12
+        self.assertEqual(len(self.payloads), sent)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
+        with self.assertRaises(WorkspaceUnavailable):
+            desktop.projects()
+
+    def test_signup_pairing_expiry_supersession_and_account_isolation(self):
+        from unittest.mock import patch
+        from imperium.pilot.signup_workspace import Workspace, WorkspaceUnavailable
+
+        desktop = self.pair_signup_desktop()
+        project, _ = desktop.command(None, "Make a signup page for Owner Only")
+        self.store.register("second", "+13125550103", "+13125550104", "1234567", "America/Chicago",
+                            sms_provider="bandwidth")
+        self.store.set_provisioned("second", verified=True)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='second'")
+        with patch("imperium.pilot.signup_workspace.time.time", return_value=self.now):
+            old, _ = Workspace.request_pairing(self.path, "second")
+            pending, command = Workspace.request_pairing(self.path, "second")
+            with self.assertRaises(WorkspaceUnavailable):
+                Workspace.claim_pairing(old)
+            self.assertTrue(self.post([self.event(command, "wrong-owner")]).startswith("200"))
+            while self.pilot.run_once():
+                self.now += 12
+            self.assertIsNone(Workspace.claim_pairing(pending))
+            with self.assertRaises(WorkspaceUnavailable):
+                Workspace(self.path, account="second", scope=desktop.scope).guest_list(project)
+        with patch("imperium.pilot.signup_workspace.time.time", return_value=self.now+601):
+            with self.assertRaises(WorkspaceUnavailable):
+                Workspace.claim_pairing(pending)
+
     def test_authenticated_text_saves_voice_patience_and_shared_voice_can_reset_it(self):
         from imperium.pilot.local_voice import LocalVoiceSession
 

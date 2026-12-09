@@ -6,6 +6,7 @@ import secrets
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
+from .signup_workspace import WorkspaceUnavailable
 
 
 STYLES = """
@@ -47,7 +48,10 @@ class Preview:
                 match = re.fullmatch(r"/" + re.escape(preview.key) + r"/([0-9a-f]{32})/?", path)
                 if self.headers.get("Host") != preview.authority or not match:
                     return None
-                return workspace.get(match[1])
+                try:
+                    return workspace.get(match[1])
+                except WorkspaceUnavailable:
+                    return None
 
             def do_GET(self):
                 project = self.project()
@@ -64,10 +68,11 @@ class Preview:
                 if cap is not None and filled >= cap:
                     form = "<p>Registration is full.</p>"
                 title = escape(project["title"])
+                details = " · ".join(escape(project[k]) for k in ("event_date", "venue") if project[k])
                 return self.page(200, f'<!doctype html><html lang="en" class="{project["theme"]}"><head>'
                                  '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                                  f'<title>{title} · VANCE</title><style>{STYLES}</style></head><body><main>'
-                                 f'<header>VANCE · Private local preview</header><h1>{title}</h1><p>{availability}</p>'
+                                 f'<header>VANCE · Private local preview</header><h1>{title}</h1><p>{details}</p><p>{availability}</p>'
                                  f'<p role="status">{notice}</p>{form}<small>Revision {project["revision"]}</small></main></body></html>')
 
             def do_POST(self):
