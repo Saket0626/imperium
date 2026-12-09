@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Everyday owner proof — first Windows signup workspace
+
+The [Windows launcher](Open%20VANCE%20Signup%20Workspace.cmd) opens a local desktop window with text controls for creating a signup page, revising its capacity or light/dark theme, and reading its registration count. Each preview is a loopback URL scoped to the current app session. Pages, settings and test registrations persist in the Windows user's local app data. This is a single-user prototype with a bounded command vocabulary. Account-bound phone handoff, multi-user hosting, invitations and public sharing remain open.
+
+Three tests in `prototype/tests/test_signup_workspace.py` exercised persistence, idempotent form resubmission, project separation, wrong-origin rejection and six competing signups for one place. The first Chromium test caught a form-origin failure that synthetic HTTP requests missed. The final run of `ops/verify_signup_desktop.py --output .vance/signup-desktop-verified` passed using Studio Python with `prototype;prototype/tests;ops` on the Python path. It drove the actual desktop controls, submitted a registration in Chromium, checked the mobile viewport and read the count from a newly opened desktop window. No provider write or handset delivery was exercised. Next, bind the same project to an authenticated owner across messaging and desktop and prove a cross-channel edit survives restart.
+
 ## Launch execution plan
 
 The product scope includes an installable desktop app for free Everyday VANCE alongside phone messaging. Its first planned alpha proof is a phone-to-desktop-to-phone project handoff using shared revisions and authorization.
