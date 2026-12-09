@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Launch execution plan
+
+The [execution plan](docs/launch-execution-plan.md) expands the text-first roadmap into the first ten daily deliverables, three subsequent two-week cycles, an independently graded model experiment, a free-service cost model, and release decisions for voice, calling, companionship, engineering and hardware. Planning assumptions and proposed gates are separate from observed product results.
+
 ## Revised launch direction after voice auditions
 
 Everyday VANCE launches free and text-only, with the full digital scope including research, computer use and persistent editable websites and files. The owner has finished the voice checks. The first product proof now starts and ends in text. Voice R&D precedes Business calling, while clinical and physical deployments have separate acceptance decisions. The [launch roadmap](docs/launch-roadmap.md) records the first ten working days, model training criteria, rollout assumptions and full product sequence. Its dates and performance gates are proposals. The project evidence below describes earlier runs.

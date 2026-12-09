@@ -1,5 +1,7 @@
 # The path to a full VANCE launch
 
+The [execution plan](launch-execution-plan.md) walks through the first project turn by turn, assigns the first ten days of work, specifies the training experiment, defines how releases are scored and follows each specialty through field testing. Use this roadmap for the sequence and the execution plan for individual build and funding decisions.
+
 Everyday is the free text interface to the full digital assistant. Business adds calling. The companionship and therapy track adds refined conversational voice, with clinical claims subject to a separate research and release decision. Engineering adds spatial interaction, validated simulation workflows and physical hardware. One user identity, project history and permission system serves all four. The voice engine is an upstream dependency of Business calling. The order in which customers get the products can differ from the order in which we build the technology.
 
 ## Starting evidence
