@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 
 from site_studio_project import validate
+from site_studio_design import display_colors
 
 ASSETS = Path(__file__).with_name("site_studio_assets")
 
@@ -51,6 +52,16 @@ def catalog_markup(rows, budget):
 def render(doc, rows, cover):
     validate(doc)
     css = (ASSETS / "site.css").read_text("utf8")
+    design = doc.get("design", {"layout": "Editorial", "palette": None})
+    layout = design["layout"].lower()
+    credit = ""
+    palette = design["palette"]
+    if palette:
+        variables = ";".join("--" + name + ":" + value for name, value in display_colors(palette).items())
+        css += f"\n:root[data-layout][data-theme]{{color-scheme:{palette['mode']};{variables}}}"
+        source = palette["source"]
+        name = escape(source.split("/")[-1].replace("-", " ").title())
+        credit = f'<a rel="noreferrer" href="{escape(source)}">{name} palette · 21st.dev</a>'
     script = (ASSETS / "site.js").read_text("utf8")
     digest = base64.b64encode(sha256(script.encode()).digest()).decode()
     policy = f"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-{digest}'; base-uri 'none'; form-action 'none'"
@@ -61,15 +72,19 @@ def render(doc, rows, cover):
     sections = "".join(section_markup(s, i) for i, s in enumerate(doc["sections"]))
     target, label = ("catalog", "Choose items") if rows else ("s0", "Open the guide")
     nav = '<a href="#catalog">Shortlist</a>' if rows else ""
+    contents = ""
+    if layout == "index":
+        links = "".join(f'<a href="#s{i}">{escape(s["title"])} ↘</a>' for i,s in enumerate(doc["sections"]))
+        contents = f'<nav class="contents" aria-label="Contents">{links}</nav>'
     return f"""<!doctype html>
-<html lang="en" data-theme="{doc['theme']}"><head><meta charset="utf-8">
+<html lang="en" data-theme="{doc['theme']}" data-layout="{layout}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{policy}"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{css}</style></head><body>
 <header id="top"><strong>{title}</strong><nav>{nav}<a href="#s0">Field guide</a></nav></header>
 <main><div class="hero {'' if cover else 'plain'}"><div><h1>{title}</h1><p>{intro}</p>
 <a class="cta" href="#{target}">{label} ↓</a></div>{img}</div>
-{catalog_markup(rows, doc['budget'])}{sections}</main>
-<footer><span>Made with VANCE</span><a href="#top">Back to top ↑</a></footer>
+{contents}{catalog_markup(rows, doc['budget'])}{sections}</main>
+<footer><span>Made with VANCE</span>{credit}<a href="#top">Back to top ↑</a></footer>
 <script>{script}</script></body></html>"""
 
 

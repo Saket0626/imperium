@@ -1,5 +1,7 @@
 # VANCE
 
+Site Studio can use a designer's palette on a new brief or an existing site. Paste a public [21st.dev theme](https://21st.dev/community/themes) link into the brief and specify light or dark mode. Try “Use https://21st.dev/@serafimcloud/themes/vintage-paper in dark mode” on the recording example. **Design…** also lets you choose Editorial, Sleeve or Index and preview the change before saving. The editor reads the selected public theme page and embeds its colors locally. Exported pages work offline and credit the theme author through a source link.
+
 Open [Site Studio](Open%20VANCE%20Site%20Studio.cmd) on the pilot Windows machine to turn a brief into an interactive field guide using the installed local Qwen model. Choose **Open example** for an editable recording-session rental planner. Try “Change only the budget to 80 dollars,” preview the changes, then save the draft or discard it. The version picker supports preview, export and restore. The exported HTML runs offline. A new project accepts an optional JPEG cover and a [catalog in CSV format](ops/site_studio_assets/room-tone.csv) with illustrative prices in US dollars.
 
 On Windows with Python 3.11 installed, open the [Everyday signup workspace](Open%20VANCE%20Signup%20Workspace.cmd). Send “Make a signup page for Saturday Car Meet”, then “Cap it at 60”. Open the private page to try its registration form. Projects and signups stay on this computer. Reopen the desktop workspace to continue editing.

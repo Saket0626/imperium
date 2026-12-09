@@ -8,6 +8,7 @@ from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
+from site_studio_design import validate_design
 
 
 def literal(value, limit):
@@ -17,8 +18,10 @@ def literal(value, limit):
 
 
 def validate(doc):
-    if not isinstance(doc, dict) or set(doc) != {"title", "intro", "budget", "theme", "sections"}:
+    if not isinstance(doc, dict) or set(doc) - {"design"} != {"title", "intro", "budget", "theme", "sections"}:
         raise ValueError("The model returned an unsupported site structure.")
+    if "design" in doc:
+        validate_design(doc["design"])
     literal(doc["title"], 100)
     literal(doc["intro"], 600)
     if doc["theme"] not in ("ink", "paper", "forest"):

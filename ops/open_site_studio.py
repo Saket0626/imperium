@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
 from site_studio_model import session
+from site_studio_design import brief_theme, describe, fetch_palette, validate_design
 from site_studio_project import Projects, parse_catalog, validate
 from site_studio_render import ASSETS, export
 
@@ -22,6 +23,8 @@ COVER = ROOT / "prototype/imperium/pilot/voice_lab/assets/sound-study.jpg"
 
 def outline(doc):
     lines = [doc["title"], doc["intro"], f'{doc["theme"].title()} theme  ·  Budget \u0024{doc["budget"]:,}']
+    if "design" in doc:
+        lines[2] += "  ·  " + describe(doc["design"])
     for section in doc["sections"]:
         lines.extend(["", section["title"]])
         for item in section["items"]:
@@ -33,6 +36,8 @@ def differences(old, new):
     if not old:
         return outline(new)
     lines = []
+    if old.get("design") != new.get("design"):
+        lines.append(f"Design\n  − {describe(old.get('design'))}\n  + {describe(new.get('design'))}")
     for key in ("title", "intro", "theme", "budget", "sections"):
         if old[key] != new[key]:
             if key == "sections":
@@ -49,6 +54,7 @@ class Studio:
         self.root, self.directory, self.model = root, Path(directory), model
         self.db = Projects(self.directory / "projects.sqlite3")
         self.project = self.pending = self.job = self.catalog = self.cover = None
+        self.next_design = None
         self.events = Queue()
         self.previews = tempfile.TemporaryDirectory(prefix="vance-site-preview-")
         root.title("VANCE · Site Studio")
@@ -73,6 +79,7 @@ class Studio:
         actions = ttk.Frame(f)
         actions.pack(fill="x", pady=5)
         for title, action in [("Preview in browser", self.preview), ("Export HTML…", self.save_html),
+                              ("Design…", self.choose_design),
                               ("Edit wording…", self.edit_wording),
                               ("Restore this version", self.restore)]:
             ttk.Button(actions, text=title, command=self.guard(action)).pack(side="left", padx=2)
@@ -135,6 +142,7 @@ class Studio:
 
     def new(self):
         self.idle()
+        self.next_design = None
         self.project = self.catalog = self.cover = None
         self.revs.set("")
         self.selector.set("")
@@ -201,19 +209,44 @@ class Studio:
         if base and self.db.history(self.project)[0][0] != base:
             raise ValueError("Select the latest version or restore this one first.")
         current = self.db.read(self.project, base)[1] if base else None
+        theme_request = brief_theme(prompt)
+        colors_only = bool(current and theme_request and theme_request[2])
+        chosen = current.get("design") if current else self.next_design
         stop = self.job = threading.Event()
         self.controls()
-        self.status.set("Local model is drafting. Your saved site is available in Preview.")
+        self.status.set("Preparing the selected 21st.dev design…" if colors_only else
+                        "Drafting your site. Your saved site is available in Preview.")
 
         def work():
             try:
-                with self.model(stop) as author:
-                    patch = author(prompt, current)
-                    if not isinstance(patch, dict):
-                        raise ValueError("The model returned an invalid draft.")
-                    proposed = validate({**(current or {}), **patch})
-                    if current == proposed:
-                        raise ValueError("The requested edit produced no change.")
+                palette = (chosen or {}).get("palette")
+                if theme_request:
+                    url, mode, _ = theme_request
+                    if not palette or (palette["source"], palette["mode"]) != (url, mode):
+                        palette = fetch_palette(url, mode)
+                if stop.is_set():
+                    return
+                if colors_only:
+                    patch = {}
+                else:
+                    model_doc = None
+                    if current:
+                        model_doc = {k:v for k,v in current.items() if k != "design"}
+                        model_doc["layout"] = (current.get("design") or {}).get("layout", "Editorial")
+                    with self.model(stop) as author:
+                        patch = author(prompt, model_doc)
+                if not isinstance(patch, dict) or "design" in patch:
+                    raise ValueError("The model returned an invalid design draft.")
+                layout = patch.pop("layout", None)
+                existing = chosen or {"layout":"Editorial", "palette":None}
+                design = {**existing, "palette":palette}
+                if layout is not None and (current or not self.next_design):
+                    design["layout"] = layout
+                if design != existing or (chosen and not current):
+                    patch["design"] = design
+                proposed = validate({**(current or {}), **patch})
+                if current == proposed:
+                    raise ValueError("The requested edit produced no change.")
                 self.events.put((base, prompt, current, proposed, patch))
             except Exception as exc:
                 self.events.put(str(exc) or "The local model could not finish.")
@@ -275,6 +308,34 @@ class Studio:
         path = Path(self.previews.name) / f"preview-{self.project or 'draft'}.html"
         export(path, *page)
         webbrowser.open(path.resolve().as_uri())
+
+    def choose_design(self):
+        from site_studio_design_dialog import choose
+        if self.job:
+            raise ValueError("Wait for the draft to finish.")
+        if self.project and self.version() != self.db.history(self.project)[0][0]:
+            raise ValueError("Restore the selected version before designing it.")
+        design = self.page()[0].get("design") if self.project or self.pending else self.next_design
+        choose(self.root, design, self.stage_design)
+
+    def stage_design(self, design):
+        validate_design(design)
+        if not self.project and not self.pending:
+            self.next_design = design
+            self.status.set("New site · " + describe(design))
+            return
+        if self.pending:
+            base, prompt, current, doc, patch = self.pending
+        else:
+            base, current, _, _ = self.db.read(self.project, self.version())
+            doc, prompt, patch = current, "Update site design", {}
+        proposed = {**doc, "design":design}
+        if proposed == doc:
+            return
+        self.pending = (base, prompt, current, proposed, {**patch, "design":design})
+        self.body(differences(current, proposed))
+        self.status.set("Design staged. Preview in browser, then save or discard.")
+        self.controls()
 
     def edit_wording(self):
         if self.job:
