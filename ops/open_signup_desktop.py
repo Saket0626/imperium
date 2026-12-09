@@ -4,6 +4,7 @@ import csv
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tkinter as tk
 from tkinter import filedialog, simpledialog, ttk
@@ -29,6 +30,7 @@ class Desktop:
         f = self.frame
         ttk.Label(f, text="VANCE   /   EVERYDAY", font=("Segoe UI", 11, "bold")).pack(anchor="w")
         ttk.Label(f, text="Signup workspace", font=("Georgia", 28)).pack(anchor="w", pady=(4, 12))
+        ttk.Button(f, text="Open Site Studio…", command=self.open_site_studio).pack(anchor="e")
         self.projects = ttk.Combobox(f, state="readonly")
         self.projects.pack(fill="x")
         self.projects.bind("<<ComboboxSelected>>", self.select)
@@ -172,6 +174,9 @@ class Desktop:
         if self.selected:
             self.root.clipboard_clear()
             self.root.clipboard_append(self.selected)
+
+    def open_site_studio(self):
+        subprocess.Popen([sys.executable, str(Path(__file__).with_name("open_site_studio.py"))])
 
     def connect_owner(self):
         filename = filedialog.askopenfilename(

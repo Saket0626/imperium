@@ -1,0 +1,39 @@
+{
+  "brief": "Room Tone rental guide, with reviewed recording notes and illustrative rental prices.",
+  "doc": {
+    "title": "Room Tone After Hours",
+    "intro": "Build a kit from sample rental prices, check the first take, and leave the garage ready for tomorrow.",
+    "theme": "ink",
+    "budget": 95,
+    "sections": [
+      {
+        "kind": "guide",
+        "title": "Before the red light",
+        "items": [
+          {
+            "title": "Record a short test and listen back for clipping",
+            "body": "Play the loudest passage you expect to record. Listen back on headphones and lower the input gain if the take clips."
+          },
+          {
+            "title": "Mark each input and note which instrument it records",
+            "body": "Label each input on the interface with the corresponding instrument, like 'guitar' or 'bass'."
+          }
+        ]
+      },
+      {
+        "kind": "checklist",
+        "title": "Before you leave",
+        "items": [
+          {
+            "title": "Play back the saved take before packing",
+            "body": "Listen to the recorded take to confirm it sounds correct and matches the intended performance."
+          },
+          {
+            "title": "Count and coil the rented cables",
+            "body": "Verify the cable count and neatly coil each one to prevent damage during transport."
+          }
+        ]
+      }
+    ]
+  }
+}
