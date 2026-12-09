@@ -6,6 +6,8 @@ Everyday is the free text interface to the full digital assistant. Business adds
 
 ## Starting evidence
 
+Everyday has two planned entry points: phone messaging and an installable VANCE desktop app. Both use text at launch and share the same user, conversations, projects and approvals. The desktop app gives the user room to view and edit what VANCE makes. Long-running jobs execute in the user's isolated VANCE workspace and can continue after the app closes. The [desktop handoff test](launch-execution-plan.md#desktop-app) defines the first alpha milestone.
+
 At revision `92a88e66`, the project has Studio, a local Qwen3-4B baseline, historical live Google checks, action journals, channel adapters, a voice casting room and a webcam-driven engineering workbench. In recorded local tests, two corrected calculations returned in 94 ms each through deterministic code. One quiet-company model reply took 53.8 seconds and missed a personal detail. These are individual observations. The owner reported completing the voice auditions. Their preferences belong in the next live listening test. An end-to-end handset reply, a call heard by the owner, a production multi-user computer service and engineering accuracy for a real application still need their own evidence. [Project record](../PROJECT_STATE.md)
 
 ## First ten working days

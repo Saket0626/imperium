@@ -2,6 +2,8 @@
 
 ## Launch execution plan
 
+The product scope includes an installable desktop app for free Everyday VANCE alongside phone messaging. Its first planned alpha proof is a phone-to-desktop-to-phone project handoff using shared revisions and authorization.
+
 The [execution plan](docs/launch-execution-plan.md) expands the text-first roadmap into the first ten daily deliverables, three subsequent two-week cycles, an independently graded model experiment, a free-service cost model, and release decisions for voice, calling, companionship, engineering and hardware. Planning assumptions and proposed gates are separate from observed product results.
 
 ## Revised launch direction after voice auditions

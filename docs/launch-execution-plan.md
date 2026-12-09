@@ -8,6 +8,12 @@ Everyday VANCE is free and text-only at launch. Someone should be able to text a
 
 The first audience I would recruit is people who already coordinate small projects by message: club organizers, solo operators and people managing a busy household. They switch between questions, email, schedules and documents in a single afternoon. Begin there to discover failures quickly. Also test single-turn questions, writing and quiet conversation with people who have no project or connected account. Success in an elaborate demo tells us little about whether VANCE gives a good ten-second answer.
 
+### Desktop app
+
+Ship an installable desktop client as part of free Everyday. Open it to the same conversation started on the phone, with space beside the thread for project files, a website preview, revisions and pending approvals. Reuse Studio components and the shared account, project and execution services. Files on the user's own computer enter through an explicit selection. OS coverage and packaging order are open planning decisions.
+
+**First desktop alpha test.** Start the car-meet project by phone, sign in to the app, open the same draft and revise the signup limit on desktop. Close the app during a build, ask for progress by text, then reopen the app and check the completed revision and its actual capacity. Approving the same pending invitation on both surfaces must result in one send. Include this handoff in the private Everyday alpha and verify installation, update and recovery on each OS before advertising support.
+
 ### The first project, from the user's seat
 
 The following is an acceptance scenario with invented people and data. Example replies describe intent; they are not production scripts.
