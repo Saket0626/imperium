@@ -1,0 +1,64 @@
+{
+  "U1_DC_guarantee_V": [
+    2.46,
+    2.54
+  ],
+  "U2_falling_V": [
+    3.0184,
+    3.1416
+  ],
+  "U2_to_U1_low_margin_V_at_specified_conditions": 0.0,
+  "U2_to_U6_low_margin_V_at_specified_conditions": 0.04999999999999999,
+  "absolute_pack_peak_bound_mA": null,
+  "application_normal_downstream_ceiling_mA_including_preload": 18,
+  "auxiliary_mA_by_branch": {
+    "R1": 0.04285714285714286,
+    "U1_EN": 0.00025,
+    "U2_IDD": 0.0012,
+    "U6_ON": 1e-05,
+    "U7_IQ": 0.0003,
+    "U8_ON": 0.01,
+    "U8_SENSE": 0.01,
+    "U8_VCC": 3.5
+  },
+  "auxiliary_mA_table_budget": 3.5646171428571423,
+  "evidence_type": "conditional analytical bounds; no physical waveform",
+  "exclusions": [
+    "fault before sense resistor or a shorted pass device",
+    "source available fault current and response time",
+    "U8 thresholds/bias away from tabulated 5 V test",
+    "actual load, PCB impedance, RF and ESD response",
+    "arbitrary upstream shorts and input pin/parasitic charging"
+  ],
+  "headroom_to_40_mA_excluding_transient_overshoot": 10.461356883116885,
+  "local_C1_min_retention_after_tolerance_and_temperature": 0.6143790849673202,
+  "min_U1_VIN_at_cell_3V_if_allocations_hold_V": 2.861608,
+  "min_U1_VIN_for_accuracy_V": 2.8,
+  "other_load_budget_mA": 16.821892393320965,
+  "pack_mA_under_settled_current_limiting": 29.538643116883115,
+  "passive_series_loss_V_at_18mA": 1.89,
+  "passive_series_min_ohm_at_4V2_for_40mA": 105.0,
+  "populated_nominal_output_uF": 11.3,
+  "population_high_before_module_uF": 14.294500000000001,
+  "preload_range_mA": [
+    1.0962566844919786,
+    1.1781076066790352
+  ],
+  "remaining_to_TI_200uF_for_module_and_strays": 185.7055,
+  "sense_R_ohm": [
+    2.156,
+    2.244
+  ],
+  "sense_trip_mA_at_table_conditions": [
+    19.6078431372549,
+    25.974025974025974
+  ],
+  "total_normal_drop_allocations_mV": {
+    "copper": 20,
+    "ideal_diode": 10,
+    "lead_and_connector": 60,
+    "pass_fet": 4,
+    "sense": 40.392,
+    "switch": 4
+  }
+}

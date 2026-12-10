@@ -50,6 +50,11 @@
       "path": "/Head-camera timing witness/",
       "uuid_path": "/ec7a5d43-5eec-5fd1-b583-9ddd4b025d07/3e85f442-5815-528a-bd43-5b70034f61f2",
       "violations": []
+    },
+    {
+      "path": "/Pack and service protection/",
+      "uuid_path": "/ec7a5d43-5eec-5fd1-b583-9ddd4b025d07/48b2da30-d161-52a3-bb61-2b50a6607bfa",
+      "violations": []
     }
   ],
   "source": "digit_a3.kicad_sch"

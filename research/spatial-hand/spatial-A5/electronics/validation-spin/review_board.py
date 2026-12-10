@@ -37,7 +37,12 @@ def drawing(ref):
     if ref in ("U1","U6"):
         right = (.95,-.95) if ref=="U1" else (.95,0,-.95)
         return [(-1.3,y,1.1,.6) for y in (-.95,0,.95)]+[(1.3,y,1.1,.6) for y in right]
-    if ref=="U2":
+    if ref in ("D2","U7","U8"):
+        x,pitch,w,h = (1.31,.95,1.22,.6) if ref=="U8" else (1.1,.65,.9,.4)
+        return [(-x,y,w,h) for y in (-pitch,0,pitch)]+[(x,y,w,h) for y in (pitch,0,-pitch)]
+    if ref=="D3":
+        return [(-1.055,0,.59,.45),(1.055,0,.59,.45)]
+    if ref in ("U2","Q1"):
         return [(-1.05,-.95,1.3,.6),(-1.05,.95,1.3,.6),(1.05,0,1.3,.6)]
     if ref=="J1":
         return [(-.5,-2,.6,1.55),(.5,-2,.6,1.55)]
@@ -50,7 +55,7 @@ def drawing(ref):
     else:
         x,w,h={"C1":(.75,.775,1.275),"C2":(.75,.75,.75),"C3":(.95,.7,1.3),
                "C4":(.775,.9,.95),"C5":(.75,.75,.75),"C6":(.775,.9,.95),
-               "C7":(.775,.9,.95),"D1":(.75,.8,.8)}[ref]
+               "C8":(.775,.9,.95),"C9":(.775,.9,.95),"C7":(.775,.9,.95),"D1":(.75,.8,.8)}[ref]
     return [(-x,0,w,h),(x,0,w,h)]
 
 
@@ -100,15 +105,19 @@ def inspect(out):
     fps={f.GetReference():f for f in b.GetFootprints()}
     pads={}
     rows=[]
-    labels={"U1":"CELL GND UV_RUN - VPRE","U2":"GND UV_OK CELL",
-            "U3":"GND SWCLK RESET_N SWDIO FLASH_CTL I2C_SCL - I2C_SDA IMU_INT GND - - - - - - - GND - VDD2V8 - - - - - - - - GND",
-            "U4":"GND GND GND IMU_INT VDD2V8 GND GND VDD2V8 - - - VDD2V8 I2C_SCL I2C_SDA",
-            "U6":"VPRE GND UV_RUN SLEW_CT VDD2V8 VDD2V8","C1":"VPRE GND","C2":"CELL GND",
-            "C3":"VDD2V8 GND","C4":"VDD2V8 GND","C5":"VPRE SLEW_CT","C6":"VDD2V8 GND",
-            "C7":"VDD2V8 GND","D1":"GND /Head-camera_timing_witness/FLASH_A",
-            "R1":"UV_RUN GND","R3":"VDD2V8 RESET_N","R6":"VDD2V8 I2C_SCL","R7":"VDD2V8 I2C_SDA",
-            "R11":"FLASH_CTL /Head-camera_timing_witness/FLASH_A","J1":"GND CELL","SW1":"- UV_RUN UV_OK",
-            "J4":"VDD2V8 GND SWDIO RESET_N SWCLK"}
+    labels={"U1":"PROTECTED GND UV_RUN - VPRE","U2":"GND UV_RUN SW_IN",
+            "U3":"GND SWCLK RESET_N SWDIO FLASH_CTL I2C_SCL - I2C_SDA IMU_INT GND - - - - - - - GND - VDD2V5 - - - - - - - - GND",
+            "U4":"GND GND GND IMU_INT VDD2V5 GND GND VDD2V5 - - - VDD2V5 I2C_SCL I2C_SDA",
+            "U6":"VPRE GND UV_RUN SLEW_CT VDD2V5 VDD2V5","C1":"VPRE GND","C2":"PROTECTED GND",
+            "C3":"VDD2V5 GND","C4":"VDD2V5 GND","C5":"VPRE SLEW_CT","C6":"VDD2V5 GND",
+            "C7":"VDD2V5 GND","D1":"GND /Head-camera_timing_witness/FLASH_A",
+            "R1":"UV_RUN GND","R3":"VDD2V5 RESET_N","R6":"VDD2V5 I2C_SCL","R7":"VDD2V5 I2C_SDA",
+            "R11":"FLASH_CTL /Head-camera_timing_witness/FLASH_A","J1":"GND PACK_IN","SW1":"- POL_OK SW_IN",
+            "U7":"PACK_IN GND GND GND GND POL_OK","U8":"FAULT_TIMER GND UV_RUN GATE SENSE SW_IN",
+            "Q1":"GATE PROTECTED SENSE","D2":"SWCLK GND RESET_N SWDIO - VDD2V5",
+            "D3":"GATE PROTECTED","R2":"SW_IN SENSE","R4":"GATE DAMP","C9":"DAMP GND",
+            "C8":"FAULT_TIMER GND","R5":"VPRE GND",
+            "J4":"VDD2V5 GND SWDIO RESET_N SWCLK"}
     assert set(labels)==set(fps)
     for ref,f in sorted(fps.items()):
         # Remove the side/rotation transform on a copy for the drawing check.
@@ -145,7 +154,7 @@ def inspect(out):
     vias=[t for t in b.GetTracks() if isinstance(t,pcb.PCB_VIA)]
     gv=[mm(t.GetPosition()) for t in vias if t.GetNetname()=="GND"]
     def length(a,c):return round(math.dist(a,c),3)
-    pairs=[("C2.1","U1.1"),("C1.1","U1.5"),("C2.1","U2.3"),("C3.1","U3.20"),
+    pairs=[("C2.1","U1.1"),("C1.1","U1.5"),("U8.4","R4.1"),("R4.2","C9.1"),("R2.1","U8.6"),("R2.2","U8.5"),("R2.2","Q1.3"),("J1.2","U7.1"),("U7.6","SW1.2"),("D2.1","J4.5"),("D2.3","J4.4"),("D2.4","J4.3"),("D2.6","J4.1"),("C3.1","U3.20"),
            ("C4.1","U3.20"),("C5.2","U6.4"),("C6.1","U4.8"),("C7.1","U4.5")]
     distances={a+" to "+c:length(pads[a],pads[c]) for a,c in pairs}
     def pad_for(key):
@@ -153,7 +162,9 @@ def inspect(out):
         return fps[ref].FindPadByNumber(num)
     routes={a+" to "+c:routed_distance(b,pad_for(a),pad_for(c)) for a,c in pairs}
     nearest={p:min((length(pads[p],q),q) for q in gv) for p in
-             ["U3.1","U3.10","U3.18","U3.29","C1.2","C2.2","C4.2","C6.2","C7.2"]}
+             ["D2.2","U3.1","U3.10","U3.18","U3.29","C1.2","C2.2","C4.2","C6.2","C7.2"]}
+    assert nearest["D2.2"][0] <= .8, "TVS ground stitch moved"
+    assert all(length for length in routes.values()), "Electrical endpoints lack a routed path"
     zone_boxes=[]
     for z in b.Zones():
         if z.GetIsRuleArea():
@@ -172,7 +183,7 @@ def inspect(out):
     require_zone(((4.7,10.25),(7.7,12.75)),{pcb.F_Cu},False,True)
     require_zone(((5.44,11.02),(6.96,11.98)),{pcb.F_Cu},True,True)
     assert planes["In1.Cu"]=={"net":"GND","filled_outlines":1}
-    assert len(vias)==47 and all((pcb.ToMM(t.GetDrillValue()),pcb.ToMM(t.GetWidth(pcb.F_Cu)))==(.2,.45)
+    assert len(vias)==56 and all((pcb.ToMM(t.GetDrillValue()),pcb.ToMM(t.GetWidth(pcb.F_Cu)))==(.2,.45)
                                  for t in vias)
     report=dict(layer_fills=planes,rule_areas=zone_boxes,ground_vias=len(gv),total_vias=len(vias),
                 projected_center_distance_mm=distances,track_only_path_estimate_mm=routes,

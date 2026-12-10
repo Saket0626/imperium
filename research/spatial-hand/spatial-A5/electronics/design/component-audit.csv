@@ -15,8 +15,18 @@ R3,100k,RC0603FR-07100KL,Pod_R2:R_0603_1608Metric,B.Cu,10.9,8.15,90.0,Reset pull
 R6,2k2,RC0603FR-072K2L,Pod_R2:R_0603_1608Metric,B.Cu,6.8,10.4,90.0,I2C clock pull-up,Check rise time and low level on SCL.
 R7,2k2,RC0603FR-072K2L,Pod_R2:R_0603_1608Metric,B.Cu,4.6,10.4,90.0,I2C data pull-up,Check rise time and low level on SDA.
 SW1,RUN / OFF,PCM12SMTR,Pod_R2:SW_SPDT_PCM12,F.Cu,2.5,19.6,-90.0,Physical run/off selection,"Check enclosure reach, assembly travel and repeated cycling."
-U1,LP5907MFX-2.8/NOPB,LP5907MFX-2.8/NOPB,Pod_R2:SOT-23-5,F.Cu,10.9,14.5,0.0,Cell to 2.8 V LDO,"Check startup, headroom and temperature under load; switching upstream logic depends on UV monitor."
-U2,TPS3839G33DBZR,TPS3839G33DBZR,Pod_R2:SOT-23,B.Cu,7.4,15.0,180.0,Undervoltage supervisor,Ramp input down/up; measure release threshold/delay and rebound cycling.
+U1,TPS7A2025PDBVR,TPS7A2025PDBVR,Pod_R2:SOT-23-5,F.Cu,10.9,14.5,0.0,Cell to 2.5 V LDO,"Check startup, headroom and temperature under load; switching upstream logic depends on UV monitor."
+U2,TLV809EA30DBZR,TLV809EA30DBZR,Pod_R2:SOT-23,B.Cu,7.4,15.0,180.0,Undervoltage supervisor,Ramp input down/up; measure release threshold/delay and rebound cycling.
 U3,MDBT42V-512KV2,MDBT42V-512KV2,Pod_R2:Raytac_MDBT42V,F.Cu,7.0,4.35,0.0,"MCU, BLE, witness output","Check clock compile settings, radio distribution on hand with five peers and current at each power state."
 U4,LSM6DSOXTR,LSM6DSOXTR,Pod_R2:LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y,F.Cu,6.2,11.5,0.0,Six-axis motion sensor,"Check signed axes, biases, cross-axis motion, clipping and timestamp error against known motion."
 U6,TPS22917DBVR,TPS22917DBVR,Pod_R2:SOT-23-6,F.Cu,10.9,10.85,0.0,Soft-start load switch,"Check inrush, discharge time and no feedthrough at SWD."
+U7,LM66100DCKR,LM66100DCKR,Pod_R2:SOT-363_SC-70-6,B.Cu,11.25,21.0,0,Reverse battery barrier,See power closure bench protocol
+U8,LTC4210-2IS6#TRMPBF,LTC4210-2IS6#TRMPBF,Pod_R2:TSOT-23-6,B.Cu,2.25,15.25,90,Latching current limiter,See power closure bench protocol
+Q1,AO3400A,AO3400A,Pod_R2:SOT-23,B.Cu,2.0,11.0,270,Series pass FET,See power closure bench protocol
+D2,TPD4E1U06DCKR,TPD4E1U06DCKR,Pod_R2:SOT-363_SC-70-6,B.Cu,7.75,6.75,0,Four service pad clamps,See power closure bench protocol
+D3,BZT52C6V8S-7-F,BZT52C6V8S-7-F,Pod_R2:D_SOD-323,B.Cu,2.0,7.25,90,Gate-source clamp,See power closure bench protocol
+R2,2.2,RC0603FR-072R2L,Pod_R2:R_0603_1608Metric,B.Cu,7.25,17.75,0,Current sense,See power closure bench protocol
+R4,100,RC0603FR-07100RL,Pod_R2:R_0603_1608Metric,B.Cu,9.25,11.75,0,Current-limit gate compensation resistor,See power closure bench protocol
+C8,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,B.Cu,2.25,19.5,0,Fault timing,See power closure bench protocol
+C9,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,B.Cu,12.5,8.0,90,Current-limit gate compensation capacitor,See power closure bench protocol
+R5,2k2,RC0603FR-072K2L,Pod_R2:R_0603_1608Metric,F.Cu,7.0,15.75,0,LDO minimum load while enabled,Measure rail and total current including preload

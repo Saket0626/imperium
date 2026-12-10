@@ -1,6 +1,10 @@
 # VANCE project state
 
-## Awoken · Locate production review — fabrication on hold
+## Awoken · Locate A5 protected power revision — fabrication remains on hold
+
+The [review addendum](research/spatial-hand/spatial-A5/electronics/validation-spin/power-closure.md) identifies the new reverse-protection, downstream current limiter, contact clamps and 2.5 V rail. The [current CAM manifest](research/spatial-hand/spatial-A5/electronics/validation-spin/package/checks.json) covers 30 placements, 56 plated vias and the regenerated native checks. Reproduce with `python research/spatial-hand/spatial-A5/electronics/validation-spin/audit_release.py "C:/Program Files/KiCad/10.0/bin/python.exe"`. CAM SHA-256 `f4b81f20e35b1e8d5b71c824e8ec8001501e50de70bc5dce3ef5aed29f22d9c7`. The [bench procedure](research/spatial-hand/spatial-A5/electronics/validation-spin/power-bench.md) remains unexecuted. A short ahead of the cutoff or across a failed pass FET can bypass protection. Resolve source-side fault containment before authorizing a pouch or fabrication. Physical checklist credit is unchanged.
+
+## Earlier Awoken · Locate production review at 97728fa6
 
 The [ranked review and reproduction commands](research/spatial-hand/spatial-A5/electronics/validation-spin/production-review.md) cover the schematic, RF layout, power paths, 20 component placements, battery protection and debug access. The revised CAM is `bd0d5a4ff9bcb82caf69f1ba01088edbf73538c40adcdd94c6db69cb49dfec15`. The [CAD manifest](research/spatial-hand/spatial-A5/electronics/validation-spin/package/checks.json) identifies the Gerbers, drill set, BOM, CPL and zero-violation ERC/DRC. The [physical gates](research/spatial-hand/spatial-A5/electronics/validation-spin/validation-protocol.md#production-review-measurements) remain open. Resolve pack fault protection and regulator stability before releasing fabrication. Re-submit the revised package to the vendor after design closure. No physical completion credit.
 

@@ -1,5 +1,7 @@
 # Locate A5 pre-fabrication review
 
+**Historical review of 97728fa6.** Its counts, component selections and measurements requested below refer to the [archived packet](https://github.com/Saket0626/imperium/tree/97728fa696caa85e4acf3f337b898b1cd8a7187c/research/spatial-hand/spatial-A5/electronics/validation-spin). Use the [power addendum](power-closure.md) for the revised board.
+
 **Disposition: HOLD fabrication for a user-worn product.** The corrected packet is suitable for engineering review. Changing the copper invalidates the earlier JLC preview and placement approval basis. The design has outstanding power, protection and qualification requirements. A clean CAD report cannot close them.
 
 ## Evidence and reproduction

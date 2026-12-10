@@ -1,17 +1,18 @@
-# Validation release evidence
+# Locate A5 release evidence
 
-The [ranked production findings](production-review.md) and [independent land ledger](review/pad-review.csv) accompany this revision. Prior vendor observations apply only to their recorded upload digests.
+**Decision: hold fabrication.** The [power addendum](power-closure.md) records the topology change and the open source-side protection issue. The [operator procedure](power-bench.md) has no recorded physical pass.
 
-Run from the repository root on the released revision. [The SHA-256 register](release-hashes.json) covers the canonical Git bytes of the changed research files, including the board, tests, PDF drawings, both fabrication inputs and physical-discovery logs. The register excludes itself. Use this check on a checkout of the release:
+| Evidence | Reproduce | Fingerprint and boundary |
+|---|---|---|
+| Native KiCad ERC/DRC, cross-sheet pin names, fitted references, placement, saved/refilled plots and drills | From this directory run `python audit_release.py "C:/Program Files/KiCad/10.0/bin/python.exe"` | [Release manifest](package/checks.json), [geometry](review/geometry.json), [126 named pads](review/pad-review.csv). Eight files compared. CAD checks only. |
+| Regulator, current limit, shutdown and voltage-loss calculations | `python power_bounds.py` | [Calculated bounds](review/power-bounds.json), [manufacturer source fingerprints](review/power-sources.json). Table conditions and prospective measurements apply. |
+| Capture grader | `python -m unittest discover -p test_grade_power_capture.py` | [Code and test hashes](release-hashes.json). Synthetic samples exercise the grader only. |
+| Historical review, supplier allocation and uncovered faults | Inspect [the prior commit](https://github.com/Saket0626/imperium/tree/97728fa696caa85e4acf3f337b898b1cd8a7187c/research/spatial-hand/spatial-A5/electronics/validation-spin) and [current dispositions](power-closure.md) | Earlier CAM, article renders, 20 placements, stock checks and vendor quotes describe their original revision. A fresh vendor review is outstanding. |
+
+Use `Get-FileHash package/Locate-A5-CAM.zip,package/BOM.csv,package/CPL.csv` for the exact upload files. Use the [canonical file register](release-hashes.json) for source bytes from Git. No pouch test, physical closure, board order or acceptance is recorded here.
+
+From the repository root, check each registered SHA-256 against the selected commit’s exact Git bytes:
 
 ~~~powershell
-python -c "import hashlib,json,subprocess; p='research/spatial-hand/spatial-A5/electronics/validation-spin/release-hashes.json'; h=json.load(open(p)); bad=[n for n,d in h.items() if hashlib.sha256(subprocess.check_output(['git','show','HEAD:'+n])).hexdigest()!=d]; print(len(h),'files checked;', 'mismatches',bad); raise SystemExit(bool(bad))"
+python -c "import hashlib,json,subprocess as s; p='research/spatial-hand/spatial-A5/electronics/validation-spin/release-hashes.json'; d=json.loads(s.check_output(['git','show','HEAD:'+p])); bad=[n for n,h in d.items() if hashlib.sha256(s.check_output(['git','show','HEAD:'+n])).hexdigest()!=h]; print(len(d),'entries;',len(bad),'mismatches',bad); raise SystemExit(bool(bad))"
 ~~~
-
-| Observation | Reproduce and inspect |
-|---|---|
-| Fresh KiCad build matched all eight package files. Locate ERC and DRC reported zero violations, zero unconnected items and zero schematic parity issues. The draft Alive connectivity projection had 34 named nets. | `python research/spatial-hand/spatial-A5/electronics/validation-spin/audit_release.py "C:/Program Files/KiCad/10.0/bin/python.exe"`. Compare the [Locate report](package/checks.json) and [Alive net projection](../../../../engineering-simulation/alive/evidence/v1-netlist.json). Both runs passed, including a fresh export of staged repository bytes. |
-| Saved zones and independently refilled zones produced the same four layers. The CAM, actual drill tools, placement count, assembly sides, pad centers and schematic pin/net associations were checked by the build. | Same audit command. [Per-output hashes](package/checks.json) and [placement review](placement-approval.md). The historic guest observation identifies the previous, superseded CAM separately. |
-| 25 JavaScript tests and 11 radio tests passed in a clean export. | `node --test research/engineering-simulation/alive/control.test.mjs research/engineering-simulation/workspace.test.mjs` and `python -m unittest discover -s research/spatial-hand/spatial-A5/electronics/five-role-first`. These are software tests with controlled inputs. |
-| Chromium rendered and changed the CAD view from fixture radio input. The host scanner ran after an earlier blocked import. The scanner records contain zero accepted samples. | [Browser, radio and monitor reproduction procedures](../../../../engineering-simulation/alive/README.md#reproduce-the-software-evidence). Use the register above for the raw logs, browser record and display inventory. |
-| Open purchase and bench decisions | [C2 exact-source checks](c2-sourcing.json), [previous JLC matcher and submitted hashes](jlc-live-review.json), [historical quote fields](quote-observation.json), [vendor document hashes](sources.json) and [ordered physical tests](validation-protocol.md). Supplier availability changes, and the carrier drawing and exact assembly quote must come from JLC. Measure a physical article before marking any bench criterion passed. |

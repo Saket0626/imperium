@@ -1,6 +1,6 @@
 {
   "kicad": "10.0.6",
-  "source_sha256_lf": "26e7923c7aa71d98495f982764b960c6366a2d044518b8f60d71106ffec1b4c1",
+  "source_sha256_lf": "c7f76495b932ad1c6f1d5c61accf91ffebce89f95b58f2c61b8c4429bcefb7f0",
   "pads_by_reference": {
     "C1": 2,
     "C2": 2,
@@ -9,12 +9,20 @@
     "C5": 2,
     "C6": 2,
     "C7": 2,
+    "C8": 2,
+    "C9": 2,
     "D1": 2,
+    "D2": 6,
+    "D3": 2,
     "J1": 4,
     "J4": 5,
+    "Q1": 3,
     "R1": 2,
     "R11": 2,
+    "R2": 2,
     "R3": 2,
+    "R4": 2,
+    "R5": 2,
     "R6": 2,
     "R7": 2,
     "SW1": 9,
@@ -22,25 +30,27 @@
     "U2": 3,
     "U3": 29,
     "U4": 14,
-    "U6": 6
+    "U6": 6,
+    "U7": 6,
+    "U8": 6
   },
-  "named_pad_entries": 93,
-  "declared_no_connect_entries": 22,
+  "named_pad_entries": 126,
+  "declared_no_connect_entries": 23,
   "via_pad_drill_mm": {
-    "(0.45, 0.2)": 47
+    "(0.45, 0.2)": 56
   },
   "holes": {
-    "PTH": 47,
+    "PTH": 56,
     "NPTH": 2
   },
-  "placements": 20,
+  "placements": 30,
   "files": {
-    "BOM.csv": "fbc799519b47937d0806eb878aa616473e2a7ac97a4ab297df688b0e6cbcd752",
-    "CPL.csv": "ab07fed548ffb085c0c94d35669e571c47b9de92ada907df653d64ec4ab83094",
+    "BOM.csv": "52b187a5d0fb0eaea85cf13d573b8c83eb018103a01fecf2baaba700ea93499c",
+    "CPL.csv": "a84533b91b766b6894602062259c5a26eca880b703a3b989aefc84113b95be4e",
     "DRC.json": "2651678d29d97defca355e808561761a3b6757aab7d63e3ef16459eadade733e",
-    "ERC.json": "1e7f37a44294e44019fcf4f821dadf88d07cf590ef77d4568d2dce1d39ac1b05",
-    "Locate-A5-CAM.zip": "bd0d5a4ff9bcb82caf69f1ba01088edbf73538c40adcdd94c6db69cb49dfec15",
-    "orientation.csv": "7c590cb22aedb959f6d30e91dcf2ab585829be248ee02aebf71cd82c38a6ed8d",
-    "placement.svg": "92aea4b368bda6ff16189e6d20233f89d80df2ab682a10567c21490d708cb2fe"
+    "ERC.json": "3d417f47eb00b880cc4214f2db19cc63e561f3b07884b6fad0e8f360a4c43f70",
+    "Locate-A5-CAM.zip": "f4b81f20e35b1e8d5b71c824e8ec8001501e50de70bc5dce3ef5aed29f22d9c7",
+    "orientation.csv": "f15aca885c7fbccd5b84853a1fff94afaecc025e9a05edace3187291e61349ac",
+    "placement.svg": "2289cb0ead04123d93ce1ee7c853cd4fdc24fc4225390b3f77563acc5e34085f"
   }
 }

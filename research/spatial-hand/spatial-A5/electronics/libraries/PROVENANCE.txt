@@ -24,3 +24,5 @@ See assembly/MODEL_AND_FIT_NOTES.txt before using any 3D shape for enclosure
 clearance. Source-level package dimensions and maximum-height evidence are in
 engineering/. The envelope solids are original simple dimensioned reference
 geometry, not copies claimed to be manufacturer CAD.
+
+Power revision: local D_SOD-323, SOT-363_SC-70-6 and TSOT-23-6 land patterns originate in the KiCad package libraries. The copper lands were adapted against the manufacturer package drawings indexed in validation-spin/review/power-sources.json. R2.kicad_sym contains the part-specific pin maps. Existing package STEP/enclosure renders predate these changes.

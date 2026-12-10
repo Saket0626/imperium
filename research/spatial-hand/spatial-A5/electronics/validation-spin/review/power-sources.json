@@ -1,0 +1,186 @@
+{
+  "sources": {
+    "hot": {
+      "url": "https://www.hkjdwchip.com/image/files/lineartechnologyanalogdevices-ltc42101cs6trmpbf-datasheets-1411.pdf",
+      "sha256": "ceb3dc548f64f00a64fd6d9d81f0e462dab2161111acd94f9c7878604225d0b9",
+      "publisher_url": "https://www.analog.com/media/en/technical-documentation/data-sheets/421012fa.pdf"
+    },
+    "ideal": {
+      "url": "https://www.ti.com/lit/ds/symlink/lm66100.pdf",
+      "sha256": "83c17370a97b85ecebe20605da0b955d4ff6f9a474e9692b611a6685d7ad0f00"
+    },
+    "esd": {
+      "url": "https://www.ti.com/lit/ds/symlink/tpd4e1u06.pdf",
+      "sha256": "660abb5e6cedbf35e16ec865510f0e628dd2c101ff5de20bcf1500d035553909"
+    },
+    "ldo": {
+      "url": "https://www.ti.com/lit/ds/symlink/tps7a20.pdf",
+      "sha256": "3b7c1495906b88f48223f21a9bba1aad2f1d90a673fc3394aa6b5b5ece52ff53"
+    },
+    "uv": {
+      "url": "https://www.ti.com/lit/ds/symlink/tlv809e.pdf",
+      "sha256": "63952e401ebc990645372b4c55ca3a5235da84aa004d68fd91d1d9c42bf96a18"
+    },
+    "nmos": {
+      "url": "https://www.aosmd.com/sites/default/files/res/datasheets/AO3400A.pdf",
+      "sha256": "9c60d0b6c1ddc7609a4b788a91181468d8ffe6c3e9ba425c3d8ffc5ba88c5033"
+    },
+    "zener": {
+      "url": "https://www.diodes.com/datasheet/download/BZT52CXXS.pdf",
+      "sha256": "2c741d3bc71639b70c60d6a7aa891bf334b893def155516d1987a0e20fb329af",
+      "format": "PDF"
+    },
+    "rejected_tps22946": {
+      "url": "https://www.ti.com/lit/ds/symlink/tps22946.pdf",
+      "sha256": "c3d749f1e03c88130a4d48d5af6448bb524e7d18956bbf2a391fefdc0703fa3b"
+    }
+  },
+  "part_index": {
+    "U1": {
+      "mpn": "TPS7A2025PDBVR",
+      "match": [],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=TPS7A2025PDBVR",
+      "sha256": "9077871b6d5b6c29b39d97b2426886112dd254cc599f79a0f22d0d66fab0340c"
+    },
+    "U2": {
+      "mpn": "TLV809EA30DBZR",
+      "match": [
+        {
+          "lcsc": 2860914,
+          "mfr": "TLV809EA30DBZR",
+          "manufacturer": null
+        }
+      ],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=TLV809EA30DBZR",
+      "sha256": "b4a33530bc3d349332a23f4d313ba3530c14fa21996628e1d08aa27a385b697f"
+    },
+    "Q1": {
+      "mpn": "AO3400A",
+      "match": [
+        {
+          "lcsc": 20917,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 347475,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 344010,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 700953,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 5224194,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 21713968,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 49195711,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 5296724,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 5380685,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 5122000,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 5379092,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        },
+        {
+          "lcsc": 48678023,
+          "mfr": "AO3400A",
+          "manufacturer": null
+        }
+      ],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=AO3400A",
+      "sha256": "24f55dec3e6279b90e375012127aeda2be8d460ef8705e6ba46f2a6a00828b28"
+    },
+    "U8": {
+      "mpn": "LTC4210-2IS6#TRMPBF",
+      "match": [
+        {
+          "lcsc": 687395,
+          "mfr": "LTC4210-2IS6#TRMPBF",
+          "manufacturer": null
+        }
+      ],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=LTC4210-2IS6%23TRMPBF",
+      "sha256": "61e21dd3005e4f6947916b366e7e48fde93342e2ff4b150b8426660a95276553"
+    },
+    "U7": {
+      "mpn": "LM66100DCKR",
+      "match": [
+        {
+          "lcsc": 2869734,
+          "mfr": "LM66100DCKR",
+          "manufacturer": null
+        }
+      ],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=LM66100DCKR",
+      "sha256": "63c3848109f462e6a8864a1c4baccc5cfcfd93c2f92699be40af7375e433c1fe"
+    },
+    "D2": {
+      "mpn": "TPD4E1U06DCKR",
+      "match": [
+        {
+          "lcsc": 194628,
+          "mfr": "TPD4E1U06DCKR",
+          "manufacturer": null
+        }
+      ],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=TPD4E1U06DCKR",
+      "sha256": "bfe720c7eae5571bdb7f6aeead91dd07c72c00300750aff8e0f93ef7fdf6eab5"
+    },
+    "D3": {
+      "mpn": "BZT52C6V8S-7-F",
+      "match": [],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=BZT52C6V8S-7-F",
+      "sha256": "6bfcb6abbce233dcb220060263c2015eb3ca76aa5f8305b151fb5fa13e6d8ca0"
+    },
+    "R2": {
+      "mpn": "RC0603FR-072R2L",
+      "match": [
+        {
+          "lcsc": 112307,
+          "mfr": "RC0603FR-072R2L",
+          "manufacturer": null
+        }
+      ],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=RC0603FR-072R2L",
+      "sha256": "9d8bb9ac3232505fdb13b17796d9fcccc88c3afda112746ff5422a91318185cd"
+    },
+    "R4": {
+      "mpn": "RC0603FR-07100RL",
+      "match": [],
+      "url": "https://jlcsearch.tscircuit.com/components/list.json?search=RC0603FR-07100RL",
+      "sha256": "ac46fd24bd501fa7297f0a2945bcc7f5d655b9bcf8bfbf16718a9d25c0c2c018"
+    }
+  },
+  "use": "Part index is identity only. Confirm manufacturer, allocation and current revision at final JLC review. Re-download URL and compare SHA-256."
+}

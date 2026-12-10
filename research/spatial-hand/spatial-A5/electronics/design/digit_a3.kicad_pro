@@ -72,6 +72,7 @@
         }
       },
       "diff_pair_dimensions": [],
+      "drc_exclusions": [],
       "meta": {
         "version": 2
       },
@@ -313,8 +314,8 @@
     "legacy_lib_list": [],
     "top_level_sheets": [
       {
-        "filename": "little_a1.kicad_sch",
-        "name": "little_a1",
+        "filename": "digit_a3.kicad_sch",
+        "name": "digit_a3",
         "uuid": "00000000-0000-0000-0000-000000000000"
       }
     ]
