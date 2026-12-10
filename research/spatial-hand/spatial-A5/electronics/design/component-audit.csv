@@ -1,5 +1,5 @@
 reference,value,MPN_or_board_feature,footprint,side,x_mm,y_mm,rotation_deg,function,inspection_or_bench_question
-C1,1u,C2012X7R1H105K125AB,Pod_R2:C_0805_2012Metric,B.Cu,10.8,17.85,180.0,Pre-switch LDO output capacitance,Scope pre-rail stability on start and RF bursts. Verify effective biased capacitance.
+C1,1u,CL21B105KBFNNNE,Pod_R2:C_0805_2012Metric,B.Cu,10.8,17.85,180.0,Pre-switch LDO output capacitance,Scope pre-rail stability on start and RF bursts. Verify effective biased capacitance.
 C2,1u,C1608X7R1H105K080AB,Pod_R2:C_0603_1608Metric,B.Cu,11.1,14.8,180.0,Cell/input bypass,Scope VIN at the regulator with long harness and weak source.
 C3,10u,GRM21BR71A106KA73L,Pod_R2:C_0805_2012Metric,F.Cu,2.0,9.1,90.0,Switched rail reservoir,Measure inrush and radio dip including actual DC bias and switch slew.
 C4,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,F.Cu,11.8,6.8,90.0,Radio high-frequency bypass,Check placement and TX transient with a short ground spring.
@@ -15,7 +15,7 @@ R3,100k,RC0603FR-07100KL,Pod_R2:R_0603_1608Metric,B.Cu,10.9,8.15,90.0,Reset pull
 R6,2k2,RC0603FR-072K2L,Pod_R2:R_0603_1608Metric,B.Cu,6.8,10.4,90.0,I2C clock pull-up,Check rise time and low level on SCL.
 R7,2k2,RC0603FR-072K2L,Pod_R2:R_0603_1608Metric,B.Cu,4.6,10.4,90.0,I2C data pull-up,Check rise time and low level on SDA.
 SW1,RUN / OFF,PCM12SMTR,Pod_R2:SW_SPDT_PCM12,F.Cu,2.5,19.6,-90.0,Physical run/off selection,"Check enclosure reach, assembly travel and repeated cycling."
-U1,TPS7A2028PDBVR,TPS7A2028PDBVR,Pod_R2:SOT-23-5,F.Cu,10.9,14.5,0.0,Cell to 2.8 V LDO,"Check startup, headroom and temperature under load; switching upstream logic depends on UV monitor."
+U1,LP5907MFX-2.8/NOPB,LP5907MFX-2.8/NOPB,Pod_R2:SOT-23-5,F.Cu,10.9,14.5,0.0,Cell to 2.8 V LDO,"Check startup, headroom and temperature under load; switching upstream logic depends on UV monitor."
 U2,TPS3839G33DBZR,TPS3839G33DBZR,Pod_R2:SOT-23,B.Cu,7.4,15.0,180.0,Undervoltage supervisor,Ramp input down/up; measure release threshold/delay and rebound cycling.
 U3,MDBT42V-512KV2,MDBT42V-512KV2,Pod_R2:Raytac_MDBT42V,F.Cu,7.0,4.35,0.0,"MCU, BLE, witness output","Check clock compile settings, radio distribution on hand with five peers and current at each power state."
 U4,LSM6DSOXTR,LSM6DSOXTR,Pod_R2:LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y,F.Cu,6.2,11.5,0.0,Six-axis motion sensor,"Check signed axes, biases, cross-axis motion, clipping and timestamp error against known motion."

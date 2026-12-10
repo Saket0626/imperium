@@ -1,0 +1,32 @@
+[
+  {
+    "id": "frame_doc",
+    "url": "https://raw.githubusercontent.com/brilliantlabsAR/docs/9b35c95543a604d65ed41d0ea7b50729946b7af9/frame/hardware.md",
+    "bytes": 14954,
+    "sha256": "3ab958a6184fa76704d8c8c76a9faf23758f621e8c354e42d6a4f3a74acbfd9b"
+  },
+  {
+    "id": "frame_schem",
+    "url": "https://raw.githubusercontent.com/brilliantlabsAR/docs/9b35c95543a604d65ed41d0ea7b50729946b7af9/frame/frame-schematics.pdf",
+    "bytes": 494969,
+    "sha256": "a70f73f9edae55b88e54ddc3b9ee309619775f7e216276763617971449bfba73"
+  },
+  {
+    "id": "reference_boot",
+    "url": "https://raw.githubusercontent.com/brilliantlabsAR/frame-codebase/d3096344a8135385b5f1f4c92962d55e5c77d8d2/source/application/main.c",
+    "bytes": 14407,
+    "sha256": "75907f2182d7c8f291f0249e491fb7cccbaf49655d5b9beb8009ea5db34e0b14"
+  },
+  {
+    "id": "reference_driver",
+    "url": "https://raw.githubusercontent.com/brilliantlabsAR/frame-codebase/d3096344a8135385b5f1f4c92962d55e5c77d8d2/source/fpga/modules/graphics/display_driver.sv",
+    "bytes": 3028,
+    "sha256": "02b05bae7419847b02d5177107190464cdec891e26acaf6608b3b948bde3eaa7"
+  },
+  {
+    "id": "xreal",
+    "url": "https://docs.xreal.com/2.4.1/XREALDevices/XREAL%20Glasses",
+    "bytes": 22748,
+    "sha256": "87cb57360a36ed023f81fa2602b99b5b50b203d080a5897f9688b5136cf5d160"
+  }
+]

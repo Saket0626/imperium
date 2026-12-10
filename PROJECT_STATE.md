@@ -1,5 +1,11 @@
 # VANCE project state
 
+## Awoken · Locate order review and Alive display bench
+
+The [five-board order packet](research/spatial-hand/spatial-A5/electronics/validation-spin/README.md) includes the refilled native layout, Gerber/Excellon archive, exact-MPN BOM, two-sided CPL and [placement references](research/spatial-hand/spatial-A5/electronics/validation-spin/placement-approval.md). The clean rebuild checks saved versus refilled copper, enabled ERC/DRC/parity, library pads, net assignments, holes and issued quantities. CAM SHA-256 `215d90536e1c1de64b9b70aa8f86a163073f4f3598fc64313f1efc724470a969`. Keep vendor allocation, authenticated final pricing and placement sign-off open. Use the [arrival traveler](research/spatial-hand/spatial-A5/electronics/validation-spin/validation-protocol.md) before energizing each serial.
+
+The [Alive workbench and v1 draft](research/engineering-simulation/alive/README.md) have separate evidence: a local browser fixture, a real Bluetooth scan with zero accepted samples, a single integrated monitor, and KiCad library/connection checks on a partial interface schematic. None establishes measured ring-to-glasses latency. Reproduce both CAD audits with `python research/spatial-hand/spatial-A5/electronics/validation-spin/audit_release.py "C:/Program Files/KiCad/10.0/bin/python.exe"`. Product completion counts are unchanged.
+
 ## Canonical product names and evidence map
 
 The [four-line glossary](docs/VANCE_PRODUCT_LINES.md) maps the source tree at `bca81aec102e9433ef54da5e11ffe44e7eb242e5` and records reproducible checks for each line. It distinguishes the historical live Google checks, local Studio browser behavior, fixture-tested Company and lead policies, and analytical gear results. Hardware and human acceptance remain separate. This documentation change assigns no new completion credit.

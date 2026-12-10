@@ -1,0 +1,7 @@
+{
+  "nets": 34,
+  "nets_sha256": "50276bd8ae25ab4166f3203cf2fc7055afddb579bca2e47d10aee81b1792d306",
+  "pins": 82,
+  "components": 10,
+  "evidence": "KiCad netlist and enabled ERC on partial passive interface symbols"
+}

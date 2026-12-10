@@ -1,0 +1,45 @@
+[
+  {
+    "route": "jlc_index",
+    "url": "https://jlcsearch.tscircuit.com/components/list.json?search=C1608X7R1H105K080AB",
+    "http": 200,
+    "bytes": 17,
+    "sha256": "ac46fd24bd501fa7297f0a2945bcc7f5d655b9bcf8bfbf16718a9d25c0c2c018",
+    "exact_mpn_in_body": false,
+    "result": {
+      "components": []
+    }
+  },
+  {
+    "route": "digikey",
+    "url": "https://www.digikey.com/en/products/detail/tdk/C1608X7R1H105K080AB/25982687",
+    "http": 403,
+    "bytes": 5245,
+    "sha256": "5779e7aab991e6edb8dda1ba5ba5712cef8058f9956cc781cddfff052ec14a19",
+    "exact_mpn_in_body": true,
+    "result": null
+  },
+  {
+    "route": "mouser",
+    "url": "https://www.mouser.com/ProductDetail/TDK/C1608X7R1H105K080AB?qs=efUn273yAhdzCWVW9RXgig%3D%3D",
+    "error": "ReadTimeout"
+  },
+  {
+    "route": "jlc_global",
+    "url": "https://jlcpcb.com/help/article/how-to-use-jlcpcb-global-sourcing-parts-service",
+    "http": 200,
+    "bytes": 141404,
+    "sha256": "c1cb66a8260bcf1a943d890646f6200aa6624793042597d4b680e90108ef80fd",
+    "exact_mpn_in_body": false,
+    "result": null
+  },
+  {
+    "route": "tdk",
+    "url": "https://product.tdk.com/en/search/capacitor/ceramic/mlcc/info?part_no=C1608X7R1H105K080AB",
+    "http": 403,
+    "bytes": 431,
+    "sha256": "b05d40c71a37076a30f6fe4ffabbe1d91c1cf03a504d5dca6966df3135410770",
+    "exact_mpn_in_body": false,
+    "result": null
+  }
+]

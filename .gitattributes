@@ -5,3 +5,11 @@ prototype/fixtures/*.ics -text whitespace=cr-at-eol
 prototype/fixtures/conversation_playbook/*.jsonl text eol=lf
 prototype/fixtures/conversation_playbook/manifest.json text eol=lf
 prototype/fixtures/conversation_playbook/candidate_fewshot.md text eol=lf
+
+# Rebuildable CAD packets and captured evidence must survive Windows checkouts.
+research/spatial-hand/spatial-A5/electronics/validation-spin/** text=auto eol=lf
+research/spatial-hand/spatial-A5/electronics/validation-spin/package/*.zip binary
+research/engineering-simulation/alive/** text=auto eol=lf
+research/engineering-simulation/alive/v1/*.pdf binary
+research/engineering-simulation/alive/evidence/*.png binary
+research/engineering-simulation/alive/evidence/discovery*.txt -text whitespace=cr-at-eol

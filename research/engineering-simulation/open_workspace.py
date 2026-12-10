@@ -2,6 +2,7 @@
 
 import argparse
 from functools import partial
+from http.client import HTTPConnection, HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -43,6 +44,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(403)
             return
         url = urlsplit(self.path)
+        if url.path == "/locate-events":
+            if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                return self.send_error(403)
+            return self.locate_events()
         if url.path == "/gearing.mjs":
             return self.reply(GEARING.read_bytes(), "text/javascript")
         if url.path != "/reference":
@@ -58,6 +63,32 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(400, "Enter a finite sun speed from -600 to 600 rpm")
         return self.reply(json.dumps(receipt, allow_nan=False).encode(), "application/json")
 
+    def locate_events(self):
+        # A fixed loopback upstream keeps the browser's same-origin policy intact.
+        upstream = HTTPConnection("127.0.0.1", self.server.locate_port, timeout=2)
+        started = False
+        try:
+            upstream.request("GET", "/events")
+            stream = upstream.getresponse()
+            if stream.status != 200 or stream.headers.get_content_type() != "text/event-stream":
+                return self.send_error(503, "Locate bridge unavailable")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            started = True
+            while line := stream.readline(16385):
+                if len(line) > 16384:
+                    break
+                self.wfile.write(line)
+                if line == b"\n":
+                    self.wfile.flush()
+        except (OSError, HTTPException):
+            if not started:
+                self.send_error(503, "Start the local Locate bridge")
+        finally:
+            upstream.close()
+
     def reply(self, data, content_type):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
@@ -67,8 +98,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def server(port=0):
-    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WEB)))
+def server(port=0, *, locate_port=8789):
+    http = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WEB)))
+    http.locate_port = locate_port
+    return http
 
 
 if __name__ == "__main__":

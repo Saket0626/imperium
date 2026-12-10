@@ -21,3 +21,6 @@ token*.json
 *.dpapi
 secrets/
 pilot.local.json
+# Per-user KiCad view state generated while checking the two review projects.
+research/engineering-simulation/alive/v1/*.kicad_prl
+research/spatial-hand/spatial-A5/electronics/design/*.kicad_prl

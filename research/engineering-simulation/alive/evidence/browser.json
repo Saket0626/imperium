@@ -1,0 +1,13 @@
+{
+  "evidence": "Chromium pixels; fixture BLE; no physical display",
+  "raster": [
+    1920,
+    1080
+  ],
+  "cad_crop_changed": true,
+  "disconnect_released": true,
+  "capture_sha256": {
+    "base.png": "391ddfedc139a04147084909157fa9766ded9a1a03d8061bca81eff217a057a1",
+    "turned.png": "73e0bb6e637edcc27285e8ac89d05ca92f921b82b6cea6235b64ebcbff74c693"
+  }
+}

@@ -1,0 +1,41 @@
+Ref,Side,Land,Board X mm,Board Y mm,Net
+C1,bottom,1,11.75,-17.85,VPRE
+C1,bottom,2,9.85,-17.85,GND
+C2,bottom,1,11.875,-14.8,CELL
+C2,bottom,2,10.325,-14.8,GND
+C3,top,1,2.0,-10.05,VDD2V8
+C3,top,2,2.0,-8.15,GND
+C4,top,1,11.8,-7.575,VDD2V8
+C4,top,2,11.8,-6.025,GND
+C5,bottom,1,11.6,-12.075,VPRE
+C5,bottom,2,11.6,-10.525,SLEW_CT
+C6,top,1,2.15,-13.475,VDD2V8
+C6,top,2,2.15,-11.925,GND
+C7,top,1,5.525,-14.1,VDD2V8
+C7,top,2,7.075,-14.1,GND
+D1,bottom,1,8.2875,-20.0,GND
+D1,bottom,2,6.7125,-20.0,/Head-camera timing witness/FLASH_A
+J1,top,1,12.5,-19.5,GND
+J1,top,2,12.5,-20.5,CELL
+R1,bottom,1,4.85,-18.425,UV_RUN
+R1,bottom,2,4.85,-16.775,GND
+R11,bottom,1,5.825,-22.0,FLASH_CTL
+R11,bottom,2,4.175,-22.0,/Head-camera timing witness/FLASH_A
+R3,bottom,1,10.9,-8.975,VDD2V8
+R3,bottom,2,10.9,-7.325,RESET_N
+R6,bottom,1,6.8,-11.225,VDD2V8
+R6,bottom,2,6.8,-9.575,I2C_SCL
+R7,bottom,1,4.6,-11.225,VDD2V8
+R7,bottom,2,4.6,-9.575,I2C_SDA
+SW1,top,1,3.93,-17.35,GND
+SW1,top,2,3.93,-20.35,UV_RUN
+U1,top,1,9.7625,-13.55,CELL
+U1,top,2,9.7625,-14.5,GND
+U2,bottom,1,8.3375,-14.05,GND
+U2,bottom,2,8.3375,-15.95,UV_OK
+U3,top,1,4.325,-3.35,GND
+U3,top,2,4.325,-4.1,SWCLK
+U4,top,1,5.0375,-10.75,GND
+U4,top,2,5.0375,-11.25,GND
+U6,top,1,9.7625,-9.9,VPRE
+U6,top,2,9.7625,-10.85,GND

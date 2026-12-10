@@ -1,0 +1,98 @@
+[
+  {
+    "id": "old_ldo",
+    "url": "https://www.ti.com/lit/ds/symlink/tps7a20.pdf",
+    "bytes": 8987703,
+    "sha256": "3b7c1495906b88f48223f21a9bba1aad2f1d90a673fc3394aa6b5b5ece52ff53"
+  },
+  {
+    "id": "new_ldo",
+    "url": "https://www.ti.com/lit/ds/symlink/lp5907.pdf",
+    "bytes": 2134720,
+    "sha256": "f5deda2f0cd6f251622fa0fbb57fd0ddff831b797f96b9a0a53ed35059e1c4ba"
+  },
+  {
+    "id": "old_cap_copy",
+    "url": "https://cdn.promelec.ru/upload/datasheet/8/b/C2012X7R1H105K125AB.pdf",
+    "bytes": 135793,
+    "sha256": "a78cd3f89d451e7ce0e481a75b0ac161fb1c565353ef774053cd545944320af6"
+  },
+  {
+    "id": "new_cap",
+    "url": "https://media.digikey.com/pdf/Data%20Sheets/Samsung%20PDFs/CL21B105KBFNNNE_Spec.pdf",
+    "bytes": 1357179,
+    "sha256": "d1d7a96c458cda2bad2893fe5023fdf827315879c9ebacc07c12df27039672ae"
+  },
+  {
+    "id": "pack",
+    "url": "https://files.tinycircuits.com/Datasheets/ASR00072_40mAh.pdf",
+    "bytes": 202240,
+    "sha256": "f58ed4cd28e0eca0315b750cd5644736ba3e651772f32af640cb44d11353d800"
+  },
+  {
+    "id": "iec",
+    "url": "https://files.tinycircuits.com/Datasheets/ASR00072_40mAh_IEC62133.pdf",
+    "bytes": 2379682,
+    "sha256": "f5e2b3169038ece862fc32df663d999a45b91551860682fc0c5df58ebaa1c0f1"
+  },
+  {
+    "id": "cycler",
+    "url": "https://www.newaretesters.com/Uploads/pro/CT-4008Tn-5V10mA.21.2.pdf",
+    "bytes": 249382,
+    "sha256": "efd58b4eefa0e3eb2dfe4e6b376c28be4c5b6c943954d3420a47d37c955c51e6"
+  },
+  {
+    "id": "imu",
+    "url": "https://www.st.com/resource/en/datasheet/lsm6dsox.pdf",
+    "bytes": 8980012,
+    "sha256": "4c7b834fcc5ca298e0a7cbe796d9f7d2def3fc19682ee490d8b6f75ecdeb71f7"
+  },
+  {
+    "id": "radio",
+    "url": "https://www.acalbfi.com/media/pdf/Raytac-MDBT42V-datasheet.pdf",
+    "bytes": 3866483,
+    "sha256": "4d2a91c3d45ba7476f18922a9270cbbc27c180afbc1d750fc3c427bb183ea098"
+  },
+  {
+    "id": "supervisor",
+    "url": "https://www.ti.com/lit/ds/symlink/tps3839.pdf",
+    "bytes": 948524,
+    "sha256": "a18940237afc63cf6d1a0bb5e1c8c0b2c3274e01c47fa5f27e470a005072621b"
+  },
+  {
+    "id": "switch",
+    "url": "https://www.ti.com/lit/ds/symlink/tps22917.pdf",
+    "bytes": 1735618,
+    "sha256": "9e428109074d48937f40f0d93237440cfaef04f8fa2d7852ae61d8fa7728ddf3"
+  },
+  {
+    "id": "pcb",
+    "url": "https://jlcpcb.com/capabilities/pcb-capabilities",
+    "bytes": 142260,
+    "sha256": "03f6cb05e0e34e94bded48b8c53ca029de7279025a0dc9308d8080fe625fadf5"
+  },
+  {
+    "id": "assembly",
+    "url": "https://jlcpcb.com/capabilities/pcb-assembly-capabilities",
+    "bytes": 114085,
+    "sha256": "c9700e757b09e992d5cfd0089ff39f81741950b8aa806ac81a5e4cf669cdb7bd"
+  },
+  {
+    "id": "jlc_u1",
+    "url": "https://jlcsearch.tscircuit.com/components/list.json?search=C186700",
+    "bytes": 627,
+    "sha256": "49e16a1b219a0dd0d82eeef9bac69867458964a480a84a5cc1bc8b7a6eb059af"
+  },
+  {
+    "id": "jlc_c1",
+    "url": "https://jlcsearch.tscircuit.com/components/list.json?search=C28323",
+    "bytes": 396,
+    "sha256": "73e8b527a5f3f500a6277f7c4ade7cbc6ebae071c4cbdf2d4354c2a18ec54723"
+  },
+  {
+    "id": "c1_index",
+    "url": "https://pcbkit.io/parts/samsung-em/CL21B105KBFNNNE",
+    "bytes": 129371,
+    "sha256": "897ee8a6af238d88810e4e4455194dd4e80deb86ff56f8715a4fbcdf95d730ae"
+  }
+]

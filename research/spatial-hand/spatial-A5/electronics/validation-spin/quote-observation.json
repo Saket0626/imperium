@@ -1,0 +1,27 @@
+{
+  "evidence": "Operator transcription from the JLCPCB guest CAM session, 2026-12-10. No vendor-signed quote or order ID.",
+  "reproduce": "At https://cart.jlcpcb.com/quote upload package/Locate-A5-CAM.zip, choose five, 1.0 mm, ENIG, Standard PCBA, Both Sides and JLC edge rails/fiducials. Check both images, detection and totals. Select 0.20 mm before requesting the final price.",
+  "submitted_cam_sha256": "faab5854b502f7b10cd5a5258828c0e48e22e53409ab22e8a54284812cb49ccd",
+  "observed": {
+    "layers": 4,
+    "board_mm": [
+      14,
+      25
+    ],
+    "carrier_mm": [
+      70,
+      71
+    ],
+    "quantity": 5,
+    "pcb_only_web_usd": 24.8,
+    "web_subtotal_after_standard_selection_usd": 25.2,
+    "parts_and_assembly_charges": null,
+    "drill_selection_at_subtotal": "default tier; not the required 0.20 mm tier",
+    "next_step": "Sign in to JLCPCB"
+  },
+  "release": {
+    "order_submitted": false,
+    "final_assembled_price": null,
+    "placement_approval": null
+  }
+}

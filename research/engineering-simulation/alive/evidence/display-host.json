@@ -1,0 +1,15 @@
+{
+  "screens": [
+    {
+      "Primary": true,
+      "width": 1536,
+      "height": 864
+    }
+  ],
+  "monitors": [
+    {
+      "FriendlyName": "Integrated Monitor",
+      "Status": "OK"
+    }
+  ]
+}

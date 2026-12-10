@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alive · Spatial workbench</title><link rel="stylesheet" href="alive.css"></head>
+<body><main><canvas aria-label="Planetary gearbox controlled by Locate"></canvas>
+<section aria-label="Display controls"><strong>Alive</strong>
+<label>Locate <select id="role"><option>little</option><option>index</option><option>thumb</option><option>middle</option><option>ring</option></select></label>
+<button id="arm">Engage ring</button><button id="screens">Find displays</button><select id="screen" aria-label="Target display"><option>Current display</option></select>
+<button id="present">Present</button><output id="display">Move this window to the extended display or choose one.</output></section>
+<p id="state" role="status">Waiting for Locate</p><i id="witness" aria-label="Positive rotation witness"></i></main>
+<script type="module" src="alive.mjs"></script></body></html>
