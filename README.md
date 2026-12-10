@@ -1,5 +1,7 @@
 # VANCE
 
+[Product lines and project map](docs/VANCE_PRODUCT_LINES.md) defines Everyday, Comfort, Business and Awoken and links each to its code, evidence and open release criteria.
+
 In regular owner Studio chat, try **“Make a page for our Saturday car meet.”** Give it a date, local start time and venue, then open the private site from the reply. **“Move it to Sunday and put parking directions above the schedule”** updates that same preview. **“Undo that last change”** restores the preceding version. On a later visit, **“Open the car meet page”** brings it back. Free-form briefs use the installed local model. [Project sharing and verification](docs/site-chat.md)
 
 Site Studio can use a designer's palette on a new brief or an existing site. Paste a public [21st.dev theme](https://21st.dev/community/themes) link into the brief and specify light or dark mode. Try “Use https://21st.dev/@serafimcloud/themes/vintage-paper in dark mode” on the recording example. **Design…** also lets you choose Editorial, Sleeve or Index and preview the change before saving. The editor reads the selected public theme page and embeds its colors locally. Exported pages work offline and credit the theme author through a source link.

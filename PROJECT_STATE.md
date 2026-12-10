@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Canonical product names and evidence map
+
+The [four-line glossary](docs/VANCE_PRODUCT_LINES.md) maps the source tree at `bca81aec102e9433ef54da5e11ffe44e7eb242e5` and records reproducible checks for each line. It distinguishes the historical live Google checks, local Studio browser behavior, fixture-tested Company and lead policies, and analytical gear results. Hardware and human acceptance remain separate. This documentation change assigns no new completion credit.
+
 ## Everyday Studio · build and revise a website in chat
 
 Personal typed Studio chat can collect an event brief, generate a private site, revise it at the same URL, undo the revision and reopen the named project in a later session. Event details stay literal. For an open-ended brief the existing local Qwen runtime authors structured pages and stages revisions for review. Both use the same renderer as the standalone editor. A catalog export bundles the MIT-licensed NumberFlow component and its dependency notice for offline totals. [Usage, upstream sources and verification commands](docs/site-chat.md)
