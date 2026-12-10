@@ -1,6 +1,10 @@
 # VANCE project state
 
-## Awoken · Locate order review and Alive display bench
+## Awoken · Locate production review — fabrication on hold
+
+The [ranked review and reproduction commands](research/spatial-hand/spatial-A5/electronics/validation-spin/production-review.md) cover the schematic, RF layout, power paths, 20 component placements, battery protection and debug access. The revised CAM is `bd0d5a4ff9bcb82caf69f1ba01088edbf73538c40adcdd94c6db69cb49dfec15`. The [CAD manifest](research/spatial-hand/spatial-A5/electronics/validation-spin/package/checks.json) identifies the Gerbers, drill set, BOM, CPL and zero-violation ERC/DRC. The [physical gates](research/spatial-hand/spatial-A5/electronics/validation-spin/validation-protocol.md#production-review-measurements) remain open. Resolve pack fault protection and regulator stability before releasing fabrication. Re-submit the revised package to the vendor after design closure. No physical completion credit.
+
+## Earlier Awoken order review and Alive display bench
 
 The [five-board order packet](research/spatial-hand/spatial-A5/electronics/validation-spin/README.md) includes the refilled native layout, Gerber/Excellon archive, exact-MPN BOM, two-sided CPL and [placement references](research/spatial-hand/spatial-A5/electronics/validation-spin/placement-approval.md). The clean rebuild checks saved versus refilled copper, enabled ERC/DRC/parity, library pads, net assignments, holes and issued quantities. CAM SHA-256 `215d90536e1c1de64b9b70aa8f86a163073f4f3598fc64313f1efc724470a969`. JLC processed all three released files and recorded five Standard, double-sided assemblies. Its [live BOM result](research/spatial-hand/spatial-A5/electronics/validation-spin/jlc-live-review.json) flagged C2 (incorrect 80 pF suggestion), C5 (nine short) and U3 (five short). Hold purchasing and placement approval until the exact parts and full assembled price are confirmed. Use the [arrival traveler](research/spatial-hand/spatial-A5/electronics/validation-spin/validation-protocol.md) before energizing each serial.
 

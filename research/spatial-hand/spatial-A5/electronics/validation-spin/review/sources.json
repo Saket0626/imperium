@@ -1,0 +1,105 @@
+{
+  "download": "curl.exe -fL \"<url>\" -o source.pdf; Get-FileHash source.pdf",
+  "files": [
+    {
+      "id": "st_mount",
+      "url": "https://www.st.com/resource/en/technical_note/cd00134799-surface-mounting-guidelines-for-mems-sensors-in-an-lga-package-stmicroelectronics.pdf",
+      "sha256": "96a3c4e4aec5033848847c2a89c3d39bfcb893e3334ea1f510b6c80085666b59"
+    },
+    {
+      "id": "murata",
+      "url": "https://search.murata.co.jp/Ceramy/image/img/A01X/G101/ENG/GRM21BR71A106KA73-01A.pdf",
+      "sha256": "cf24cf777f5c4c41a735e91d7dc0f52ab80be2efb36a7d8fadfedcc322a84ab2"
+    },
+    {
+      "id": "resistors",
+      "url": "https://sigma.octopart.com/138820526/technical_drawing/Yageo-AT0603FRE074K7L.pdf",
+      "sha256": "591634ace247f61e9c6a263ca1ac98d7672fc163f5e87334c3460956f5c68b7b"
+    },
+    {
+      "id": "led",
+      "url": "https://cdn.promelec.ru/upload/datasheet/4/1/LTST-C191KRKT.PDF",
+      "sha256": "f0ca71aebc8cee237add2f159ba7094923e3263344f894a73f73e43be24451f4"
+    },
+    {
+      "id": "jst",
+      "url": "https://www.jst.com/wp-content/uploads/2021/01/eSH.pdf",
+      "sha256": "a2f72ee476249eea9dc6bfc3a735aa504da5b8145a79f028cd1af5204dd268f8"
+    },
+    {
+      "id": "i2c",
+      "url": "https://www.nxp.com/docs/en/user-guide/UM10204.pdf",
+      "sha256": "dc91f00f65584e06ef36e26c93bf9d91a95fb3c8a1830a9223e53caf678b36af"
+    },
+    {
+      "id": "yageo_exact",
+      "url": "https://www.yageogroup.com/download/datasheet/CC0603KRX7R9BB104",
+      "sha256": "c0cecd6c43bc22efe714f99be02b8ffcf5613a8b21ebc74cb1063509d7833cb0"
+    },
+    {
+      "id": "tdkalt",
+      "url": "https://af.ic-components.com/files/f3/C1608X7R1H102K.pdf",
+      "sha256": "c72913b45e8cd5162ef25ace45f32989e2641d025bc6cd3e24710a1ea71ca3c5"
+    },
+    {
+      "id": "yageo_r",
+      "url": "https://www.yageogroup.com/download/datasheet/RC0603FR-07100KL",
+      "sha256": "7b6f0ae72708ca4b38126f84b5407a3e970a94cb60bc1a0afdaeb25a23d839bb"
+    },
+    {
+      "id": "sw1_mirror_drawing",
+      "url": "https://datasheet.octopart.com/PCM12SMTR-C%26K-Components-datasheet-23707822.pdf",
+      "sha256": "226b1c441ec093d6a4aced55e64695a25168519d9807ca8b9d03175648310b65"
+    }
+  ],
+  "drawing_pages": {
+    "st_mount": "TN0018 rev 8 pp. 10-16, footprint, routing, stencil and placement",
+    "led": "Lite-On LTST-C191KRKT suggested soldering pads and cathode mark",
+    "jst": "JST SH page 1 side entry land drawing, mounting side",
+    "murata": "GRM21BR71A106KA73, dimensional tolerance and Table 2 reflow lands",
+    "resistors": "Yageo Chip Resistor Surface Mount - Mounting, Fig.4/Table 1 (common single resistor footprint)",
+    "tdkalt": "TDK C series general application catalogue, reflow land pattern, C1608",
+    "yageo_exact": "Yageo CC family general-purpose sheet, termination and body dimensions",
+    "yageo_r": "Yageo RC_L series values, dissipation and tolerance",
+    "i2c": "NXP UM10204, Standard-mode rise time and sink levels",
+    "sw1_mirror_drawing": "C&K PCM series, PCM12SMTR PC mounting and switching truth table. Check latest lot drawing at procurement."
+  },
+  "additional_web_drawings": [
+    {
+      "part": "SW1",
+      "url": "https://www.littelfuse.com/assetdocs/littelfuse-ck-slide-pcm-series-datasheet?assetguid=d2f6a96c-7a9a-4c4e-a5aa-4fe3075dffe5",
+      "section": "PCM12SMTR p.2 PC mounting and switch truth table. The manufacturer CDN denied direct access; see the independently hashed drawing mirror."
+    },
+    {
+      "part": "C2 / C5",
+      "url": "https://product.tdk.com/en/search/capacitor/ceramic/mlcc/info?part_no=C1608X7R1H105K080AB",
+      "second_url": "https://product.tdk.com/en/search/capacitor/ceramic/mlcc/info?part_no=C1608X7R1H223K080AA",
+      "section": "Recommended PA/PB/PC reflow ranges. The independent downloadable TDK C-series catalogue is fingerprinted above."
+    }
+  ],
+  "locally_inspected_firmware": {
+    "reproduce": "Get-FileHash -Algorithm SHA256 <path> (from repository root on the original workstation); compare HEX digests with ../five-role-first/checks/article.json",
+    "sha256": {
+      "../hardware/spatial-A5/electronics/firmware/variants/vance_a1/variant.h": "6ac28f0c88e08bb5c428091a8ba3f8ed177957ef56098329495406c246723c02",
+      "../hardware/spatial-A5/electronics/firmware/variants/vance_a1/variant.cpp": "c6bb888eac9e7acf809a680b87bd778f2d84462c6be8e2f5b12980d48fe3fda3",
+      "../hardware/spatial-A5/electronics/firmware/src/main.cpp": "556e260a6549fcc6e118a4fd2eca5da28bff82bf0bdf81b898905833dcc02b87",
+      "../hardware/spatial-A5/electronics/firmware/src/a1_imu.cpp": "be2e4c41a140ab8af8b94861532afd32371f12f19a5545dd7b4f1683d6cea997",
+      "../hardware/spatial-A5/electronics/five-role-first/stack/s132_nrf52_6.1.1_softdevice.hex": "4ecc78a3783ed75586ebf4614d8a5af66eacfb4f09b8c2f212f2fa0ced72234a",
+      "../hardware/spatial-A5/electronics/five-role-first/applications/little.hex": "b981ced9db51b8e27a56768a35292eab9e06910d1ccddc696fa70020f9a11c5a"
+    }
+  },
+  "byte_access_attempts": {
+    "sw1": "403 Client Error: Forbidden for url: https://www.littelfuse.com/assetdocs/littelfuse-ck-slide-pcm-series-datasheet?assetguid=d2f6a96c-7a9a-4c4e-a5aa-4fe3075dffe5",
+    "led": "Returned a non-PDF body",
+    "jst": "403 Client Error: Forbidden for url: https://www.jst-mfg.com/product/pdf/eng/eSH.pdf",
+    "yageo": "403 Client Error: Forbidden for url: https://docs.rs-online.com/2c5d/A700000010199210.pdf",
+    "tdk_c2": "403 Client Error: Forbidden for url: https://product.tdk.com/system/files/dam/doc/product/capacitor/ceramic/mlcc/charasheet/c1608x7r1h105k080ab.pdf",
+    "tdk_c5": "403 Client Error: Forbidden for url: https://product.tdk.com/system/files/dam/doc/product/capacitor/ceramic/mlcc/charasheet/c1608x7r1h223k080aa.pdf",
+    "tdk": "HTTPSConnectionPool(host='www.farnell.com', port=443): Read timed out. (read timeout=12)",
+    "sw1_mirror": "403 Client Error: Forbidden for url: https://datasheet.lcsc.com/datasheet/pdf/677f227074f0d201058521a10a93c772.pdf?productCode=C221841",
+    "sw1_rs": "403 Client Error: Forbidden for url: https://docs.rs-online.com/157d/0900766b8129cd76.pdf",
+    "sw1_mm": "HTTPSConnectionPool(host='www.mouser.com', port=443): Read timed out. (read timeout=12)",
+    "sw1_lc": "403 Client Error: Forbidden for url: https://datasheet.lcsc.com/lcsc/1912111437_C-K-PCM12SMTR_C221841.pdf",
+    "tdknew": "HTTPSConnectionPool(host='www.farnell.com', port=443): Read timed out. (read timeout=12)"
+  }
+}

@@ -26,11 +26,11 @@
 <circle cx="108.60" cy="460.00" r="3" fill="#d85400"/>
 <circle cx="108.60" cy="520.00" r="3" fill="#247ba0"/>
 <circle cx="108.60" cy="550.00" r="3" fill="#819697"/>
-<circle cx="225.25" cy="384.00" r="3" fill="#d85400"/>
-<circle cx="225.25" cy="403.00" r="3" fill="#247ba0"/>
-<circle cx="225.25" cy="422.00" r="3" fill="#819697"/>
-<circle cx="270.75" cy="422.00" r="3" fill="#819697"/>
-<circle cx="270.75" cy="384.00" r="3" fill="#819697"/>
+<circle cx="222.00" cy="384.00" r="3" fill="#d85400"/>
+<circle cx="222.00" cy="403.00" r="3" fill="#247ba0"/>
+<circle cx="222.00" cy="422.00" r="3" fill="#819697"/>
+<circle cx="274.00" cy="422.00" r="3" fill="#819697"/>
+<circle cx="274.00" cy="384.00" r="3" fill="#819697"/>
 <circle cx="116.50" cy="180.00" r="3" fill="#d85400"/>
 <circle cx="116.50" cy="195.00" r="3" fill="#247ba0"/>
 <circle cx="132.00" cy="202.50" r="3" fill="#819697"/>
@@ -74,12 +74,12 @@
 <circle cx="164.00" cy="324.75" r="3" fill="#819697"/>
 <circle cx="154.00" cy="324.75" r="3" fill="#819697"/>
 <circle cx="144.00" cy="324.75" r="3" fill="#819697"/>
-<circle cx="225.25" cy="311.00" r="3" fill="#d85400"/>
-<circle cx="225.25" cy="330.00" r="3" fill="#247ba0"/>
-<circle cx="225.25" cy="349.00" r="3" fill="#819697"/>
-<circle cx="270.75" cy="349.00" r="3" fill="#819697"/>
-<circle cx="270.75" cy="330.00" r="3" fill="#819697"/>
-<circle cx="270.75" cy="311.00" r="3" fill="#819697"/>
+<circle cx="222.00" cy="311.00" r="3" fill="#d85400"/>
+<circle cx="222.00" cy="330.00" r="3" fill="#247ba0"/>
+<circle cx="222.00" cy="349.00" r="3" fill="#819697"/>
+<circle cx="274.00" cy="349.00" r="3" fill="#819697"/>
+<circle cx="274.00" cy="330.00" r="3" fill="#819697"/>
+<circle cx="274.00" cy="311.00" r="3" fill="#819697"/>
 <text x="70.00" y="291.00" text-anchor="middle" font-size="12" stroke="white" stroke-width="2.5" paint-order="stroke">C3</text>
 <text x="266.00" y="245.00" text-anchor="middle" font-size="12" stroke="white" stroke-width="2.5" paint-order="stroke">C4</text>
 <text x="73.00" y="363.00" text-anchor="middle" font-size="12" stroke="white" stroke-width="2.5" paint-order="stroke">C6</text>
@@ -92,32 +92,32 @@
 <text x="248.00" y="326.00" text-anchor="middle" font-size="12" stroke="white" stroke-width="2.5" paint-order="stroke">U6</text>
 <text x="390" y="92" font-size="18">Bottom · optical</text>
 <rect x="390" y="113" width="280" height="500" fill="#f2f6f6" stroke="#223"/>
-<circle cx="435.00" cy="470.00" r="3" fill="#d85400"/>
-<circle cx="473.00" cy="470.00" r="3" fill="#247ba0"/>
-<circle cx="432.50" cy="409.00" r="3" fill="#d85400"/>
-<circle cx="463.50" cy="409.00" r="3" fill="#247ba0"/>
-<circle cx="438.00" cy="354.50" r="3" fill="#d85400"/>
-<circle cx="438.00" cy="323.50" r="3" fill="#247ba0"/>
-<circle cx="504.25" cy="513.00" r="3" fill="#d85400"/>
-<circle cx="535.75" cy="513.00" r="3" fill="#247ba0"/>
+<circle cx="439.00" cy="470.00" r="3" fill="#d85400"/>
+<circle cx="469.00" cy="470.00" r="3" fill="#247ba0"/>
+<circle cx="433.00" cy="409.00" r="3" fill="#d85400"/>
+<circle cx="463.00" cy="409.00" r="3" fill="#247ba0"/>
+<circle cx="438.00" cy="354.00" r="3" fill="#d85400"/>
+<circle cx="438.00" cy="324.00" r="3" fill="#247ba0"/>
+<circle cx="505.00" cy="513.00" r="3" fill="#d85400"/>
+<circle cx="535.00" cy="513.00" r="3" fill="#247ba0"/>
 <circle cx="470.00" cy="198.00" r="3" fill="#d85400"/>
 <circle cx="500.00" cy="198.00" r="3" fill="#247ba0"/>
 <circle cx="530.00" cy="198.00" r="3" fill="#819697"/>
 <circle cx="560.00" cy="198.00" r="3" fill="#819697"/>
 <circle cx="590.00" cy="198.00" r="3" fill="#819697"/>
-<circle cx="573.00" cy="481.50" r="3" fill="#d85400"/>
-<circle cx="573.00" cy="448.50" r="3" fill="#247ba0"/>
-<circle cx="553.50" cy="553.00" r="3" fill="#d85400"/>
-<circle cx="586.50" cy="553.00" r="3" fill="#247ba0"/>
-<circle cx="452.00" cy="292.50" r="3" fill="#d85400"/>
-<circle cx="452.00" cy="259.50" r="3" fill="#247ba0"/>
-<circle cx="534.00" cy="337.50" r="3" fill="#d85400"/>
-<circle cx="534.00" cy="304.50" r="3" fill="#247ba0"/>
-<circle cx="578.00" cy="337.50" r="3" fill="#d85400"/>
-<circle cx="578.00" cy="304.50" r="3" fill="#247ba0"/>
-<circle cx="503.25" cy="394.00" r="3" fill="#d85400"/>
-<circle cx="503.25" cy="432.00" r="3" fill="#247ba0"/>
-<circle cx="540.75" cy="413.00" r="3" fill="#819697"/>
+<circle cx="573.00" cy="482.00" r="3" fill="#d85400"/>
+<circle cx="573.00" cy="448.00" r="3" fill="#247ba0"/>
+<circle cx="553.00" cy="553.00" r="3" fill="#d85400"/>
+<circle cx="587.00" cy="553.00" r="3" fill="#247ba0"/>
+<circle cx="452.00" cy="293.00" r="3" fill="#d85400"/>
+<circle cx="452.00" cy="259.00" r="3" fill="#247ba0"/>
+<circle cx="534.00" cy="338.00" r="3" fill="#d85400"/>
+<circle cx="534.00" cy="304.00" r="3" fill="#247ba0"/>
+<circle cx="578.00" cy="338.00" r="3" fill="#d85400"/>
+<circle cx="578.00" cy="304.00" r="3" fill="#247ba0"/>
+<circle cx="501.00" cy="394.00" r="3" fill="#d85400"/>
+<circle cx="501.00" cy="432.00" r="3" fill="#247ba0"/>
+<circle cx="543.00" cy="413.00" r="3" fill="#819697"/>
 <text x="454.00" y="466.00" text-anchor="middle" font-size="12" stroke="white" stroke-width="2.5" paint-order="stroke">C1</text>
 <text x="448.00" y="405.00" text-anchor="middle" font-size="12" stroke="white" stroke-width="2.5" paint-order="stroke">C2</text>
 <text x="438.00" y="335.00" text-anchor="middle" font-size="12" stroke="white" stroke-width="2.5" paint-order="stroke">C5</text>

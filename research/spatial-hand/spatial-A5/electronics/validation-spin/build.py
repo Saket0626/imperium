@@ -209,7 +209,7 @@ def build(out, tmp):
             if m:=re.fullmatch(r"X([-.\d]+)Y([-.\d]+)",l): hits.append((float(m[1]),float(m[2]),dia))
         assert sorted(expected)==sorted(hits),kind
     assert "%TO.C,J4*%" not in (tmp/"digit_a3-B_Paste.gbr").read_text()
-    assert vias=={(0.45,0.2):45} and len(holes["NPTH"])==2
+    assert vias=={(0.45,0.2):47} and len(holes["NPTH"])==2
     files=sorted([*tmp.glob("*.gbr"),*tmp.glob("*.drl")])
     assert len(files)==13
     for layer in tmp.glob("*.gbr"):

@@ -1,6 +1,6 @@
 {
   "kicad": "10.0.6",
-  "source_sha256_lf": "82ce54b6e60af76eda7cc662bc8138992719f425478e754cdb81d27d761ef364",
+  "source_sha256_lf": "26e7923c7aa71d98495f982764b960c6366a2d044518b8f60d71106ffec1b4c1",
   "pads_by_reference": {
     "C1": 2,
     "C2": 2,
@@ -25,22 +25,22 @@
     "U6": 6
   },
   "named_pad_entries": 93,
-  "declared_no_connect_entries": 21,
+  "declared_no_connect_entries": 22,
   "via_pad_drill_mm": {
-    "(0.45, 0.2)": 45
+    "(0.45, 0.2)": 47
   },
   "holes": {
-    "PTH": 45,
+    "PTH": 47,
     "NPTH": 2
   },
   "placements": 20,
   "files": {
-    "BOM.csv": "f8708bc106eb422bc05012ff9634171bf6f20033a60f3da1b4d8e764ab1dcefd",
+    "BOM.csv": "fbc799519b47937d0806eb878aa616473e2a7ac97a4ab297df688b0e6cbcd752",
     "CPL.csv": "ab07fed548ffb085c0c94d35669e571c47b9de92ada907df653d64ec4ab83094",
     "DRC.json": "2651678d29d97defca355e808561761a3b6757aab7d63e3ef16459eadade733e",
     "ERC.json": "1e7f37a44294e44019fcf4f821dadf88d07cf590ef77d4568d2dce1d39ac1b05",
-    "Locate-A5-CAM.zip": "215d90536e1c1de64b9b70aa8f86a163073f4f3598fc64313f1efc724470a969",
-    "orientation.csv": "523245a291cf62732f0076627371417fbb571c4de233879f53ac3cff4cab21be",
-    "placement.svg": "664f1f43aaaff0e1d2d9b97df8f188f7969ec28ba593f4ee4305bc6a7b210ee0"
+    "Locate-A5-CAM.zip": "bd0d5a4ff9bcb82caf69f1ba01088edbf73538c40adcdd94c6db69cb49dfec15",
+    "orientation.csv": "7c590cb22aedb959f6d30e91dcf2ab585829be248ee02aebf71cd82c38a6ed8d",
+    "placement.svg": "92aea4b368bda6ff16189e6d20233f89d80df2ab682a10567c21490d708cb2fe"
   }
 }

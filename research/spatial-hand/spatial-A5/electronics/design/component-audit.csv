@@ -1,9 +1,9 @@
 reference,value,MPN_or_board_feature,footprint,side,x_mm,y_mm,rotation_deg,function,inspection_or_bench_question
-C1,1u,CL21B105KBFNNNE,Pod_R2:C_0805_2012Metric,B.Cu,10.8,17.85,180.0,Pre-switch LDO output capacitance,Scope pre-rail stability on start and RF bursts. Verify effective biased capacitance.
-C2,1u,C1608X7R1H105K080AB,Pod_R2:C_0603_1608Metric,B.Cu,11.1,14.8,180.0,Cell/input bypass,Scope VIN at the regulator with long harness and weak source.
+C1,1u,CL21B105KBFNNNE,Pod_R2:Samsung_CL21_2012,B.Cu,10.8,17.85,180.0,Pre-switch LDO output capacitance,Scope pre-rail stability on start and RF bursts. Verify effective biased capacitance.
+C2,1u,C1608X7R1H105K080AB,Pod_R2:TDK_C1608_reflow,B.Cu,11.1,14.8,180.0,Cell/input bypass,Scope VIN at the regulator with long harness and weak source.
 C3,10u,GRM21BR71A106KA73L,Pod_R2:C_0805_2012Metric,F.Cu,2.0,9.1,90.0,Switched rail reservoir,Measure inrush and radio dip including actual DC bias and switch slew.
 C4,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,F.Cu,11.8,6.8,90.0,Radio high-frequency bypass,Check placement and TX transient with a short ground spring.
-C5,22n,C1608X7R1H223K080AA,Pod_R2:C_0603_1608Metric,B.Cu,11.6,11.3,90.0,VIN-to-CT slew capacitor,Confirm VIN-to-CT per TPS22917 and actual turn-on time with C3.
+C5,22n,C1608X7R1H223K080AA,Pod_R2:TDK_C1608_reflow,B.Cu,11.6,11.3,90.0,VIN-to-CT slew capacitor,Confirm VIN-to-CT per TPS22917 and actual turn-on time with C3.
 C6,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,F.Cu,2.15,12.7,90.0,IMU rail bypass,Verify both sensor supply rails under RF bursts.
 C7,100n,CC0603KRX7R9BB104,Pod_R2:C_0603_1608Metric,F.Cu,6.3,14.1,0.0,IMU rail bypass,Check placement at the I/O supply and I2C startup.
 D1,LTST-C191KRKT,LTST-C191KRKT,Pod_R2:LED_0603_1608Metric,B.Cu,7.5,20.0,180.0,Camera-visible timing witness,"Confirm pad 1 cathode, shell window, detection contrast and calibration ROI visibility."
