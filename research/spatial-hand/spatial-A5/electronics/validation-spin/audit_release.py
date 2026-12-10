@@ -32,9 +32,11 @@ def run(kicad_python):
         for name in ("pad-review.csv","geometry.json"):
             if (geometry/name).read_bytes() != (HERE/"review"/name).read_bytes():
                 raise ValueError("Production design-review evidence changed: "+name)
-        bounds = subprocess.check_output([sys.executable, HERE/"power_bounds.py"])
-        if json.loads(bounds) != json.loads((HERE/"review/power-bounds.json").read_bytes()):
-            raise ValueError("Power budget record changed")
+        for script, record in (("power_bounds.py", "power-bounds.json"),
+                               ("pack_fault_bounds.py", "pack-fault-bounds.json")):
+            result = subprocess.check_output([sys.executable, HERE / script])
+            if json.loads(result) != json.loads((HERE / "review" / record).read_bytes()):
+                raise ValueError(f"Calculated evidence changed: {record}")
         v1 = work/"v1"
         v1.mkdir()
         for source in ("draft.py","sym-lib-table","alive-v1.kicad_pro"):

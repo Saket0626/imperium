@@ -1,0 +1,42 @@
+{
+  "product": {
+    "url": "https://tinycircuits.com/products/lithium-ion-polymer-battery-3-7v-40mah",
+    "sha256": "e951d91549cb652c000a162bcc1c9ecba11e817e431926b1dd3127eca881af33",
+    "bytes": 352594
+  },
+  "current": {
+    "url": "https://raw.githubusercontent.com/TinyCircuits/LaTex-Battery-Datasheets/main/Datasheet_40mAh.pdf",
+    "sha256": "f58ed4cd28e0eca0315b750cd5644736ba3e651772f32af640cb44d11353d800",
+    "bytes": 202240
+  },
+  "pack": {
+    "url": "https://files.tinycircuits.com/Datasheets/ASR00072_40mAh.pdf",
+    "sha256": "f58ed4cd28e0eca0315b750cd5644736ba3e651772f32af640cb44d11353d800",
+    "bytes": 202240
+  },
+  "IEC": {
+    "url": "https://files.tinycircuits.com/Datasheets/ASR00072_40mAh_IEC62133.pdf",
+    "sha256": "f5e2b3169038ece862fc32df663d999a45b91551860682fc0c5df58ebaa1c0f1",
+    "bytes": 2379682
+  },
+  "UN": {
+    "url": "https://files.tinycircuits.com/Datasheets/ASR00072_40mAh_UN38.3.pdf",
+    "sha256": "593d3b6292d86364c39ad53ecf92e0e31b0c84f4ac539f92e7c4da15c4333915",
+    "bytes": 2912924
+  },
+  "UL": {
+    "url": "https://files.tinycircuits.com/Datasheets/ASR00072_40mAh_UL1642.pdf",
+    "sha256": "ade9e47771e5455f13c51fd32aa5b2bc9e1bdff11875cf4d9169f8548be194d5",
+    "bytes": 512569
+  },
+  "ptc": {
+    "url": "https://s3.amazonaws.com/snapeda/datasheet/1206L050/15_Littelfuse.pdf",
+    "sha256": "b82e54297264f9a1db7a3263bb2b4a014d28b676883b124c96af6adeda79fa6c",
+    "bytes": 748300
+  },
+  "coupon_inductor": {
+    "url": "https://www.coilcraft.com/getmedia/febefb9b-60f9-4a2c-8525-9c396f34e363/mss1260.pdf",
+    "sha256": "78be0158e52b6834be22069ec39c756967553e80eb89e5fa268b2c05352d13bf",
+    "bytes": 303467
+  }
+}

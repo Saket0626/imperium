@@ -1,5 +1,7 @@
 # Pre-fabrication power qualification
 
+**Pack-end reassessment.** The [fault tree, energy bounds and ordering gate](pack-fault-case.md) confirm the ASR00072 PCM and identify the subthreshold lead-fault bypass. Complete the source-end qualification there before ordering.
+
 **Current decision: HOLD.** This procedure is for a qualified electronics bench with a cell emulator, detached from any person. No bench result has been entered. Keep the earlier charger procedure for the detached pouch. Do not connect a pouch to qualify reverse polarity, an overload, a switch fault, ESD or an unproven fixture. Bench data cannot waive a known bypass path in the design.
 
 ## Equipment and articles

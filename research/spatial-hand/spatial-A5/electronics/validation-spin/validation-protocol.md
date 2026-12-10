@@ -1,5 +1,7 @@
 # Spin-one disposition • off-hand first
 
+**Pack-end reassessment.** The [fault tree, energy bounds and ordering gate](pack-fault-case.md) confirm the ASR00072 PCM and identify the subthreshold lead-fault bypass. Complete the source-end qualification there before ordering.
+
 Record real instrument files under a new article ID. Use the same board, firmware image digest, pack ID, charger endpoint, housing revision, ambient temperature and negotiated BLE profile through a trial. Preserve raw timestamps, instrument model/calibration/uncertainty, code revision, first failure and rerun. Hash each capture with `Get-FileHash -Algorithm SHA256 <capture>`. Stop on a limit, quarantine the article, record the last safe condition and investigate on a simulator. The numbers below are proposed trial gates except the explicitly sourced component limits. No physical pass is recorded.
 
 ## Arrival-day traveler

@@ -1,5 +1,7 @@
 # Locate A5 protected power revision
 
+**Pack-end reassessment.** The [fault tree, energy bounds and ordering gate](pack-fault-case.md) confirm the ASR00072 PCM and identify the subthreshold lead-fault bypass. Complete the source-end qualification there before ordering.
+
 **Fabrication decision — HOLD.** The new copper implements reverse polarity protection, a latching current limiter and a service-pad TVS. The 2.5 V regulator and reset supervisor remove the earlier datasheet mismatches. The **maximum instantaneous cell current remains unproved**, and a short ahead of the sense resistor bypasses the limiter. Neither a valid Gerber archive nor a passing downstream short test can release those hazards. No physical measurements are attached to this revision.
 
 ## Disposition of the three findings

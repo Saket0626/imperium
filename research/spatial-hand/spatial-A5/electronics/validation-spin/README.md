@@ -1,5 +1,7 @@
 # Locate A5 validation spin
 
+**Pack-end reassessment.** The [fault tree, energy bounds and ordering gate](pack-fault-case.md) confirm the ASR00072 PCM and identify the subthreshold lead-fault bypass. Complete the source-end qualification there before ordering.
+
 **Fabrication on hold.** This 30-placement revision is the candidate for a bench qualification. The [power review addendum](power-closure.md) identifies the remaining upstream fault path and unbounded hot-short peak. The [operator procedure](power-bench.md) specifies the six physical comparison groups, trip, startup, reverse polarity, ESD and system tests. Record physical evidence before signing a release.
 
 The rail is now 2.5 V. U1 is TI TPS7A2025PDBVR, U2 is TLV809EA30DBZR, and C1 is Samsung CL21B105KBFNNNE. The protected downstream normal-load allocation is 18 mA including R5. Read the [pin/land register](review/pad-review.csv), [source fingerprints](review/power-sources.json) and [calculated bounds](review/power-bounds.json) together. The earlier LP5907 selection and 20-placement CAM remain available in the [historical record](https://github.com/Saket0626/imperium/tree/97728fa696caa85e4acf3f337b898b1cd8a7187c/research/spatial-hand/spatial-A5/electronics/validation-spin). Earlier assembly STEP models, renders and fit evidence predate the new underside components. Qualify mechanical clearances on the revised article.

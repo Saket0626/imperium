@@ -1,0 +1,53 @@
+{
+  "additional_unsettled_energy_mJ_per_A_per_ms": 4.2,
+  "basis": "Analytical or proposed. No physical or simulation results.",
+  "conditional_detection_energy_mJ_per_A_of_independently_bounded_current": 50.4,
+  "continuous_fault_timer_corner_ms": 6.982799999999999,
+  "energy_during_settled_timer_interval_mJ": 0.8663022360575999,
+  "fault_energy_upper_bound_J_from_published_pack_and_board_data": {
+    "bypass_below_guaranteed_trip_until_isolation": null,
+    "hot_short_until_limiting_and_open": null,
+    "internal_cell_heat": null,
+    "lead_or_J1_short_until_PCM_open": null,
+    "shorted_Q1_until_isolation": null
+  },
+  "illustrative_2p8A_constant_for_12ms_mJ": 141.12,
+  "illustrative_3p2ms_mJ_per_A": 13.440000000000001,
+  "overload_after_loop_settles_conditional_pack_mA": 29.538643116883115,
+  "pack_pcm_dc_loss_allocation_mV_at_40mA_using_80mohm": 3.2,
+  "pcm_overcurrent_detection_A": [
+    1.8,
+    2.8
+  ],
+  "pcm_overcurrent_detection_ms": [
+    4.5,
+    12
+  ],
+  "short_row_as_printed_us": [
+    3200,
+    600
+  ],
+  "shunted_resistive_fault_ceiling_A_excluding_aux_at_3V": 1.3914656771799627,
+  "shunted_resistive_fault_ceiling_A_excluding_aux_at_4p2V": 1.948051948051948,
+  "source_end_design_targets": {
+    "U1_VIN_with_extra_allocated_drop_at_cell_3V": 2.816608,
+    "all_other_source_current_A": 0.001,
+    "conditional_peak_mA": 38.35294117647059,
+    "coupon_L_winding_loss_at_board_current_mV_25C": 28.788763885714282,
+    "extra_stage_post_detection_energy_uJ_if_targets_hold": 0.16108235294117648,
+    "latest_detection_A": 0.03,
+    "max_inductor_voltage_V": 5.0,
+    "max_new_path_drop_V": 0.045,
+    "max_to_isolation_s": 1e-06,
+    "minimum_incremental_inductance_H": 0.00068,
+    "normal_total_board_A": 0.02156461714285714
+  },
+  "upstream_60ohm_J_per_second_at_3V_and_4p2V": [
+    0.15,
+    0.294
+  ],
+  "upstream_60ohm_at_pack_terminals_mA_at_3V_and_4p2V": [
+    50.0,
+    70.0
+  ]
+}
