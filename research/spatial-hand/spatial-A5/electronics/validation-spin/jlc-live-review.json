@@ -1,0 +1,83 @@
+{
+  "evidence": "Operator transcription of JLCPCB Projects > Quotes and SMT BOM matcher, 2026-12-10. Prices and stock can change. No supplier-signed quote or funds committed.",
+  "reproduce": "Open the saved Locate-A5-CAM project in JLCPCB Projects > Quotes or upload the three fingerprinted files at https://cart.jlcpcb.com/quote. Apply the listed options, proceed from PCB to Bill of Materials, process BOM & CPL, and compare all 16 returned rows including shortages. Stop before proceeding on omitted or mismatched parts.",
+  "files_sha256": {
+    "Locate-A5-CAM.zip": "215d90536e1c1de64b9b70aa8f86a163073f4f3598fc64313f1efc724470a969",
+    "BOM.csv": "f8708bc106eb422bc05012ff9634171bf6f20033a60f3da1b4d8e764ab1dcefd",
+    "CPL.csv": "ab07fed548ffb085c0c94d35669e571c47b9de92ada907df653d64ec4ab83094"
+  },
+  "detected": {
+    "layers": 4,
+    "board_mm": [
+      25,
+      14
+    ],
+    "assembly_quantity": 5,
+    "assembly_service": "Standard / Both Sides",
+    "carrier_mm": [
+      70,
+      71
+    ],
+    "carrier_added_by": "JLCPCB",
+    "thickness_mm": 1.0,
+    "finish": "ENIG 1 microinch",
+    "via_selector": "0.2mm/(0.3/0.35mm)",
+    "shop_automatic_options": [
+      "4-Wire Kelvin Test",
+      "FR4 Tg155"
+    ],
+    "fabrication_and_placement_confirmation": "Do not confirm automatically selected for both",
+    "project_state": "File saved to Projects > Quotes, both board previews displayed, BOM.csv and CPL.csv accepted and processed."
+  },
+  "matcher": {
+    "line_items": 16,
+    "parts_confirmed_by_site": 13,
+    "shortage_lines": 3,
+    "confirmed_references": [
+      "C1",
+      "C3",
+      "C4,C6,C7",
+      "D1",
+      "J1",
+      "R1,R3",
+      "R6,R7",
+      "R11",
+      "SW1",
+      "U1",
+      "U2",
+      "U4",
+      "U6"
+    ],
+    "shortages": [
+      {
+        "ref": "C2",
+        "requested": "C1608X7R1H105K080AB",
+        "returned": "0603N800J500CT",
+        "jlc": "C3868041",
+        "displayed_shortfall": 20,
+        "disposition": "REJECT. 80 pF C0G instead of required 1 uF X7R. Shortfall quantity belongs to the wrong part."
+      },
+      {
+        "ref": "C5",
+        "requested": "C1608X7R1H223K080AA",
+        "returned": "C1608X7R1H223K080AA",
+        "jlc": "C2182735",
+        "displayed_shortfall": 9,
+        "disposition": "Exact part matched; source required."
+      },
+      {
+        "ref": "U3",
+        "requested": "MDBT42V-512KV2",
+        "returned": "MDBT42V-512KV2",
+        "jlc": "C5299881",
+        "displayed_shortfall": 5,
+        "disposition": "Exact radio matched; source required."
+      }
+    ]
+  },
+  "release": {
+    "full_assembly_quote": null,
+    "placement_approval": null,
+    "order_submitted": false
+  }
+}

@@ -5,10 +5,10 @@
 | Quote field | Selection to review |
 |---|---|
 | Board | FR-4, four copper layers, finished 1.0 mm, 14 × 25 mm outline |
-| Assembly | Standard, **Both Sides**, ten placements per face. Vendor-added rails/fiducials. Earlier guest CAM expanded the carrier to **70 × 71 mm**. Confirm returned carrier and five finished units on the production drawing. |
+| Assembly | Standard, **Both Sides**, ten placements per face. Vendor-added rails/fiducials. Both CAM sessions expanded the carrier to **70 × 71 mm**. Confirm returned carrier and five finished units on the production drawing. |
 | Drills | Select **0.20 mm** minimum via hole, actual pads 0.45 mm. Separate NPTH tool 0.90 mm for the two **SW1 locating pegs**. Single-up file stays at 14 × 25 mm. |
 | Finish | **ENIG**, 1 µin gold selection. Flatness matters at U4's bottom contacts, U3's hidden lands and J4's pogo contacts. Inspect the plating certificate and stencil preview. |
-| Review | Keep automatic placement approval off. Request front, back and production-file previews. Hold for an exact part match including C2 and U3; archive the returned BOM, annotated placements, PCB/PCBA charges and quote ID before ordering. |
+| Review | Keep automatic placement approval off. Request front, back and production-file previews. Reject C3868041 for C2. Resolve all [three shortages](jlc-live-review.json) covering C2, C5 and U3; archive the returned BOM, annotated placements, PCB/PCBA charges and quote ID before ordering. |
 
 ## Check the vendor preview
 
