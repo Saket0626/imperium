@@ -1,0 +1,63 @@
+{
+  "reproduce_pdf": "curl.exe -fL \"<url>\" -o part.pdf ; Get-FileHash -Algorithm SHA256 part.pdf",
+  "hashed_documents": {
+    "ina301": {
+      "url": "https://www.ti.com/lit/ds/symlink/ina301.pdf",
+      "sha256": "c7d8ae4d7c1228f8e54eef89b0e60c7a039093b342589c8ac0d7c4c5454f0e79",
+      "scope": "TI SBOS713A, electrical characteristics and pin functions. Timing includes amplifier and comparator under the tabulated step, overdrive and default rail conditions. No maximum input bias in this design corner."
+    },
+    "adg": {
+      "url": "https://media.digikey.com/pdf/Data%20Sheets/Analog%20Devices%20PDFs/ADG801_2.pdf",
+      "sha256": "0d5e23ca2b3acf8028582e93a3d369761b75f14b992f71b7d9ba15678828cd12",
+      "scope": "Analog Devices Rev 0 distributor mirror. Checked against manufacturer Rev B, table 2 and figures 2/16. The maximum turn-off requires the stated test load. No interpolation across voltage tables."
+    },
+    "por": {
+      "url": "https://www.ti.com/lit/ds/symlink/tps3808.pdf",
+      "sha256": "b25476cfb25be6ec75733b5a468123cc01a57996e4d75981cef11523876b0c83",
+      "scope": "TPS3808G30 SENSE threshold, supply, RESET open drain, MR and CT connections. R1 drop must leave both monitor and POR in range."
+    },
+    "latch": {
+      "url": "https://www.ti.com/lit/ds/symlink/sn74lvc1g74.pdf",
+      "sha256": "e46a5a867fec742290000dca5ed3b291535f3c4418ef2ae267acc4ab51b26d8a",
+      "scope": "SN74LVC1G74 DCU pin numbering, asynchronous clear and preset truth table; winding isolation must be measured independently of Q."
+    },
+    "u6": {
+      "url": "https://www.ti.com/lit/ds/symlink/sn74lvc1g17.pdf",
+      "sha256": "b1c2be84689e790f5063164b7ecae3dacf1e66584ec54912b05d3e791158c08f",
+      "scope": "SN74LVC1G17 DBV Schmitt buffer, thresholds and pinout. Held-button and brownout behavior require tests."
+    },
+    "driver": {
+      "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/20001423J.pdf",
+      "sha256": "914979223ca0c5aef9ed07ec88e719d70f7859b82d0deba6f61aaa5e7e238e0f",
+      "scope": "Microchip DS20001423J, TC4427A PDIP-8 top view and two noninverting channels; fixture only."
+    },
+    "d1": {
+      "url": "https://uploadcdn.oneyac.com/attachments/files/brand_pdf/nexperia/84/DD/PMEG2010ER.pdf",
+      "sha256": "e3d6e9eb5b88256db6963a8ee4ff2bb44b237b6f64a521e566993dccae5191f4",
+      "scope": "Nexperia 1 July 2023 table 2: marked cathode is pin 1; CFP3. Actual clamped voltage at the switches is a bench gate."
+    },
+    "L1": {
+      "url": "https://www.coilcraft.com/getmedia/febefb9b-60f9-4a2c-8525-9c396f34e363/mss1260.pdf",
+      "sha256": "78be0158e52b6834be22069ec39c756967553e80eb89e5fa268b2c05352d13bf",
+      "bytes": 303467
+    },
+    "pack": {
+      "url": "https://files.tinycircuits.com/Datasheets/ASR00072_40mAh.pdf",
+      "sha256": "f58ed4cd28e0eca0315b750cd5644736ba3e651772f32af640cb44d11353d800",
+      "bytes": 202240
+    },
+    "SW1": {
+      "id": "sw1_mirror_drawing",
+      "url": "https://datasheet.octopart.com/PCM12SMTR-C%26K-Components-datasheet-23707822.pdf",
+      "sha256": "226b1c441ec093d6a4aced55e64695a25168519d9807ca8b9d03175648310b65"
+    }
+  },
+  "additional_reference_pages": {
+    "ADG801_current": "https://www.analog.com/media/en/technical-documentation/data-sheets/ADG801_802.pdf",
+    "R2_9k31_0p1pct_25ppm": "https://www.digikey.com/en/products/detail/yageo/RT0603BRD079K31L/1072693",
+    "R7_0p27_1pct_250ppm": "https://www.newark.com/panasonic/erj-8rqfr27v/resistor-thick-film-0-27-ohm-250mw/dp/15R1522",
+    "SW2": "https://www.littelfuse.com/assetdocs/littelfuse-ck-tactile-kmr2-series-datasheet?assetguid=f782bfc7-b600-4ab5-8c8d-a2a094a642e3",
+    "fixture_shunt": "https://www.digikey.com/en/products/detail/vishay-dale/WSL2512R5000FEA/713513"
+  },
+  "traceability": "Numerical input and calculation hashes are in ../release-hashes.json. Additional reference URLs identify parts; they are not lot certificates, stock reservations or measured evidence."
+}

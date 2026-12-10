@@ -1,5 +1,7 @@
 # Locate A5 validation spin
 
+**SE-01 source-end revision.** The [separate protection coupon](source-end/README.md) and [pre-ring bench traveler](source-end/bench.md) now define the pack-side assembly, fault fixture and remaining release gates. Ordering the battery-powered ring remains on hold.
+
 **Pack-end reassessment.** The [fault tree, energy bounds and ordering gate](pack-fault-case.md) confirm the ASR00072 PCM and identify the subthreshold lead-fault bypass. Complete the source-end qualification there before ordering.
 
 **Fabrication on hold.** This 30-placement revision is the candidate for a bench qualification. The [power review addendum](power-closure.md) identifies the remaining upstream fault path and unbounded hot-short peak. The [operator procedure](power-bench.md) specifies the six physical comparison groups, trip, startup, reverse polarity, ESD and system tests. Record physical evidence before signing a release.

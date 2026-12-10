@@ -1,5 +1,7 @@
 # Locate A5 release evidence
 
+**SE-01 source-end revision.** The [separate protection coupon](source-end/README.md) and [pre-ring bench traveler](source-end/bench.md) now define the pack-side assembly, fault fixture and remaining release gates. Ordering the battery-powered ring remains on hold.
+
 **Pack-end reassessment.** The [fault tree, energy bounds and ordering gate](pack-fault-case.md) confirm the ASR00072 PCM and identify the subthreshold lead-fault bypass. Complete the source-end qualification there before ordering.
 
 **Decision: hold fabrication.** The [power addendum](power-closure.md) records the topology change and the open source-side protection issue. The [operator procedure](power-bench.md) has no recorded physical pass.

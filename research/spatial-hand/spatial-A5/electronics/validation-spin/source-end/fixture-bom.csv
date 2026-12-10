@@ -1,0 +1,27 @@
+Item,Qty,Exact part or instrument,Use
+F1,1,TinyCircuits ASR00072,Intact stock pack for guarded normal discharge only after emulator acceptance
+F2,2,JST SM02B-SRSS-TB(LF)(SN),Keyed test interposers with independently metered polarity
+F3,2,JST SHR-02V-S-B,Two-wire mating harness housings
+F4,4,JST SSH-003T-P0.2,Crimp contacts plus spares with 28 AWG insulated leads
+F5,2,Yageo MFR-50FRF52-120R,Parallel pair for 60 ohm lead fault
+F6,1,Yageo MFR-50FRF52-100R,100 ohm resistive fault
+F7,1,Yageo MFR-50FRF52-2R2,Emulates ring R2
+F8,2,Alpha & Omega AO3400A,Fault-pulse MOSFET and ring Q1 surrogate
+F9,1,Microchip TC4427ACPA,Isolated 5 V fault-gate driver
+F10,1,Yageo CC0603KRX7R9BB104,Gate driver 100 nF bypass
+F11,1,Panasonic EEU-FR1A102,1000 uF source reservoir on emulator side of measurement shunt
+F13,1,Vishay WSL2512R5000FEA,0.5 ohm Kelvin-wired low-side current witness calibrated in situ
+F14,1,Yageo RC0603FR-07100KL,Fixture MOSFET gate pulldown
+F15,1,Yageo RC0603FR-0710KL,Fixture driver input pulldown
+F16,1,Yageo RC0603FR-07100RL,Gate resistor; qualify stimulus edge on dummy before use
+F17,1,Samtec TSW-103-07-G-S,Three-pin isolated selection header for D-S bypass or alternate load
+F18,2,Samtec SNT-100-BK-G,Removable selection shunts; never jumper the source cutoff
+F19,1,Yageo MFR-50FRF52-100R,Adjustable burst load; trim total measured load to 21.565 mA for drop test
+F20,1,Bourns 3296W-1-201LF,Series adjustable load with fixed minimum resistance; emulator only
+F21,1,Korad KA3005P or equivalent calibrated isolated supply,Emulator 3.0 to 4.2 V; independent output disconnect
+F22,1,Keysight 34465A or calibrated equivalent,Four-wire DC shunt calibration and steady voltage drop; borrow for acceptance
+F23,1,Tektronix MSO68B with appropriate probes or equivalent shared lab scope,At least 100 MHz and 1 GS/s per simultaneous fast channel; no ownership assumed
+F24,1,Isolated regulated 5 V USB power bank or bench-isolated rail,TC4427A fixture only; no attached computer during captures
+F25,1,Isolated pulse source or dry contact,Drive TC4427A input from its own 5 V domain; record actual conduction edge
+F26,1,Normally open independent DC bench disconnect,Fixture safety shutdown; record any activation as an invalid intrinsic-limit run
+F27,1,Bourns 3296W-1-502LF,5 kohm coarse series load trim for the slow low-current sweep; start at maximum and discharge on an emulator only

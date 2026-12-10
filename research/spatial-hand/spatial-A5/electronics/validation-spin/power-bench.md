@@ -1,5 +1,7 @@
 # Pre-fabrication power qualification
 
+**SE-01 source-end revision.** The [separate protection coupon](source-end/README.md) and [pre-ring bench traveler](source-end/bench.md) now define the pack-side assembly, fault fixture and remaining release gates. Ordering the battery-powered ring remains on hold.
+
 **Pack-end reassessment.** The [fault tree, energy bounds and ordering gate](pack-fault-case.md) confirm the ASR00072 PCM and identify the subthreshold lead-fault bypass. Complete the source-end qualification there before ordering.
 
 **Current decision: HOLD.** This procedure is for a qualified electronics bench with a cell emulator, detached from any person. No bench result has been entered. Keep the earlier charger procedure for the detached pouch. Do not connect a pouch to qualify reverse polarity, an overload, a switch fault, ESD or an unproven fixture. Bench data cannot waive a known bypass path in the design.

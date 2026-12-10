@@ -1,5 +1,9 @@
 # VANCE project state
 
+## Awoken · Locate SE-01 source-end coupon for pre-fabrication testing
+
+The [source-end circuit and quote packet](research/spatial-hand/spatial-A5/electronics/validation-spin/source-end/README.md) implement an independently latched cutoff upstream of the outgoing leads. Rebuild with `python research/spatial-hand/spatial-A5/electronics/validation-spin/source-end/release.py "C:/Program Files/KiCad/10.0/bin/kicad-cli.exe"`. Coupon CAM SHA-256 is `36fa4948d58058f82b75ed95ed3888d8bddb48e8fe4850c2b24e5d0270471dc8`. The [qualification traveler](research/spatial-hand/spatial-A5/electronics/validation-spin/source-end/bench.md) requires guarded current, time, energy, insertion-loss and workload measurements. No physical article or manufacturer-approved source termination has passed. The ring purchase gate stays closed.
+
 ## Awoken · Locate A5 pack-end containment reassessment — ordering on hold
 
 The [new fault tree and fabrication gate](research/spatial-hand/spatial-A5/electronics/validation-spin/pack-fault-case.md) reconcile two byte-identical manufacturer-distributed pack specifications and the three certification records. The exact ASR00072 sheet (SHA-256 `f58ed4cd28e0eca0315b750cd5644736ba3e651772f32af640cb44d11353d800`) specifies a 1.8–2.8 A PCM discharge-overcurrent trip. A 60 Ω lead fault at 3.0–4.2 V loaded pack terminals draws 50–70 mA outside the board shunt. Reproduce with `python research/spatial-hand/spatial-A5/electronics/validation-spin/pack_fault_bounds.py`. [Source hashes](research/spatial-hand/spatial-A5/electronics/validation-spin/review/pack-fault-sources.json) and [calculation record](research/spatial-hand/spatial-A5/electronics/validation-spin/review/pack-fault-bounds.json). Source-end limiting and physical measurements remain open. The issued copper remains at the prior CAM hash and the hardware checklist has no new physical pass.

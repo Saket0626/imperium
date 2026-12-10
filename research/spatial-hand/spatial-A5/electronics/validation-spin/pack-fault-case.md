@@ -1,5 +1,7 @@
 # Locate A5 pack-end fault containment
 
+**SE-01 source-end revision.** The [separate protection coupon](source-end/README.md) and [pre-ring bench traveler](source-end/bench.md) now define the pack-side assembly, fault fixture and remaining release gates. Ordering the battery-powered ring remains on hold.
+
 **Ordering decision — HOLD for the battery-powered validation spin.** The ASR00072 has independent pack-end protection for catastrophic faults. Its published thresholds leave a resistive lead fault above the 40 mA discharge rating outside both layers. The current PCB and the existing pre-fab procedure cannot close that path. No wearable, cell, emulator or protection coupon was energized for this review.
 
 ## What the pack evidence establishes

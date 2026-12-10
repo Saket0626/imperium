@@ -1,0 +1,19 @@
+{
+  "conditional_pickup_mA": [
+    26.364287798327357,
+    28.838648892082766
+  ],
+  "normal_allocation_mA": 21.56461714285714,
+  "margin_from_allocated_normal_to_lower_pickup_mA": 4.799670655470215,
+  "max_required_for_1mV_overdrive_mA": 32.589139972008546,
+  "max_pack_mA_if_1us_from_1mV_overdrive_and_1mA_other": 39.47149291318502,
+  "available_ns_from_1mV_overdrive_to_open_under_slew_assumptions": 1089.8462047585472,
+  "listed_25C_component_drop_mV_before_copper_at_normal": 41.69263722973714,
+  "total_path_ohms_allowed_at_allocated_normal": 2.086751631243561,
+  "source_bias_cap_initial_mA_if_port_off_and_R1_min": 28.282828282828284,
+  "fast_event_guard_J_at_40mA_4p2V_60us": 1.008e-05,
+  "guaranteed_all_corner_pickup_mA": null,
+  "guaranteed_fault_to_isolation_us_in_application": null,
+  "guaranteed_application_peak_mA": null,
+  "guaranteed_complete_normal_path_drop_mV": null
+}

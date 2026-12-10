@@ -37,6 +37,16 @@ def run(kicad_python):
             result = subprocess.check_output([sys.executable, HERE / script])
             if json.loads(result) != json.loads((HERE / "review" / record).read_bytes()):
                 raise ValueError(f"Calculated evidence changed: {record}")
+        se = HERE / "source-end"
+        subprocess.run([sys.executable, se / "release.py", cli], check=True)
+        subprocess.run([kicad_python, se / "check_sense.py"], check=True)
+        lands = subprocess.check_output([kicad_python, se / "probe_lands.py"]).splitlines()
+        if lands != (se / "probe-lands.csv").read_bytes().splitlines():
+            raise ValueError("Source coupon probe locations changed")
+        margins = json.loads(subprocess.check_output([sys.executable, se / "margins.py"]))
+        if margins != json.loads((se / "margins.json").read_bytes()):
+            raise ValueError("Source coupon calculated margins changed")
+        subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", se, "-p", "test_grade_fault.py"], check=True)
         v1 = work/"v1"
         v1.mkdir()
         for source in ("draft.py","sym-lib-table","alive-v1.kicad_pro"):
